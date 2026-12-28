@@ -56,6 +56,8 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   let searched = 0; const told = new Set<string>(), asked = new Set<string>();
   // 小模型常常同一個關鍵字一查再查。查過的直接擋掉；失敗的不算，可以重試
   const key = (q: string) => q.replace(/\s+/g, '').toLowerCase(), fresh = (q: string) => !asked.has(q) && !!asked.add(q);
+  /** 工具回報後面附上接下來該做什麼 */
+  const nudge = (r: object) => (turn.next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: turn.next } : r);
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...ops: Op[]) => {
     let sorted = false;
@@ -66,7 +68,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     const early = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set)) || turn.expect > (turn.trip?.days.length ?? 0);
     // 同一句提醒只講一次，不然小模型會一直回頭重寫同一天。錯誤每次都講
     const warnings = all.filter(w => !told.has(w) && !(early && /^沒寫 (?!openingHours)|^標題寫 \d|沒寫 preTrip\.entry|reminders 沒提到/.test(w))).slice(0, 6); warnings.forEach(w => told.add(w));
-    return { ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings }) };
+    return nudge({ ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings }) });
   };
   return {
     set_trip: tool({
@@ -100,13 +102,13 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
           const k = 'p:' + key(q); if (!fresh(k)) continue;
           out[q] = await searchPlace(q, abortSignal).then(r => (r.length ? r : '查不到'), e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
         }
-        return Object.keys(out).length ? out : AGAIN;
+        return Object.keys(out).length ? nudge(out) : AGAIN;
       },
     }),
     get_weather: tool({
       description: '查某地某段日期的天氣。太遠的日期會回去年同期紀錄。',
       inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: date, days: z.number().int().min(1).max(16) })),
-      execute: ({ lat, lng, startDate, days }) => getWeather(lat, lng, startDate, days),
+      execute: async ({ lat, lng, startDate, days }) => nudge(await getWeather(lat, lng, startDate, days)),
     }),
     suggest_replies: tool({
       description: '給使用者可以一鍵送出的下一句話。', inputSchema: lenient(z.object({ replies: z.array(z.string()).min(1).max(4).describe('每個 12 字內') })),
@@ -119,7 +121,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
           const k = 'w:' + key(query); if (!fresh(k)) return AGAIN;
           if (++searched > MAX_SEARCH) return `這一輪已經查了 ${MAX_SEARCH} 次，先用手上的資料把行程寫完。沒查到的在對話裡提醒使用者出發前確認。`;
           const hits = await webSearch(query, abortSignal).catch(e => { asked.delete(k); throw e; });
-          hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return hits;
+          hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return nudge(hits);
         },
       }),
     }),

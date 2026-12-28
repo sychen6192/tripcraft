@@ -27,7 +27,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
     execute: async ({ writer }) => {
       const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
       const status = (data: string) => writer.write({ type: 'data-status', data, transient: true });
-      let spoke = false; // 這輪有沒有說出半個字
+      let spoke = false, errored = false; // 這輪有沒有說出半個字、有沒有報過錯
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
@@ -41,8 +41,8 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
           for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
-            if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(reason(latest))) return 'no-tools'; failed = true; }
-            if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') { said += chunk.delta; spoke ||= !!unthink(said).trim(); } else if (chunk.type === 'error') spoke = true; // 已經有錯誤訊息了
+            if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(reason(latest))) return 'no-tools'; failed = errored = true; }
+            if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') { said += chunk.delta; spoke ||= !!unthink(said).trim(); }
             writer.write(chunk as any);
           }
           if (!failed && (await Promise.resolve(r.finishReason).catch(() => '')) === 'length') console.warn(`[agent] 寫到輸出上限被切掉了（LLM_MAX_OUTPUT_TOKENS=${config.maxOutputTokens ?? '沒設'}）。通常是模型停不下來；內容正常就把上限調高`);
@@ -58,11 +58,17 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
           return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
         });
+        // 講了半天天數還是沒寫滿，這種模型叫不動工具。剩下的改用文字格式請它寫，它剛才在對話裡講的可以直接照抄
+        if (first === 'ok' && !signal?.aborted && turn.todo().missing.length) {
+          console.warn(`[agent] ${id} 沒有用工具把行程寫完，剩下的改走文字模式`);
+          status('換個方式把剩下的寫完'); writer.write({ type: 'data-pass', data: 1 });
+          return withText({ turn, past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }], text: turnFix(turn.todo(), 'text') });
+        }
         return turn;
       };
 
       /** 文字協定：模型在回覆後面附 JSON，不需要 tool calling，但也就不會查資料 */
-      const withText = async (): Promise<Turn> => {
+      const withText = async (half?: { turn: Turn; past: Plain[]; text: string }): Promise<Turn> => {
         const call: Call = async ([first, ...rest], { onText }) => {
           let full = '', error: unknown;
           const r = streamText({ model, instructions: first.content, messages: rest, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
@@ -72,7 +78,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         };
         const block = generateId(); let sent = '';
         writer.write({ type: 'text-start', id: block });
-        const turn = await textTurn({ call, rules: rules('text'), past, text, trip, web: false, today, aborted: () => !!signal?.aborted, out: {
+        const turn = await textTurn({ call, rules: rules('text'), past, text, ...half, trip, web: false, today, aborted: () => !!signal?.aborted, out: {
           op, status, source, text: full => { spoke ||= !!full.trim(); if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
         } });
         writer.write({ type: 'text-end', id: block });
@@ -89,7 +95,8 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           turn = await withText();
         }
         if (turn.did) writer.write({ type: 'data-did', data: turn.did });
-        if (!spoke && !turn.touched.size && !signal?.aborted) writer.write({ type: 'error', errorText: '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' });
+        const bad = !spoke && !turn.touched.size ? '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' : turn.shortfall;
+        if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
       } finally { clearInterval(beat); }
     },

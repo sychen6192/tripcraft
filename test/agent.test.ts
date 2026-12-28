@@ -61,7 +61,14 @@ test('設完天數就收工：會要它把缺的天數補完，而且記得原�
   const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [{ calls: [start] }, { text: '台南兩天排好：第一天古蹟。' }, setDay(1, d1), { text: '寫了第一天。' }, setDay(2, d2), { text: '補完了。' }]);
   assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 6);
   const m = llm.seen[2].messages; assert.match(m.at(-1).content, /第 1 天到第 2 天還沒寫/); assert.match(m.at(-3).content, /想吃小吃/); assert.equal(m.at(-2).role, 'assistant', '角色要交錯，有些模板不吃連續兩則 user');
-  await chat({ messages: [user('台南兩天')], trip: null }, [{ calls: [start] }, { text: '排好了。' }, { text: '真的排好了。' }, { text: '不該問到這裡' }]); assert.equal(llm.seen.length, 3, '沒有進展就停');
+  assert.match(llm.seen[1].messages.at(-1).content, /NEXT.*呼叫 set_day 寫第 1 天/, '工具回報要提醒接下來做什麼'); assert.match(llm.seen[3].messages.at(-1).content, /第 2 天還沒寫/);
+});
+test('行程只寫在對話裡、催了還是不用工具：剩下的改用文字格式請它寫，真的寫不出來就老實說', async () => {
+  const days = sample().days.slice(0, 2).map(withoutDate), start = { calls: [{ name: 'set_trip', args: { title: '台南', startDate: '2027-03-12', dayCount: 2 } }] }, line = (o: object) => JSON.stringify(o) + '\n';
+  const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [start, { text: '第 1 天赤崁樓，第 2 天安平。' }, { text: '已補齊。' }, { text: '寫進去了。\n<trip-ops>\n' + days.map((value: any, i: number) => line({ set: 'day', n: i + 1, value })).join('') + '</trip-ops>' }]);
+  assert.equal(r.error, undefined); assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.ok(llm.seen[2].tools && !llm.seen[3].tools); assert.match(JSON.stringify(llm.seen[3].messages), /想吃小吃.*第 1 天赤崁樓/, '它剛才講的要帶著，照抄就好');
+  const bad = await chat({ messages: [user('台南兩天')], trip: null }, [start, { text: '排好了。' }, { text: '真的排好了。' }, { text: '好了。' }, { text: '好了。' }, { text: '不該問到這裡' }]);
+  assert.equal(llm.seen.length, 5, '沒有進展就停'); assert.equal(bad.did, undefined, '不能說「完整行程（0 天）」'); assert.match(bad.error, /沒有真的寫進/);
 });
 test('模型停不下來：有輸出上限，切掉之後接得回來；伺服器嫌上限太大就不帶', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };

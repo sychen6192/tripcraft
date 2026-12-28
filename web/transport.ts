@@ -44,6 +44,7 @@ class ArtifactTransport implements ChatTransport<Msg> {
           });
           if (id) put({ type: 'text-end', id });
           if (turn.did) put({ type: 'data-did', data: turn.did });
+          if (turn.shortfall) put({ type: 'error', errorText: turn.shortfall });
           put({ type: 'finish' });
         } catch (e: any) { put(e?.code === 'cancelled' ? { type: 'abort' } : { type: 'error', errorText: ERR[e?.code] ?? e?.message ?? '連線中斷了，再送一次試試。' }); }
         try { c.close(); } catch { /* 已經關了 */ }

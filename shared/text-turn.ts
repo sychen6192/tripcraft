@@ -25,8 +25,8 @@ export async function finish(turn: Turn, said: string, again: (kind: 'nudge' | {
   }
 }
 
-export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; web: boolean; today: string; out: Out; aborted?: () => boolean }): Promise<Turn> {
-  const turn = new Turn(o.trip, o.today.slice(0, 10)), { out } = o;
+export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的 */ turn?: Turn; web: boolean; today: string; out: Out; aborted?: () => boolean }): Promise<Turn> {
+  const turn = o.turn ?? new Turn(o.trip, o.today.slice(0, 10)), { out } = o;
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
     const ops = new OpsStream(op => { if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
     const content = buildTurn({ today: o.today, web, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text, mode: 'text' });

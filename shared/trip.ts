@@ -117,7 +117,7 @@ export const plain = (s: string) => s
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); sorted = false; private wasNew: boolean; private today: string; expect = 0;
+  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; readonly wasNew: boolean; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
   /** 第一次有內容時補上整理日期，會印在頁面上。之後的小修改不動它，不然會像是整份都重查過 */
@@ -127,8 +127,20 @@ export class Turn {
     const have = this.trip?.days.length ?? 0, gap = this.expect - have;
     return { missing: gap > 0 ? [`總共 ${this.expect} 天，但第 ${have + 1} 天${gap > 1 ? `到第 ${this.expect} 天` : ''}還沒寫進行程`] : [], errors: this.touched.size ? check(this.trip, this.today).errors : [] };
   }
+  /** 接下來該做什麼。附在每次工具回報後面，小模型查完資料才不會忘了自己還沒寫 */
+  get next(): string {
+    const have = this.trip?.days.length ?? 0;
+    if (this.expect > have) return `第 ${have + 1} 天${this.expect > have + 1 ? `到第 ${this.expect} 天` : ''}還沒寫。資料夠了就呼叫 set_day 寫第 ${have + 1} 天，不要寫在對話裡`;
+    const left = this.wasNew && have ? SECTIONS.filter(k => k !== 'disclaimer' && !this.trip![k]) : [];
+    return left.length ? `每天都寫好了，接著用 set_section 寫 ${left.join('、')}` : '';
+  }
+  /** 跑完還是沒寫滿，要老實跟使用者說 */
+  get shortfall(): string {
+    const have = this.trip?.days.length ?? 0;
+    return this.expect <= have ? '' : have ? `說好 ${this.expect} 天，模型只寫到第 ${have} 天。說「把剩下的寫完」再試一次。` : '模型說了行程，但沒有真的寫進右邊的行程頁。再試一次；常這樣的話，換大一點的模型。';
+  }
   get did() {
-    if (!this.touched.size || !this.trip) return '';
+    if (!this.touched.size || !this.trip || (this.wasNew && !this.trip.days.length)) return '';
     return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 個點）` : [...this.touched].join('、');
   }
 }
