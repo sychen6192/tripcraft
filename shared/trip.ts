@@ -131,8 +131,12 @@ export class Turn {
   get next(): string {
     const have = this.trip?.days.length ?? 0;
     if (this.expect > have) return `第 ${have + 1} 天${this.expect > have + 1 ? `到第 ${this.expect} 天` : ''}還沒寫。資料夠了就呼叫 set_day 寫第 ${have + 1} 天，不要寫在對話裡`;
-    const left = this.wasNew && have ? SECTIONS.filter(k => k !== 'disclaimer' && !this.trip![k]) : [];
-    return left.length ? `每天都寫好了，接著用 set_section 寫 ${left.join('、')}` : '';
+    return this.rest.length ? `每天都寫好了，接著用 set_section 寫 ${this.rest.join('、')}` : '';
+  }
+  /** 第一次排的行程還缺哪幾塊。每晚都有地方住，就不用再推薦住宿 */
+  get rest(): string[] {
+    const t = this.trip; if (!this.wasNew || !t?.days.length) return [];
+    return SECTIONS.filter(k => k !== 'disclaimer' && !t[k] && !(k === 'hotelAreas' && t.days.slice(0, -1).every(d => d.stay)));
   }
   /** 跑完還是沒寫滿，要老實跟使用者說 */
   get shortfall(): string {

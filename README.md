@@ -46,6 +46,8 @@ npm run build && npm start
 | Ollama | 環境變數 `OLLAMA_CONTEXT_LENGTH=32768` |
 | Strata | `--context 32768`，或安裝時就選大一點。tool calling 預設就是開的 |
 
+模型大小會決定內容可不可信：4B 的小模型跑得完整個流程，但會亂編店家和營業時間。真的要拿來排，用 20B 以上的。
+
 context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，表面上只會覺得它變笨。`npm run doctor` 會測這件事。
 
 會思考的模型每一步都要想一輪，覺得慢就在 `.env` 把思考調低或關掉，寫法在 `.env.example`。

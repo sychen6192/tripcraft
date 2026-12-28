@@ -64,7 +64,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           if (signal?.aborted) return false;
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
           return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
-        });
+        }, true);
         // 工具呼叫一直寫壞，或講了半天還是沒寫進行程：這個模型叫不動工具。剩下的改用文字格式請它寫，剛才講過、查過的都帶著
         const left = turn.todo().missing;
         if (!signal?.aborted && (first === 'garbled' || (first === 'ok' && (turn.idle || left.length)))) {

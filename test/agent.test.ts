@@ -58,8 +58,8 @@ test('模型沒修就再追一次，只追一次；中途出錯就不追', async
 });
 test('設完天數就收工：會要它把缺的天數補完，而且記得原本的要求', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
-  const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [{ calls: [start] }, { text: '台南兩天排好：第一天古蹟。' }, setDay(1, d1), { text: '寫了第一天。' }, setDay(2, d2), { text: '補完了。' }]);
-  assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 6);
+  const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [{ calls: [start] }, { text: '台南兩天排好：第一天古蹟。' }, setDay(1, d1), { text: '寫了第一天。' }, setDay(2, d2), { text: '補完了。' }, { text: '其他先不寫。' }]);
+  assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 7); assert.match(llm.seen[6].messages.at(-1).content, /還沒寫 preTrip/);
   const m = llm.seen[2].messages; assert.match(m.at(-1).content, /第 1 天到第 2 天還沒寫/); assert.match(m.at(-3).content, /想吃小吃/); assert.equal(m.at(-2).role, 'assistant', '角色要交錯，有些模板不吃連續兩則 user');
   assert.match(llm.seen[1].messages.at(-1).content, /NEXT.*呼叫 set_day 寫第 1 天/, '工具回報要提醒接下來做什麼'); assert.match(llm.seen[3].messages.at(-1).content, /第 2 天還沒寫/);
 });
@@ -99,7 +99,7 @@ test('思考內容只有結尾標籤：畫面上會清掉，第二次起完全�
 });
 test('小模型的壞習慣：物件寫成字串、數字寫成字串、選填給 null、JSON 壞掉、finish_reason 亂給', async () => {
   const d = withoutDate(sample().days[0]); d.slots[0].lat = String(d.slots[0].lat); d.slots[0].closedDays = null; d.slots[0].needsBooking = 'false';
-  const r = await chat({ messages: [user('x')], trip: { title: '台南', startDate: '2026-11-06', days: [] } }, [
+  const r = await chat({ messages: [user('x')], trip: { ...sample(), days: [] } }, [
     { calls: [{ name: 'set_trip', args: { title: '101', startDate: null } }], finish: 'stop' }, setDay('1', JSON.stringify(d)), { calls: [{ name: 'set_day', args: {}, raw: '{"n":2,"day":{"slots":[' }] }, { text: '<think>再想想</think>好。' }]);
   assert.equal(r.error, undefined); assert.deepEqual(r.ops[0], { set: 'title', value: '101' }, '標題是數字也要保持字串');
   const s = applied(null, r.ops).days[0].slots; assert.equal(s.length, 3); assert.equal(typeof s[0].lat, 'number'); assert.equal(s[0].needsBooking, false); assert.ok(!('closedDays' in s[0]));
@@ -128,6 +128,12 @@ test('只顧著想、沒有回答：再問一次，還是沒有就講清楚', as
     const a = await chat({ messages: [user('赤崁樓要預約嗎')], trip: sample(), model }, [think, { text: '不用。' }]); assert.equal(a.error, undefined, model); assert.match(a.text, /不用。/); assert.equal(llm.seen.length, 2);
     const b = await chat({ messages: [user('赤崁樓要預約嗎')], trip: sample(), model }, [think, think]); assert.match(b.error, /沒有回答/, model); assert.equal(llm.seen.length, 2);
   }
+});
+test('每天都寫完就收工：再提醒一次缺哪幾塊，補了就停；說用不到就不再催', async () => {
+  const t = sample(), days = t.days.map(withoutDate), all = [{ calls: [{ name: 'set_trip', args: { title: t.title, startDate: t.startDate, dayCount: 3 } }] }, ...days.map((d: any, i: number) => setDay(i + 1, d))], sec = (...k: string[]): Step => ({ calls: k.map(section => ({ name: 'set_section', args: { section, value: t[section] } })) });
+  const a = await chat({ messages: [user('台南三天')], trip: null }, [...all, sec('preTrip', 'transport'), { text: '排好了。' }, sec('budget', 'reminders', 'tips'), { text: '補完了。' }]);
+  assert.equal(llm.seen.length, 8); assert.match(llm.seen[6].messages.at(-1).content, /還沒寫 budget、reminders、tips/, '每晚都有 stay，不用再催住宿'); assert.match(a.text, /補完了/);
+  await chat({ messages: [user('台南三天')], trip: null }, [...all, sec('preTrip', 'transport', 'reminders', 'tips'), { text: '排好了。' }, { text: '預算你沒說，先不寫。' }, { text: '不該問到這裡' }]); assert.equal(llm.seen.length, 7);
 });
 test('工具呼叫一直寫壞，或推論伺服器解析失敗：不中斷，改用文字格式接著寫，查到的座標也帶過去', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { calls: [{ name: 'set_trip', args: { title: '台南', startDate: '2027-03-12', dayCount: 2 } }] }, rest = { text: '接著寫完了。\n<trip-ops>\n' + JSON.stringify({ set: 'day', n: 2, value: d2 }) + '\n</trip-ops>' };
