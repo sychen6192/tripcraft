@@ -115,11 +115,24 @@ export const plain = (s: string) => s
   .replace(/，補上 "time": "00:00".*$/, '').replace(/。只在外面看看的話.*$/, '').replace(/；不是從上一站出發就補上.*$/, '').replace(/但 reminders 沒提到它.*$/, '但待辦沒提到它').replace(/出國行程沒寫 preTrip\.entry（(.+)）/, '還沒寫入境要準備什麼（$1）')
   .replace(/出國行程沒寫 timezone，(.+?)；.*$/, '還沒填當地時區，$1').replace(/\b(openingHours|closedDays|leadDays|period|timezone|kind)\b/g, k => FIELD[k]);
 
+/** 使用者說過訂好了、買好了，或講得出班次、時刻，才准把東西標成「已預訂」 */
+const BOOKED = /[訂買](好|了|完|到)|已經?[訂買]|[車機船]票|車次|班次|航班|班機|(高鐵|台鐵|自強|普悠瑪|太魯閣|[搭坐]).{0,6}\d{3,4}|\b[A-Z]{2}\s?\d{2,4}|\d{1,2}:\d{2}/;
+
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
   trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
+  /** 使用者到目前為止說過的話 */
+  heard = '';
+  /** 沒人說訂了，模型卻寫「已預訂」（小模型會照抄契約裡的示範車次）。班次改放待選，車次和座位拿掉；住宿拿掉標記 */
+  guard(op: Op): Op {
+    if (!('set' in op) || BOOKED.test(this.heard)) return op;
+    const v = op.value as any, list = (x: unknown) => (Array.isArray(x) ? x.filter(isObj) : []);
+    if (op.set === 'transport' && list(v?.booked).length && !this.trip?.transport?.booked?.length) return { ...op, value: { ...v, booked: [], candidates: [...list(v.booked).map(({ code, note, ...x }) => x), ...list(v.candidates)] } };
+    if (op.set === 'hotelAreas' && Array.isArray(v)) return { ...op, value: v.map(a => (isObj(a) ? { ...a, options: list(a.options).map(({ booked, ...x }) => x) } : a)) };
+    return op;
+  }
   /** 第一次有內容時補上整理日期，會印在頁面上。之後的小修改不動它，不然會像是整份都重查過 */
   stamp(): Op | null { if (!this.trip?.days.length || this.trip.researchedAt) return null; const op: Op = { set: 'researchedAt', value: this.today }; this.apply(op); return op; }
   /** 還差什麼：說好幾天卻沒寫滿，或是互相衝突。小模型常常設完天數就說排好了 */

@@ -71,10 +71,10 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   // 小模型常常同一個關鍵字一查再查。查過的直接擋掉；失敗的不算，可以重試
   const key = (q: string) => q.replace(/\s+/g, '').toLowerCase(), fresh = (q: string) => !asked.has(q) && !!asked.add(q);
   /** 工具回報後面附上接下來該做什麼 */
-  const nudge = (r: object) => (turn.next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: turn.next } : r);
+  const nudge = (r: object) => { const next = ('ERROR' in r ? '先把上面的 ERROR 修好。' : '') + turn.next; return next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: next } : r; };
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
-  const run = (...ops: Op[]) => {
-    let sorted = false;
+  const run = (...raw: Op[]) => {
+    const ops = raw.map(op => turn.guard(op)); let sorted = false;
     for (const op of ops) { if (!turn.apply(op)) throw new Error('這個修改沒有套用，檢查 n 和資料格式：' + JSON.stringify(op).slice(0, 200)); emit.op(op); sorted ||= turn.sorted; }
     const stamp = turn.stamp(); if (stamp) emit.op(stamp);
     const { errors, warnings: all } = check(turn.trip);

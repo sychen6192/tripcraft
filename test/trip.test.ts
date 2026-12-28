@@ -44,6 +44,13 @@ test('照片和連結：模型寫的不收，匯入的行程原本就有的留�
   const s = applyOp(t, { set: 'day', n: 1, value: { slots: [{ name: '赤崁樓', lat: 22.9975, lng: 120.2025, photo: 'https://fake/x.jpg' }, { name: '安平', lat: 23, lng: 120.16, officialUrl: 'https://fake/' }] } })!.trip.days[0].slots;
   assert.equal(s[0].photo, 'File:Chihkan Tower.jpg'); assert.equal(s[0].officialUrl, 'https://a.tw/'); assert.ok(!('officialUrl' in s[1]));
 });
+test('沒人說訂了，就不准出現「已預訂」', () => {
+  const op: Op = { set: 'transport', value: { booked: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15', code: '0611 車次', note: '5 車 12A' }], candidates: [{ kind: 'hsr', label: '台南 → 台北' }] } }, hotel: Op = { set: 'hotelAreas', value: [{ area: '中西區', options: [{ name: '某旅館', booked: true }] }] };
+  const a = new Turn(null); a.heard = '台南兩天一夜，想吃小吃，兩個人，順便買伴手禮，門票別太貴';
+  assert.deepEqual((a.guard(op) as any).value, { booked: [], candidates: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15' }, { kind: 'hsr', label: '台南 → 台北' }] }); assert.deepEqual((a.guard(hotel) as any).value[0].options, [{ name: '某旅館' }]);
+  for (const said of ['高鐵訂好了，0611 車次', '去程 CI100', '我們搭 0611 去', '飯店已經訂了', '08:31 的高鐵']) { const b = new Turn(null); b.heard = said; assert.equal(b.guard(op), op); assert.equal(b.guard(hotel), hotel); }
+  const c = new Turn({ days: [], transport: { booked: [{ label: '匯入時就有的' }] } }); c.heard = '第二天鬆一點'; assert.equal(c.guard(op), op);
+});
 test('整理日期只在第一次有內容時補', () => {
   const a = new Turn(null, '2027-01-02'); a.apply({ set: 'title', value: 'x' }); assert.equal(a.stamp(), null); a.apply({ set: 'day', n: 1, value: day() });
   assert.deepEqual(a.stamp(), { set: 'researchedAt', value: '2027-01-02' }); assert.equal(a.stamp(), null); assert.equal(new Turn(sample(), '2099-01-01').stamp(), null);

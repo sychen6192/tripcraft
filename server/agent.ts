@@ -36,7 +36,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
       const withTools = async (): Promise<Turn | null> => {
-        const turn = new Turn(trip, today.slice(0, 10));
+        const turn = new Turn(trip, today.slice(0, 10)); turn.heard = [...past.filter(m => m.role === 'user').map(m => m.content), text].join('\n');
         const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source }), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
