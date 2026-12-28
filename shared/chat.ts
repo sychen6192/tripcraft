@@ -8,8 +8,9 @@ export type Msg = UIMessage<never, Data>;
 /** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
 export const unthink = (s: string) => s.replace(/^[\s\S]*<\/think>\s*/, '');
 /** 工具呼叫寫壞或推論伺服器沒認出來時，會變成一段標記漏在回覆裡 */
-export const leaked = (s: string) => /<tool_call>|<function=|\[TOOL_CALLS\]|"name"\s*:\s*"(set_|search_places|get_weather)/.test(s);
-const clean = (s: string) => unthink(s).replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)|<function=[\s\S]*?(<\/function>|$)|\[TOOL_CALLS\][\s\S]*$/g, '').trim();
+const LEAK = /<tool_call>[\s\S]*?(<\/tool_call>|$)|<function=[\s\S]*?(<\/function>|$)|\[TOOL_CALLS\][\s\S]*$|(```\w*\s*)?\{\s*"name"\s*:\s*"(set_|insert_day|remove_day|search_places|get_weather|web_search|suggest_)[\s\S]*$/g;
+export const leaked = (s: string) => s.search(LEAK) >= 0;
+const clean = (s: string) => unthink(s).replace(LEAK, '').trim();
 /** 真正要說的話。工具呼叫之間的「讓我再查一下」是過程，每一次只留最後那段 */
 export function textOf(m: Msg): string {
   const says: string[] = ['']; let fresh = true;

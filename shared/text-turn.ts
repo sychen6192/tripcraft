@@ -13,9 +13,10 @@ export interface Out {
   source(url: string, title: string): void;
 }
 
-/** 收尾：還沒寫完、有衝突、或只說沒做，就再叫模型一次。有進展才繼續，最多三次 */
+/** 收尾：還沒寫完、有衝突、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次 */
 export async function finish(turn: Turn, said: string, again: (kind: 'nudge' | { missing: string[]; errors: string[] }, status: string) => Promise<boolean>) {
-  if (!turn.touched.size && !(claims(said, !!turn.trip?.days.length) && (await again('nudge', '行程還沒真的更新，再做一次')))) return;
+  const mute = !said.trim();
+  if (!turn.touched.size && !((mute || claims(said, !!turn.trip?.days.length)) && (await again('nudge', mute ? '模型沒有回答，再問一次' : '行程還沒真的更新，再做一次')))) return;
   for (let k = 0, seen = ''; k < 3; k++) {
     const left = turn.todo(), mark = `${turn.trip?.days.length}|${left.errors.length}`;
     if (!(left.missing.length + left.errors.length) || mark === seen) return;

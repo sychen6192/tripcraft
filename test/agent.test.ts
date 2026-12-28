@@ -100,9 +100,16 @@ test('不支援 tool calling 就自動改走文字模式，之後直接走', asy
   await chat({ messages: [user('再改')], trip: sample(), model: 'no-tools' }, [{ text: op }]); assert.equal(llm.seen.length, 1, '第二次不用再撞一次牆');
   await chat({ messages: [user('嗨')], trip: null, model: 'mock-qwen' }, [{ text: '嗨。' }]); assert.ok(llm.seen[0].tools, '別的模型不受影響');
 });
+test('只顧著想、沒有回答：再問一次，還是沒有就講清楚', async () => {
+  const think = { think: '使用者問要不要預約，我想想。' };
+  for (const model of ['mock-qwen', 'no-tools']) {
+    const a = await chat({ messages: [user('赤崁樓要預約嗎')], trip: sample(), model }, [think, { text: '不用。' }]); assert.equal(a.error, undefined, model); assert.match(a.text, /不用。/); assert.equal(llm.seen.length, 2);
+    const b = await chat({ messages: [user('赤崁樓要預約嗎')], trip: sample(), model }, [think, think]); assert.match(b.error, /沒有回答/, model); assert.equal(llm.seen.length, 2);
+  }
+});
 test('工具呼叫漏成文字：畫面上看不到，那一輪改走文字模式，下一輪照樣用工具', async () => {
   const { textOf } = await import('../shared/chat.ts'), op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';
-  for (const leak of ['我來改。\n<tool_call>\n{"name": "set_trip", "arguments": {"title": "新標題"}}\n</tool_call>', '<function=set_trip>\n<parameter=title>新標題']) {
+  for (const leak of ['我來改。\n<tool_call>\n{"name": "set_trip", "arguments": {"title": "新標題"}}\n</tool_call>', '<function=set_trip>\n<parameter=title>新標題', '```json\n{"name": "set_trip", "arguments": {"title": "新標題"}}\n```']) {
     const r = await chat({ messages: [user('改標題')], trip: sample() }, [{ text: leak }, { text: op }]);
     assert.equal(r.did, '標題'); assert.ok(llm.seen[0].tools && !llm.seen[1].tools);
     const parts = r.chunks.filter(c => c.type === 'text-start').map(s => ({ type: 'text' as const, text: r.chunks.filter(c => c.type === 'text-delta' && c.id === s.id).map(c => c.delta).join('') }));

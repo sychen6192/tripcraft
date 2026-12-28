@@ -27,6 +27,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
     execute: async ({ writer }) => {
       const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
       const status = (data: string) => writer.write({ type: 'data-status', data, transient: true });
+      let spoke = false; // 這輪有沒有說出半個字
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
@@ -41,7 +42,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           let latest: unknown, failed = false;
           for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
             if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(reason(latest))) return 'no-tools'; failed = true; }
-            if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') said += chunk.delta;
+            if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') { said += chunk.delta; spoke ||= !!unthink(said).trim(); } else if (chunk.type === 'error') spoke = true; // 已經有錯誤訊息了
             writer.write(chunk as any);
           }
           if (!failed && (await Promise.resolve(r.finishReason).catch(() => '')) === 'length') console.warn(`[agent] 寫到輸出上限被切掉了（LLM_MAX_OUTPUT_TOKENS=${config.maxOutputTokens ?? '沒設'}）。通常是模型停不下來；內容正常就把上限調高`);
@@ -72,7 +73,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const block = generateId(); let sent = '';
         writer.write({ type: 'text-start', id: block });
         const turn = await textTurn({ call, rules: rules('text'), past, text, trip, web: false, today, aborted: () => !!signal?.aborted, out: {
-          op, status, source, text: full => { if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
+          op, status, source, text: full => { spoke ||= !!full.trim(); if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
         } });
         writer.write({ type: 'text-end', id: block });
         return turn;
@@ -88,6 +89,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           turn = await withText();
         }
         if (turn.did) writer.write({ type: 'data-did', data: turn.did });
+        if (!spoke && !turn.touched.size && !signal?.aborted) writer.write({ type: 'error', errorText: '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' });
         writer.write({ type: 'finish' });
       } finally { clearInterval(beat); }
     },
