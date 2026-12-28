@@ -23,7 +23,7 @@ export function fit(v: unknown, spec: Spec): any {
   const keys = Object.keys(spec);
   if (!isObj(v)) {
     // 該給物件卻只給一句話：放進最主要的那一格，例如 transport: "步行"、dishes: ["虱目魚粥"]
-    const main = keys.find(k => spec[k] === 's!') ?? ['mode', 'summary'].find(k => k in spec);
+    const main = ['name', ...keys].find(k => spec[k] === 's!') ?? ['mode', 'summary'].find(k => k in spec);
     return typeof v === 'string' && v && main ? { [main]: v } : undefined;
   }
   const out: Record<string, unknown> = {};

@@ -34,6 +34,7 @@ test('壞資料收斂掉，不會讓畫面炸掉', () => {
 test('照 skill 的欄位表收斂：拼錯的欄位改正、只給一句話也收、單位拿掉、認不得的拿掉', () => {
   const t = applyOp(null, { set: 'day', n: 1, value: { title: '老城', spots: [{ title: '赤崁樓', time: '14:00', latitude: '22.99° N', lng: 120.2, opening_hours: '08:30–21:30', transport: '步行', rating: '4.3 分', foo: 1 }], meals: { place: '阿堂鹹粥', dishes: '虱目魚粥' }, hotel: '中西區' } })!.trip.days[0];
   assert.deepEqual(t, { theme: '老城', slots: [{ name: '赤崁樓', time: '14:00', lat: 22.99, lng: 120.2, openingHours: '08:30–21:30', transport: { mode: '步行' }, rating: 4.3, period: 'noon' }], dining: [{ place: '阿堂鹹粥', dishes: [{ name: '虱目魚粥' }] }], stay: { name: '中西區' } });
+  assert.deepEqual(applyOp(null, { set: 'day', n: 1, value: { slots: ['赤崁樓'] } })!.trip.days[0].slots, [{ name: '赤崁樓' }]);
   assert.deepEqual(applyOp(null, { set: 'startDate', value: '2027/3/5' })!.trip.startDate, '2027-03-05');
   assert.deepEqual(tidy(sample()), sample(), '本來就對的資料一個字都不能動');
 });

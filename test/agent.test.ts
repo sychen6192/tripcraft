@@ -41,6 +41,12 @@ test('衝突會回報給模型，模型在同一輪修掉', async () => {
   const tool = llm.seen[1].messages.at(-1); assert.equal(tool.role, 'tool'); assert.match(tool.content, /ERROR.*公休/);
   assert.equal(r.did, '第 2 天'); assert.equal(llm.seen.length, 3);
 });
+test('檢核提醒：同一句只講一次，還沒輪到的區塊先不催', async () => {
+  const d = withoutDate(sample().days[0]); delete d.slots[0].closedDays;
+  await chat({ messages: [user('台南兩天')], trip: null }, [{ calls: [{ name: 'set_trip', args: { title: '台南 2 天', startDate: '2027-03-12', dayCount: 2 } }] }, setDay(1, d), setDay(2, withoutDate(sample().days[1])), { calls: [{ name: 'set_section', args: { section: 'tips', value: ['早點出門'] } }] }, { text: '好了。' }]);
+  const said = (i: number) => llm.seen[i].messages.at(-1).content as string;
+  assert.match(said(2), /沒寫哪天公休：赤崁樓/); assert.doesNotMatch(said(2), /沒寫 preTrip|標題寫/); assert.doesNotMatch(said(3), /公休：赤崁樓/); assert.match(said(4), /沒寫 preTrip/);
+});
 test('模型沒修就再追一次，只追一次；中途出錯就不追', async () => {
   const t = sample(), bad = withoutDate(t.days[1]); bad.slots[0].closedDays = '週六休';
   await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), { text: '好了。' }, { text: '修不了。' }]);

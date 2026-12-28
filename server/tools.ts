@@ -53,7 +53,7 @@ const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isA
 const MAX_SEARCH = 8;
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void }) {
-  let searched = 0;
+  let searched = 0; const told = new Set<string>();
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...ops: Op[]) => {
     let sorted = false;
@@ -62,8 +62,9 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     const { errors, warnings: all } = check(turn.trip);
     // 還沒輪到的先不提醒，免得小模型寫到一半跑去補別的
     const early = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set)) || turn.expect > (turn.trip?.days.length ?? 0);
-    const warnings = early ? all.filter(w => !/^沒寫 (?!openingHours)|^標題寫 \d|沒寫 preTrip\.entry|reminders 沒提到/.test(w)) : all;
-    return { ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings.slice(0, 6) }) };
+    // 同一句提醒只講一次，不然小模型會一直回頭重寫同一天。錯誤每次都講
+    const warnings = all.filter(w => !told.has(w) && !(early && /^沒寫 (?!openingHours)|^標題寫 \d|沒寫 preTrip\.entry|reminders 沒提到/.test(w))).slice(0, 6); warnings.forEach(w => told.add(w));
+    return { ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings }) };
   };
   return {
     set_trip: tool({
