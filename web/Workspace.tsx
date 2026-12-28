@@ -73,10 +73,11 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
     if (!u.trip || u.example) store.remove(id.current); else save(chat.messages);
     p.toast('已復原到這次修改之前');
   };
-  const edit = (change: Partial<Trip>) => {
-    if (!live.current || busy) return;
-    const t = tidy({ ...structuredClone(live.current), ...change }); setTrip(t); setExample(false); state.current.example = false; save(chat.messages);
-    if (change.startDate) { const n = check(t).errors.length; p.toast(n ? `改好了，但有 ${n} 處互相衝突` : '出發日改好了'); }
+  /** 不經過 AI 的修改（出發日、配色），走的是同一個 applyOp */
+  const edit = (op: Op) => {
+    const r = live.current && !busy ? applyOp(live.current, op) : null; if (!r) return;
+    setTrip(r.trip); setExample(false); state.current.example = false; save(chat.messages);
+    if ('set' in op && op.set === 'startDate') { const n = check(r.trip).errors.length; p.toast(n ? `改好了，但有 ${n} 處互相衝突` : '出發日改好了'); }
   };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
   const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); };

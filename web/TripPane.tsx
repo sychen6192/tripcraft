@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { engine } from '../shared/engine.ts';
-import { check, plain, validISO, type Trip } from '../shared/trip.ts';
+import { check, plain, validISO, type Op, type Trip } from '../shared/trip.ts';
 import { fileName, tripArtifact, tripPage } from './export.ts';
 import { saveFile } from './platform.ts';
 import { TripView } from './trip-view.ts';
@@ -10,7 +10,7 @@ const THEMES: Record<string, [string, string, string]> = { tea: ['珍奶米棕',
 const PROMPT = '把附件這個 HTML 檔原封不動發布成 artifact，並宣告 downloads 能力（行事曆按鈕要用）。';
 
 export type Focus = { sel: string; i: number; at: number };
-export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; onPick(s: string): void; onEdit(change: Partial<Trip>): void; onAsk(s: string): void; toast(s: string): void }) {
+export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; onPick(s: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast(s: string): void }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), [pop, setPop] = useState<'' | 'check' | 'out' | 'artifact'>('');
   const latest = useRef(p); latest.current = p;
   const c = useMemo(() => check(trip), [trip]), bad = c.errors.length;
@@ -46,8 +46,8 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
         <button type="button" className="btn" onClick={ics}><Icon n="cal" />下載行事曆 .ics</button>
         <button type="button" className="btn" onClick={() => setPop('artifact')}><Icon n="link" />發布成 artifact</button>
         <p>網頁檔有可以拖拉的地圖，文字離線也看得到；之後匯入回來就能接著改。</p></> : <p style={{ margin: 0 }}>你目前的檢視方式不能下載檔案，請擁有這個頁面的人匯出後傳給你。</p>}
-      <h3>出發日</h3><input type="date" aria-label="出發日" disabled={p.busy} value={trip!.startDate ?? ''} onChange={e => { if (validISO(e.target.value)) p.onEdit({ startDate: e.target.value }); }} />
-      <h3>配色</h3><div className="sw">{Object.entries(THEMES).map(([k, [n, a, b]]) => <button key={k} type="button" title={n} aria-label={n} aria-pressed={k === theme} disabled={p.busy} style={{ background: a, ['--k' as string]: b }} onClick={() => p.onEdit({ theme: k })} />)}</div>
+      <h3>出發日</h3><input type="date" aria-label="出發日" disabled={p.busy} value={trip!.startDate ?? ''} onChange={e => { if (validISO(e.target.value)) p.onEdit({ set: 'startDate', value: e.target.value }); }} />
+      <h3>配色</h3><div className="sw">{Object.entries(THEMES).map(([k, [n, a, b]]) => <button key={k} type="button" title={n} aria-label={n} aria-pressed={k === theme} disabled={p.busy} style={{ background: a, ['--k' as string]: b }} onClick={() => p.onEdit({ set: 'theme', value: k })} />)}</div>
     </div>}
     {has && pop === 'artifact' && <div className="pop"><h3>發布成 artifact</h3>
       <ol className="steps">
