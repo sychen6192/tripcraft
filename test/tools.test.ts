@@ -10,7 +10,7 @@ const reply = (body: unknown, status = 200) => { const seen: { url: URL; init?: 
 test('查座標：字串轉數字、帶 User-Agent、同樣的查詢只問一次', async () => {
   const seen = reply([{ name: '赤崁樓', display_name: '赤崁樓, 中西區, 臺南市', lat: '22.9974712', lon: '120.2025123', type: 'attraction', extratags: { opening_hours: '08:30-21:30' } }]);
   assert.deepEqual(await searchPlace('赤崁樓 台南'), [{ name: '赤崁樓', address: '赤崁樓, 中西區, 臺南市', lat: 22.99747, lng: 120.20251, type: 'attraction', openingHours: '08:30-21:30' }]);
-  await searchPlace('赤崁樓 台南 '); assert.equal(seen.length, 1); assert.match((seen[0].init!.headers as any)['user-agent'], /tripcraft/);
+  await searchPlace('赤崁樓 台南 '); await searchPlace('赤崁樓 台南 營業時間'); assert.equal(seen.length, 1, '多打的「營業時間」不能送去查地點'); assert.match((seen[0].init!.headers as any)['user-agent'], /tripcraft/);
 });
 test('天氣：近的用預報，遠的用去年同期', async () => {
   const daily = { temperature_2m_max: [27.4, 28.1], temperature_2m_min: [20.6, 21], precipitation_sum: [0, 3.2] };

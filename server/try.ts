@@ -19,7 +19,7 @@ const messages = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: ask }] 
 for await (const c of runAgent({ model: getModel(id), messages, trip: null }) as unknown as AsyncIterable<any>) {
   if (c.type === 'tool-input-available') line(at() + c.toolName, short(c.input));
   else if (c.type === 'tool-output-available') line('         →', short(c.output));
-  else if (c.type === 'tool-input-error' || c.type === 'tool-output-error') line('         ✗', c.errorText);
+  else if (c.type === 'tool-input-error' || c.type === 'tool-output-error') { line('         ✗', c.errorText); if (c.input !== undefined) line('           它寫的是', typeof c.input === 'string' ? c.input : JSON.stringify(c.input)); }
   else if (c.type === 'data-op') { const r = applyOp(trip, c.data); if (r) trip = r.trip; if (config.mode === 'text') line(at() + short(c.data)); }
   else if (c.type === 'data-status' && c.data) line(at() + c.data);
   else if (c.type === 'data-status') { if (++beats % 3 === 0) { const n = got; line(at() + `還在等模型（這一分鐘收到 ${n} 字）`); } }

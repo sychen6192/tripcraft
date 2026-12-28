@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 
-export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean }
+export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean; /** 串流到一半才報錯 */ broken?: string }
 export interface Mock { server: Server; url: string; seen: any[]; script: Step[]; /** 回到一半被對方切斷的次數 */ cut: number; close(): Promise<void> }
 
 export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: number; fallback?: (body: any) => Step } = {}): Promise<Mock> {
@@ -25,6 +25,7 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
       await send({ tool_calls: [{ index: i, id, type: 'function', function: { name: c.name, arguments: '' } }] });
       for (const p of parts(c.raw ?? JSON.stringify(c.args), 200)) await send({ tool_calls: [{ index: i, function: { arguments: p } }] });
     }
+    if (step.broken) { s.write(`data: ${JSON.stringify({ error: { message: step.broken, type: 'api_error' } })}\n\n`); done = true; return s.end(); }
     await send({}, step.finish ?? (step.calls ? 'tool_calls' : 'stop'));
     done = true; s.end('data: [DONE]\n\n');
   });

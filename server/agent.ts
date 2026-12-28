@@ -1,7 +1,7 @@
 import { createUIMessageStream, generateId, isStepCount, streamText, ToolLoopAgent, toUIMessageStream, type LanguageModel } from 'ai';
 import { readFileSync } from 'node:fs';
 import { history, leaked, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
-import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, type Mode } from '../shared/prompt.ts';
+import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
@@ -16,6 +16,10 @@ export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | 
 
 /** 試過才知道不支援 tool calling 的模型，記下來，之後直接走文字模式 */
 const textOnly = new Set<string>();
+/** 推論伺服器自己解析工具呼叫失敗：是模型寫壞，不是連線問題，換文字格式接著寫就好 */
+const GARBLED = /XML syntax|pars(e|ing).{0,40}tool|tool.{0,20}call.{0,40}(pars|malform)/i;
+/** 最近三步的工具參數全部寫壞。再試下去多半一樣，慢的機器一次要好幾分鐘 */
+const stuck = (steps: { toolCalls: { invalid?: boolean }[] }[]) => steps.length >= 3 && steps.slice(-3).every(s => s.toolCalls.length > 0 && s.toolCalls.every(c => c.invalid));
 const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
 
 /** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
@@ -33,20 +37,23 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
       const withTools = async (): Promise<Turn | null> => {
         const turn = new Turn(trip, today.slice(0, 10));
-        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source }), stopWhen: isStepCount(config.maxSteps), maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
+        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source }), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
-        const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools'> => {
+        const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
           const content = buildTurn({ today, web: canSearch, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text: t, mode: 'tools' });
           const r = await agent.stream({ messages: [...before, { role: 'user', content }], abortSignal: signal });
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
           for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
-            if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(reason(latest))) return 'no-tools'; failed = errored = true; }
+            if (chunk.type === 'error') {
+              const why = reason(latest); if (!turn.touched.size && NO_TOOLS.test(why)) return 'no-tools'; if (GARBLED.test(why)) return 'garbled';
+              failed = errored = true;
+            }
             if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') { said += chunk.delta; spoke ||= !!unthink(said).trim(); }
             writer.write(chunk as any);
           }
           if (!failed && (await Promise.resolve(r.finishReason).catch(() => '')) === 'length') console.warn(`[agent] 寫到輸出上限被切掉了（LLM_MAX_OUTPUT_TOKENS=${config.maxOutputTokens ?? '沒設'}）。通常是模型停不下來；內容正常就把上限調高`);
-          return failed ? 'failed' : 'ok';
+          return failed ? 'failed' : stuck(await Promise.resolve(r.steps).catch(() => [])) ? 'garbled' : 'ok';
         };
         const first = await pass(text);
         if (first === 'no-tools') return null;
@@ -58,11 +65,13 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
           return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
         });
-        // 講了半天還是沒寫進行程，這種模型叫不動工具。剩下的改用文字格式請它寫，它剛才在對話裡講的可以直接照抄
-        if (first === 'ok' && !signal?.aborted && (turn.idle || turn.todo().missing.length)) {
-          console.warn(`[agent] ${id} 沒有用工具把行程寫完，剩下的改走文字模式`);
+        // 工具呼叫一直寫壞，或講了半天還是沒寫進行程：這個模型叫不動工具。剩下的改用文字格式請它寫，剛才講過、查過的都帶著
+        const left = turn.todo().missing;
+        if (!signal?.aborted && (first === 'garbled' || (first === 'ok' && (turn.idle || left.length)))) {
+          console.warn(`[agent] ${id} ${first === 'garbled' ? '的工具呼叫寫壞了' : '沒有用工具把行程寫完'}，剩下的改走文字模式`);
           status('換個方式把剩下的寫完'); writer.write({ type: 'data-pass', data: 1 });
-          return withText({ turn, past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }], asked: text, text: turn.idle ? turnNudge('text') : turnFix(turn.todo(), 'text') });
+          const again = first === 'garbled' ? turnResume([...turn.touched].join('、'), left) : turn.idle ? turnNudge('text') : turnFix(turn.todo(), 'text');
+          return withText({ turn, asked: text, text: withFacts(again, turn.facts), past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }] });
         }
         return turn;
       };

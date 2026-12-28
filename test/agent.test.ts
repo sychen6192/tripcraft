@@ -129,6 +129,17 @@ test('只顧著想、沒有回答：再問一次，還是沒有就講清楚', as
     const b = await chat({ messages: [user('赤崁樓要預約嗎')], trip: sample(), model }, [think, think]); assert.match(b.error, /沒有回答/, model); assert.equal(llm.seen.length, 2);
   }
 });
+test('工具呼叫一直寫壞，或推論伺服器解析失敗：不中斷，改用文字格式接著寫，查到的座標也帶過去', async () => {
+  const [d1, d2] = sample().days.map(withoutDate), start = { calls: [{ name: 'set_trip', args: { title: '台南', startDate: '2027-03-12', dayCount: 2 } }] }, rest = { text: '接著寫完了。\n<trip-ops>\n' + JSON.stringify({ set: 'day', n: 2, value: d2 }) + '\n</trip-ops>' };
+  const junk = { calls: [{ name: 'set_day', args: {}, raw: '{"n":2,"day":"第二天去安平"}' }] };
+  const a = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [start, setDay(1, d1), junk, junk, junk, rest]);
+  assert.equal(a.error, undefined); assert.equal(a.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 6); assert.ok(!llm.seen[5].tools); assert.match(llm.seen[5].messages.at(-1).content, /工具呼叫格式壞掉了.*第 1 天.*第 2 天還沒寫/s); assert.match(llm.seen[3].messages.at(-1).content, /樣子像這樣/);
+  const b = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [start, setDay(1, d1), { broken: 'XML syntax error on line 4: element <function> closed by </parameter>' }, rest]);
+  assert.equal(b.error, undefined); assert.equal(b.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 4);
+  // 壞一個括號的，不用重寫就收得下來；放錯名字、攤在外面的也收
+  const s = JSON.stringify(d1.slots), broken = `{"theme":"老城","slots":${s.slice(0, -1)},"dining":${JSON.stringify(d1.dining)}}`;
+  for (const args of [{ n: 1, day: broken }, { n: '1', data: d1 }, { n: 1, theme: d1.theme, slots: s }]) { const c = await chat({ messages: [user('改第一天')], trip: sample() }, [{ calls: [{ name: 'set_day', args }] }, { text: '好。' }]); assert.equal(c.did, '第 1 天'); assert.deepEqual(applied(sample(), c.ops).days[0].slots.map((x: any) => x.name), d1.slots.map((x: any) => x.name)); }
+});
 test('工具呼叫漏成文字：畫面上看不到，那一輪改走文字模式，下一輪照樣用工具', async () => {
   const { textOf } = await import('../shared/chat.ts'), op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';
   for (const leak of ['我來改。\n<tool_call>\n{"name": "set_trip", "arguments": {"title": "新標題"}}\n</tool_call>', '<function=set_trip>\n<parameter=title>新標題', '```json\n{"name": "set_trip", "arguments": {"title": "新標題"}}\n```']) {

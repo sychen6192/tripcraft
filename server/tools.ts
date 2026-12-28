@@ -3,6 +3,7 @@ import { jsonrepair } from 'jsonrepair';
 import { z } from 'zod';
 import { engine, type Spec } from '../shared/engine.ts';
 import { fit, toSchema } from '../shared/fit.ts';
+import { salvageDay, where } from '../shared/salvage.ts';
 import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch } from './config.ts';
 import { searchPlace } from './places.ts';
@@ -44,11 +45,24 @@ const date = z.string().refine(validISO, '不是真實存在的日期，格式�
 const daySchema = { ...toSchema(DAY, new Set([...UNSEEN, 'date', 'timezone'])), required: ['slots'] };
 const dayInput = jsonSchema<{ n: number; day: Day }>({ type: 'object', properties: { n: { type: 'integer', minimum: 1, maximum: 40, description: '第幾天，從 1 開始' }, day: daySchema }, required: ['n', 'day'] } as any, {
   validate: v => {
-    const { n: at, ...rest } = (loosen(v) ?? {}) as Record<string, unknown>, day = 'day' in rest ? rest.day : rest; // 有的模型會把 slots 直接攤在外面
-    const bad = !n.safeParse(at).success ? 'n 要是 1 到 40 的整數' : !isObj(day) || !fit(day, DAY)?.slots ? 'day 要是一個物件，裡面要有 slots 陣列' : '';
-    return bad ? { success: false, error: new Error(bad) } : { success: true, value: { n: at as number, day: day as Day } };
+    const { n: at, ...rest } = isObj(v) ? v : {}, no = Number(at);
+    if (!n.safeParse(no).success) return { success: false, error: new Error('n 要是 1 到 40 的整數') };
+    // 照說是放在 day；也有模型放在別的名字底下，或直接攤在外面
+    for (const x of [rest.day, rest, ...Object.values(rest)]) { const day = readDay(x); if (day) return { success: true, value: { n: no, day } }; }
+    const s = Object.values(rest).find((x): x is string => typeof x === 'string' && x.includes('slots'));
+    return { success: false, error: new Error(`${s ? `day 的 JSON 壞了，${where(s)}` : 'day 要是一個物件，裡面要有 slots 陣列'}。字串裡不要用雙引號，每個括號都要收尾。樣子像這樣：${EXAMPLE}`) };
   },
 });
+const EXAMPLE = '{"n":1,"day":{"theme":"老城散步","slots":[{"name":"赤崁樓","time":"10:00–11:30","lat":22.9975,"lng":120.2025,"closedDays":"公休待確認"}]}}';
+/** 讀出一天的資料。JSON 有傷就修；修完還是怪怪的（行程點變成一串字），就只撿完整的部分 */
+function readDay(x: unknown): Day | undefined {
+  const whole = (o: unknown) => isObj(o) && Array.isArray(o.slots) && o.slots.every(isObj);
+  const o = typeof x === 'string' ? parse(x) ?? [repair(x)].find(whole) ?? salvageDay(x) : x;
+  if (!isObj(o)) return;
+  // slots 自己也可能是一串字
+  const day = typeof o.slots === 'string' ? { ...o, slots: parse(o.slots) ?? salvageDay(`"slots":${o.slots}`)?.slots } : o;
+  return Array.isArray(fit(day, DAY)?.slots) ? (loosen(day) as Day) : undefined;
+}
 const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isArray(s) ? '一個陣列' : '一個物件');
 const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。';
 
@@ -100,7 +114,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
         for (const q of queries) {
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
-          out[q] = await searchPlace(q, abortSignal).then(r => (r.length ? r : '查不到'), e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
+          out[q] = await searchPlace(q, abortSignal).then(r => { if (!r.length) return '查不到。只放地名加城市，例如「赤崁樓 台南」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r; }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
         }
         return Object.keys(out).length ? nudge(out) : AGAIN;
       },
@@ -108,7 +122,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     get_weather: tool({
       description: '查某地某段日期的天氣。太遠的日期會回去年同期紀錄。',
       inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: date, days: z.number().int().min(1).max(16) })),
-      execute: async ({ lat, lng, startDate, days }) => nudge(await getWeather(lat, lng, startDate, days)),
+      execute: async ({ lat, lng, startDate, days }) => { const w = await getWeather(lat, lng, startDate, days); turn.facts.set('天氣', w.summary); return nudge(w); },
     }),
     suggest_replies: tool({
       description: '給使用者可以一鍵送出的下一句話。', inputSchema: lenient(z.object({ replies: z.array(z.string()).min(1).max(4).describe('每個 12 字內') })),

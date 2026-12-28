@@ -117,7 +117,7 @@ export const plain = (s: string) => s
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; readonly wasNew: boolean; private today: string;
+  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
   /** 第一次有內容時補上整理日期，會印在頁面上。之後的小修改不動它，不然會像是整份都重查過 */

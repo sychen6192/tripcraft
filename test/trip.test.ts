@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { slim, textOf } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
+import { salvageDay, where } from '../shared/salvage.ts';
 import { sha1 } from '../shared/sha1.ts';
 import { applyOp, check, plain, tidy, Turn, type Op } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
@@ -91,4 +92,17 @@ test('OpsStream：任意切點都一樣，標籤不會閃出來，沒收尾的�
   }
   const got: Op[] = [], s = new OpsStream(o => got.push(o)); s.feed('<trip-ops>\n{"set":"title",\n"value":"A",}\n{"set":"day","n":1,"value":{"slo', true);
   assert.equal(got.length, 1); assert.ok(s.inside);
+});
+test('OpsStream：中間一天的括號寫壞，那天撿得回來，後面的也不會跟著不見；被截斷的那天留給它重寫', () => {
+  const read = (body: string) => { const got: any[] = [], s = new OpsStream(o => got.push(o)); s.feed('好。<trip-ops>\n' + body, true); return [got.map(o => `${o.set}${o.n ?? ''}:${o.value.slots?.length ?? o.value}`), s.inside]; };
+  const d1 = '{"set":"day","n":1,"value":{"theme":"老城","slots":[{"name":"赤崁樓"},{"name":"林百貨"}"dining":[{"place":"阿堂"}]}}', d2 = '{"set":"day","n":2,"value":{"slots":[{"name":"安平"}]}}', bad = d1.replace('"dining"', ',"dining"').replace('}}', '}');
+  assert.deepEqual(read(`${bad}\n${d2}\n{"set":"title","value":"台南"}\n</trip-ops>`), [['day1:2', 'day2:1', 'title:台南'], false]);
+  assert.deepEqual(read(`${d2}\n{"set":"day","n":3,"value":{"slots":[{"name":"神農街"},{"name":"藍`), [['day2:1'], true]);
+});
+test('一天的 JSON 壞了一角：把還完整的撿回來，不會多出怪東西', () => {
+  const a = '{"name":"赤崁樓","time":"10:00–11:00","lat":22.99,"lng":120.2}', b = '{"name":"花園夜市","lat":23.01,"lng":120.2}', d = '{"place":"阿堂","dishes":[{"name":"鹹粥"}]}';
+  for (const s of [`{"theme":"老城","slots":[${a},${b},"dining":[${d}]}`, `{"theme":"老城","slots":[${a},(${b}],"dining":[${d}]}`, `"theme":"老城","slots":[${a}},${b}],"dining":[${d}]`, `第一天：{"theme":"老城","slots":[${a},${b}],"dining":[${d}]`]) {
+    const r = salvageDay(s) as any; assert.deepEqual([r.theme, r.slots.map((x: any) => x.name), r.dining[0].place], ['老城', ['赤崁樓', '花園夜市'], '阿堂'], s);
+  }
+  assert.equal(salvageDay('{"theme":"老城"'), undefined); assert.match(where(`{"slots":[${a} ${b}]}`), /壞在「….*lng":120\.2\} 」後面/);
 });

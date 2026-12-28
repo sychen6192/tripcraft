@@ -84,6 +84,9 @@ export function buildTurn(o: TurnInfo) {
 export const turnContinue = (done: string) => `你上一則回覆太長被截斷了。已經收到並套用的是：${done}，目前的行程 JSON 已經包含這些。請從還沒完成的地方接著輸出 <trip-ops>，已完成的不要重寫，也不要再寫對話文字。`;
 const HOW = { tools: '用工具更新', text: '輸出需要的 <trip-ops>' };
 export const turnFix = (left: { missing: string[]; errors: string[] }, mode: Mode) => `這不是使用者說的，是自動檢核。行程還有這些問題：\n${[...left.missing, ...left.errors].map(e => '- ' + e).join('\n')}\n請${HOW[mode]}：${[left.missing.length ? '把缺的天數補完，照使用者一開始的要求排' : '', left.errors.length ? '衝突用最小的改動修好（調整順序、時間、換天或換地點）' : ''].filter(Boolean).join('；')}。對話文字用一句話說你做了什麼。`;
+/** 工具呼叫壞掉，換文字格式把剩下的寫完 */
+export const turnResume = (done: string, missing: string[]) => `這不是使用者說的，是系統提醒。剛才的工具呼叫格式壞掉了${done ? `，只更新到這裡：${done}` : '，行程還沒更新'}。請改用 <trip-ops> 照使用者的要求把${missing.length ? `剩下的寫完：${missing.join('；')}` : '還沒做的做完'}。已經寫好的不用重寫，對話文字一句話就好。`;
+export const withFacts = (text: string, facts: Map<string, string>) => (facts.size ? `${text}\n\n剛才查到的資料，直接用，不要自己猜：\n${[...facts].slice(-24).map(([k, v]) => `- ${k}：${v}`).join('\n')}` : text);
 // 嘴上說改好了，實際上沒動行程；或還沒有行程，卻把整份寫在對話裡。只認很明確的說法，免得使用者只是問問題也被當成要改
 const DO = '(排|改|調整|调整|更新|安排|規劃|规划|加|換|换|移|刪|删|拿掉|補|补)';
 const CLAIMS = new RegExp(`${DO}好了|${DO}好[：:，,]|(幫|帮|為|为|替)(你|您)${DO}好?了`), DAY1 = /第\s*[一1]\s*天|day\s*1/i;

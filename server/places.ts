@@ -7,8 +7,10 @@ let gate: Promise<unknown> = Promise.resolve();
 // Nominatim 公用站的規矩：每秒最多一次、要帶可辨識的 User-Agent。自架的站也照走，慢一點但不會被擋
 const turn = <T>(f: () => Promise<T>): Promise<T> => { const p = gate.then(f, f); gate = p.catch(() => {}).then(() => new Promise(r => setTimeout(r, 1100))); return p; };
 
-export async function searchPlace(q: string, signal?: AbortSignal): Promise<Place[]> {
-  const key = q.trim().toLowerCase(), hit = cache.get(key);
+// 小模型常把「營業時間」「必吃」一起丟進來，地點資料庫裡當然找不到
+const NOISE = /營業時間|開賣時間|公休日?|菜單|門票|票價|必吃|推薦|美食|小吃|20\d\d年?/g;
+export async function searchPlace(raw: string, signal?: AbortSignal): Promise<Place[]> {
+  const q = raw.replace(NOISE, ' ').replace(/\s+/g, ' ').trim() || raw.trim(), key = q.toLowerCase(), hit = cache.get(key);
   if (hit) return hit;
   return turn(async () => {
     const u = `${config.nominatim}/search?` + new URLSearchParams({ q, format: 'jsonv2', limit: '3', extratags: '1', 'accept-language': 'zh-TW,zh,en' });
