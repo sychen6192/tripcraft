@@ -48,6 +48,8 @@ npm run build && npm start
 
 context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，表面上只會覺得它變笨。`npm run doctor` 會測這件事。
 
+會思考的模型每一步都要想一輪，覺得慢就在 `.env` 把思考調低或關掉，寫法在 `.env.example`。
+
 ## 它會做什麼
 
 - **一天一天寫**：寫完一天畫面就更新一天，不用等整份跑完。改行程時會捲到改過的地方。
@@ -65,7 +67,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - 只說「排好了」但沒寫、只寫一半、或只顧著想沒回答：會再叫它一次，沒進展就停，不會一直燒。
 - 思考內容或工具呼叫漏進對話、參數格式寫壞：自動清掉或修正。
 - 讀 prompt 很慢的大模型：不設時限，按停止會真的切斷推論。
-- 停不下來、一直重複：每一步有輸出上限（`LLM_MAX_OUTPUT_TOKENS`），切掉後會接著寫。
+- 停不下來、一直重複：每一步有輸出上限（`LLM_MAX_OUTPUT_TOKENS`），切掉後會接著寫；同樣的東西也不會一查再查。
 
 ## 部署成 artifact
 
@@ -129,4 +131,4 @@ npm run test:e2e      # 開瀏覽器把兩種部署各走一遍（先 build 和 
 
 ## 授權
 
-MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。
+MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。行程頁的圖示是 Lucide（ISC），授權全文在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。
