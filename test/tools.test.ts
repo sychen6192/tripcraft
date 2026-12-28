@@ -24,7 +24,14 @@ test('搜尋：SearXNG 沒開 JSON 時講清楚', async () => {
 test('搜尋：結果縮短、一輪有次數上限，32K 的 context 才夠用', async () => {
   const { makeTools } = await import('../server/tools.ts'), { Turn } = await import('../shared/trip.ts');
   const seen = reply({ results: Array(10).fill({ title: '長'.repeat(200), url: 'https://a.tw', content: '字'.repeat(2000) }) });
-  const search = (makeTools(new Turn(null), { op() {}, source() {} }) as any).web_search, go = () => search.execute({ query: 'x' }, {});
-  assert.ok(JSON.stringify(await go()).length < 2500); for (let i = 0; i < 7; i++) await go();
-  assert.match(await go(), /已經查了 8 次/); assert.equal(seen.length, 8, '超過就不再打出去');
+  const search = (makeTools(new Turn(null), { op() {}, source() {} }) as any).web_search, go = (query: string) => search.execute({ query }, {});
+  assert.ok(JSON.stringify(await go('0')).length < 2500); for (let i = 1; i < 8; i++) await go(String(i));
+  assert.match(await go('8'), /已經查了 8 次/); assert.equal(seen.length, 8, '超過就不再打出去');
+});
+test('查過的不再查；失敗的可以重試', async () => {
+  const { makeTools } = await import('../server/tools.ts'), { Turn } = await import('../shared/trip.ts'), t = makeTools(new Turn(null), { op() {}, source() {} }) as any;
+  let seen = reply({ results: [] }); await t.web_search.execute({ query: '花園夜市 公休' }, {}); assert.match(await t.web_search.execute({ query: '花園夜市  公休 ' }, {}), /剛才查過/); assert.equal(seen.length, 1);
+  reply({}, 500); await assert.rejects(t.web_search.execute({ query: '林百貨' }, {})); seen = reply({ results: [] }); assert.deepEqual(await t.web_search.execute({ query: '林百貨' }, {}), []);
+  reply([], 500); assert.match((await t.search_places.execute({ queries: ['林百貨 台南'] }, {}))['林百貨 台南'], /失敗/); seen = reply([{ name: '林百貨', display_name: '林百貨', lat: '22.99', lon: '120.2' }]);
+  assert.equal((await t.search_places.execute({ queries: ['林百貨 台南'] }, {}))['林百貨 台南'][0].lat, 22.99); assert.match(await t.search_places.execute({ queries: ['林百貨 台南'] }, {}), /剛才查過/);
 });

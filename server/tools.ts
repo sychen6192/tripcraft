@@ -50,10 +50,12 @@ const dayInput = jsonSchema<{ n: number; day: Day }>({ type: 'object', propertie
   },
 });
 const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isArray(s) ? '一個陣列' : '一個物件');
-const MAX_SEARCH = 8;
+const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。';
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void }) {
-  let searched = 0; const told = new Set<string>();
+  let searched = 0; const told = new Set<string>(), asked = new Set<string>();
+  // 小模型常常同一個關鍵字一查再查。查過的直接擋掉；失敗的不算，可以重試
+  const key = (q: string) => q.replace(/\s+/g, '').toLowerCase(), fresh = (q: string) => !asked.has(q) && !!asked.add(q);
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...ops: Op[]) => {
     let sorted = false;
@@ -93,8 +95,12 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
       inputSchema: lenient(z.object({ queries: z.array(z.string()).min(1).max(12) })),
       execute: async ({ queries }, { abortSignal }) => {
         const out: Record<string, unknown> = {};
-        for (const q of queries) { if (abortSignal?.aborted) break; out[q] = await searchPlace(q, abortSignal).then(r => (r.length ? r : '查不到'), e => '查詢失敗：' + (e as Error).message); }
-        return out;
+        for (const q of queries) {
+          if (abortSignal?.aborted) break;
+          const k = 'p:' + key(q); if (!fresh(k)) continue;
+          out[q] = await searchPlace(q, abortSignal).then(r => (r.length ? r : '查不到'), e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
+        }
+        return Object.keys(out).length ? out : AGAIN;
       },
     }),
     get_weather: tool({
@@ -109,7 +115,12 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     ...(canSearch && {
       web_search: tool({
         description: '上網搜尋，回傳標題、網址和摘要。查營業時間、公休、停業、預約、當季活動。', inputSchema: lenient(z.object({ query: z.string() })),
-        execute: async ({ query }, { abortSignal }) => { if (++searched > MAX_SEARCH) return `這一輪已經查了 ${MAX_SEARCH} 次，先用手上的資料把行程寫完。沒查到的在對話裡提醒使用者出發前確認。`; const hits = await webSearch(query, abortSignal); hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return hits; },
+        execute: async ({ query }, { abortSignal }) => {
+          const k = 'w:' + key(query); if (!fresh(k)) return AGAIN;
+          if (++searched > MAX_SEARCH) return `這一輪已經查了 ${MAX_SEARCH} 次，先用手上的資料把行程寫完。沒查到的在對話裡提醒使用者出發前確認。`;
+          const hits = await webSearch(query, abortSignal).catch(e => { asked.delete(k); throw e; });
+          hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return hits;
+        },
       }),
     }),
   };
