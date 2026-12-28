@@ -73,6 +73,16 @@ test('小模型的壞習慣：物件寫成字串、數字寫成字串、選填�
   const s = r.ops[1].value.slots; assert.equal(s.length, 3); assert.equal(typeof s[0].lat, 'number'); assert.equal(s[0].needsBooking, false); assert.ok(!('closedDays' in s[0]));
   assert.equal(llm.seen.length, 4, '壞掉的呼叫要讓模型知道並繼續'); assert.equal(r.text, '好。');
 });
+test('真模型給過的壞參數：清單括號寫壞、日期不存在、整塊包成字串', async () => {
+  const { loosen } = await import('../server/tools.ts');
+  assert.deepEqual(loosen({ queries: '["南紡購物中心 台南",("西明夜市 台南",("成功路市場 台南","大東興牛肉湯 台南")' }), { queries: ['南紡購物中心 台南', '西明夜市 台南', '成功路市場 台南', '大東興牛肉湯 台南'] });
+  assert.deepEqual(loosen({ queries: '赤崁樓 台南' }), { queries: ['赤崁樓 台南'] });
+  assert.deepEqual((loosen({ value: '{"items":[{"label":"高鐵","amount":"NT$2,700"}],"total":"約 NT$5,000",}' }) as any).value.total, '約 NT$5,000');
+  const set = (name: string, args: object): Step => ({ calls: [{ name, args }] });
+  const r = await chat({ messages: [user('x')], trip: sample() }, [set('set_trip', { startDate: '2026-13-05' }), set('set_section', { section: 'budget', value: '大約一萬' }), set('set_section', { section: 'tips', value: '早點出門' }), { text: '好。' }]);
+  assert.match(llm.seen[1].messages.at(-1).content, /不是真實存在的日期/); assert.match(llm.seen[2].messages.at(-1).content, /要是一個物件/, '不能默默丟掉還回報成功');
+  assert.deepEqual(r.ops, [{ set: 'tips', value: ['早點出門'] }]);
+});
 test('不支援 tool calling 就自動改走文字模式，之後直接走', async () => {
   const no = { status: 400, text: 'registry.ollama.ai/library/foo does not support tools' }, op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';
   const r = await chat({ messages: [user('改標題')], trip: sample(), model: 'no-tools' }, [no, { text: op }]);

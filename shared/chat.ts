@@ -1,17 +1,29 @@
 import type { UIMessage } from 'ai';
 import type { Op } from './trip.ts';
 
-/** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 會留下來，之後看得到這輪改了什麼 */
-export type Data = { op: Op; status: string; did: string };
+/** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 是這輪改了什麼；pass 是自動檢核後又跑了一次的分界 */
+export type Data = { op: Op; status: string; did: string; pass: number };
 export type Msg = UIMessage<never, Data>;
 
 /** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
 export const unthink = (s: string) => s.replace(/^[\s\S]*<\/think>\s*/, '');
-export const textOf = (m: Msg) => m.parts.flatMap(p => (p.type === 'text' ? [unthink(p.text)] : [])).join('\n\n').trim();
+/** 真正要說的話。工具呼叫之間的「讓我再查一下」是過程，每一次只留最後那段 */
+export function textOf(m: Msg): string {
+  const says: string[] = ['']; let fresh = true;
+  for (const p of m.parts) {
+    if (p.type === 'data-pass') { says.push(''); fresh = true; }
+    else if (p.type.startsWith('tool-') || p.type === 'dynamic-tool') fresh = false;
+    else if (p.type === 'text') { const t = unthink(p.text).trim(); if (!t) continue; says[says.length - 1] = fresh && says.at(-1) ? says.at(-1) + '\n\n' + t : t; fresh = true; }
+  }
+  return says.filter(Boolean).join('\n\n');
+}
 export const didOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-did'); return p?.type === 'data-did' ? p.data : ''; };
 
 /** 存檔和送出時只留人看得到的東西。tool 的輸入輸出很大，行程本身已經包含結果 */
-export const slim = (ms: Msg[], keep = 60): Msg[] => ms.slice(-keep).map(m => ({ id: m.id, role: m.role, parts: m.parts.filter(p => p.type === 'text' || p.type === 'data-did' || p.type === 'source-url') }));
+export const slim = (ms: Msg[], keep = 60): Msg[] => ms.slice(-keep).map(m => {
+  const text = textOf(m);
+  return { id: m.id, role: m.role, parts: [...(text ? [{ type: 'text' as const, text }] : []), ...m.parts.filter(p => p.type === 'data-did' || p.type === 'source-url')] };
+});
 
 export type Plain = { role: 'user' | 'assistant'; content: string };
 /** 給模型看的歷史：純文字，舊的行程版本不重送 */

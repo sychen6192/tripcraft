@@ -1,18 +1,26 @@
 import { jsonSchema, tool } from 'ai';
+import { jsonrepair } from 'jsonrepair';
 import { z } from 'zod';
-import { check, SECTIONS, type Op, type Turn } from '../shared/trip.ts';
+import { check, isObj, SECTIONS, validISO, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch } from './config.ts';
 import { searchPlace } from './places.ts';
 import { webSearch } from './search.ts';
 import { getWeather } from './weather.ts';
 
-// 小模型常把巢狀物件寫成字串（"day": "{...}"），把數字、布林寫成字串。先攤平再驗，少一輪重試。
+// 小模型常把巢狀物件寫成字串（"day": "{...}"），括號還可能寫壞；數字、布林也常寫成字串。先修好再驗，少一輪重試。
 // 數字只動這幾個欄位，標題剛好是 "101" 才不會被改成數字；選填欄位給 null 就當沒寫
-const NUM = new Set(['n', 'lat', 'lng', 'rating', 'leadDays', 'dayCount', 'days']), BOOL = new Set(['needsBooking', 'startOver']);
-function loosen(v: unknown, key = ''): unknown {
+const NUM = new Set(['n', 'lat', 'lng', 'rating', 'leadDays', 'dayCount', 'days']), BOOL = new Set(['needsBooking', 'startOver']), LIST = new Set(['queries', 'replies']);
+const parse = (s: string): unknown => { try { return JSON.parse(s); } catch { return undefined; } };
+const repair = (s: string): unknown => { try { return JSON.parse(jsonrepair(s)); } catch { return undefined; } };
+export function loosen(v: unknown, key = ''): unknown {
   if (typeof v === 'string') {
     const s = v.trim();
-    if (/^[{[]/.test(s)) try { return loosen(JSON.parse(s), key); } catch { return v; }
+    if (/^[{[]/.test(s)) {
+      const quoted = LIST.has(key) && parse(s) === undefined ? [...s.matchAll(/"([^"]+)"/g)].map(m => m[1]) : [];
+      if (quoted.length) return quoted;
+      const o = parse(s) ?? repair(s); return o === undefined ? v : loosen(o, key);
+    }
+    if (LIST.has(key) && s) return [s];
     if (NUM.has(key) && s && isFinite(+s)) return +s;
     if (BOOL.has(key) && /^(true|false)$/i.test(s)) return /^true$/i.test(s);
     return v;
@@ -39,20 +47,30 @@ const day = z.looseObject({
   alternatives: z.array(z.looseObject({ label: z.string(), summary: z.string().optional() })).optional(),
 });
 const n = z.number().int().min(1).max(40);
+const date = z.string().refine(validISO, '不是真實存在的日期，格式要 YYYY-MM-DD').describe('YYYY-MM-DD');
+// 每一塊該是什麼形狀。清單只給一個時幫它包起來，其他不對的就請模型重給，不能默默丟掉
+const SHAPE: Record<string, 'object' | 'list' | 'text'> = { preTrip: 'object', transport: 'object', budget: 'object', hotelAreas: 'list', reminders: 'list', tips: 'list', disclaimer: 'text' };
+function shaped(section: string, v: unknown): unknown {
+  const want = SHAPE[section];
+  if (v === null || (want === 'object' && isObj(v)) || (want === 'text' && typeof v === 'string')) return v;
+  if (want === 'list') { if (Array.isArray(v)) return v; if (isObj(v) || (section === 'tips' && typeof v === 'string')) return [v]; }
+  throw new Error(`${section} 的 value 格式不對，要是${{ object: '一個物件', list: '一個陣列', text: '一段文字' }[want]}，不要包成字串。照資料契約再給一次`);
+}
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void }) {
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...ops: Op[]) => {
     // 還沒輪到的區塊先不提醒，免得小模型寫到一半跑去補別的
     const later = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set));
-    for (const op of ops) { if (!turn.apply(op)) throw new Error('這個修改沒有套用，檢查 n 和資料格式：' + JSON.stringify(op).slice(0, 200)); emit.op(op); }
+    let sorted = false;
+    for (const op of ops) { if (!turn.apply(op)) throw new Error('這個修改沒有套用，檢查 n 和資料格式：' + JSON.stringify(op).slice(0, 200)); emit.op(op); sorted ||= turn.sorted; }
     const { errors, warnings: all } = check(turn.trip), warnings = later ? all.filter(w => !w.startsWith('缺 trip.')) : all;
-    return { ok: true, days: turn.trip!.days.length, ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings.slice(0, 6) }) };
+    return { ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings.slice(0, 6) }) };
   };
   return {
     set_trip: tool({
       description: '設定行程的基本資料。只寫要改的欄位。',
-      inputSchema: lenient(z.object({ title: z.string().optional(), startDate: z.string().optional().describe('YYYY-MM-DD'), dayCount: n.optional().describe('總天數，變小會砍掉後面的天'), theme: z.enum(['tea', 'ocean', 'forest', 'sunset', 'night', 'blossom']).optional(), startOver: z.boolean().optional().describe('換成完全不同的旅程時設 true，會清掉現有行程') })),
+      inputSchema: lenient(z.object({ title: z.string().optional(), startDate: date.optional(), dayCount: n.optional().describe('總天數，變小會砍掉後面的天'), theme: z.enum(['tea', 'ocean', 'forest', 'sunset', 'night', 'blossom']).optional(), startOver: z.boolean().optional().describe('換成完全不同的旅程時設 true，會清掉現有行程') })),
       execute: ({ startOver, ...o }) => run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)),
     }),
     set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。', inputSchema: lenient(z.object({ n, day })), execute: ({ n, day }) => run({ set: 'day', n, value: day }) }),
@@ -61,7 +79,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     set_section: tool({
       description: '寫入行程的其中一塊，格式照資料契約。preTrip 行前須知、transport 交通票券、hotelAreas 住宿、budget 預算、reminders 待辦、tips 提醒、disclaimer 免責聲明。value 給 null 會刪掉。',
       inputSchema: lenient(z.object({ section: z.enum(SECTIONS), value: z.union([z.looseObject({}), z.array(z.any()), z.string(), z.null()]) })),
-      execute: ({ section, value }) => run({ set: section, value }),
+      execute: ({ section, value }) => run({ set: section, value: shaped(section, value) }),
     }),
     search_places: tool({
       description: '查地點的正確座標和地址（OpenStreetMap）。一次把同一天的點都放進來。店名加上城市比較準，例如「赤崁樓 台南」。',
@@ -74,7 +92,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     }),
     get_weather: tool({
       description: '查某地某段日期的天氣。太遠的日期會回去年同期紀錄。',
-      inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: z.string().describe('YYYY-MM-DD'), days: z.number().int().min(1).max(16) })),
+      inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: date, days: z.number().int().min(1).max(16) })),
       execute: ({ lat, lng, startDate, days }) => getWeather(lat, lng, startDate, days),
     }),
     suggest_replies: tool({

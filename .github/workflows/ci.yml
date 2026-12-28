@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: cp .env.example .env && docker compose --profile search config -q
       - run: docker build -t tripcraft .
       - name: 啟動起來確認有回應
         run: |

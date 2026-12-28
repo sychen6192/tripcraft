@@ -7,13 +7,41 @@ on:
     inputs:
       model:
         description: Ollama 上的模型
-        default: qwen3:4b-instruct
+        default: qwen3.5:4b
       ask:
         description: 要排什麼
         default: 台南兩天一夜，想吃小吃，兩個人
+      skip_model:
+        description: 只查外部服務，不跑模型（一分鐘內）
+        type: boolean
+        default: false
 
 jobs:
+  # 不經過模型，直接問一次每個外部服務，確認格式沒變
+  services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: 地點和天氣
+        run: |
+          cat > check.ts <<'EOF'
+          import { addDays } from './shared/trip.ts';
+          import { searchPlace } from './server/places.ts';
+          import { getWeather } from './server/weather.ts';
+          const today = new Date().toISOString().slice(0, 10);
+          const place = await searchPlace('赤崁樓 台南'); console.log(place[0]);
+          if (Math.abs(place[0].lat - 22.997) > 0.01) throw new Error('座標不對');
+          for (const ahead of [3, 60]) { const w = await getWeather(22.99, 120.2, addDays(today, ahead), 3); console.log(w); if (w.daily.length !== 3 || !isFinite(w.daily[0].high)) throw new Error('天氣格式不對'); }
+          EOF
+          node check.ts
+
   live:
+    if: ${{ !inputs.skip_model }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:

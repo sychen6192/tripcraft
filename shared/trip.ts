@@ -61,7 +61,15 @@ export function tidy(t: Trip): Trip {
   return t;
 }
 
-export interface Applied { trip: Trip; label: string | null; expect?: number }
+/** 同一天的行程點依開始時間排好。只是順序寫反的話不用再問模型一次；凌晨的點可能是跨夜，就不動 */
+function byTime(d: Day): boolean {
+  if (!Array.isArray(d.slots)) return false;
+  const at = d.slots.map(s => { const m = /(\d{1,2}):(\d{2})/.exec(String(s?.time ?? '')); return m ? +m[1] * 60 + +m[2] : NaN; });
+  if (at.some(x => isNaN(x) || x < 300) || at.every((x, i) => !i || x >= at[i - 1])) return false;
+  d.slots = d.slots.map((s, i) => [s, at[i]] as const).sort((a, b) => a[1] - b[1]).map(x => x[0]); return true;
+}
+
+export interface Applied { trip: Trip; label: string | null; expect?: number; sorted?: boolean }
 
 /** 不改動傳入的 trip；認不得的 op 回 null。label 是給使用者看的「改了什麼」。 */
 export function applyOp(trip: Trip | null, op: Op): Applied | null {
@@ -69,23 +77,23 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
   const n = num((op as Obj).n) ?? 0, v: any = strip(structuredClone((op as Obj).value));
-  let label: string | null = null, expect: number | undefined;
+  let label: string | null = null, expect: number | undefined, sorted = false;
   if ('set' in op && op.set === 'dayCount') {
     const c = num(v) ?? 0; if (c < 1 || c > 40) return null;
     if (days.length > c) { days.length = c; label = '天數'; } expect = c;
   } else if ('set' in op && op.set === 'day') {
     if (n < 1 || n > 40 || !isObj(v)) return null;
-    days[Math.min(n - 1, days.length)] = v as Day; label = `第 ${n} 天`;
+    sorted = byTime(v as Day); days[Math.min(n - 1, days.length)] = v as Day; label = `第 ${n} 天`;
   } else if ('insert' in op) {
     if (op.insert !== 'day' || n < 1 || !isObj(v)) return null;
-    days.splice(Math.min(n - 1, days.length), 0, v as Day); label = `新增第 ${n} 天`;
+    sorted = byTime(v as Day); days.splice(Math.min(n - 1, days.length), 0, v as Day); label = `新增第 ${n} 天`;
   } else if ('remove' in op) {
     if (op.remove !== 'day' || n < 1 || n > days.length) return null;
     days.splice(n - 1, 1); label = `拿掉第 ${n} 天`;
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     if (v == null) delete t[op.set]; else t[op.set] = v; label = LABEL[op.set] || null;
   } else return null;
-  return { trip: tidy(t), label, expect };
+  return { trip: tidy(t), label, expect, sorted };
 }
 
 export const check = (t: Trip | null) => (t?.days.length ? engine.validateTrip(t) : { errors: [], warnings: [] });
@@ -97,9 +105,9 @@ export const plain = (s: string) => s
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); private wasNew: boolean; private expect = 0;
+  trip: Trip | null; touched = new Set<string>(); sorted = false; private wasNew: boolean; private expect = 0;
   constructor(trip: Trip | null) { this.trip = trip; this.wasNew = !trip?.days.length; }
-  apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; return true; }
+  apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
   /** 還差什麼：說好幾天卻沒寫滿，或是互相衝突。小模型常常設完天數就說排好了 */
   todo(): { missing: string[]; errors: string[] } {
     const have = this.trip?.days.length ?? 0, gap = this.expect - have;

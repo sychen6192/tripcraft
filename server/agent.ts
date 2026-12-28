@@ -51,7 +51,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
         if (first === 'ok') await finish(turn, unthink(said), async (kind, note) => {
           if (signal?.aborted) return false;
-          status(note);
+          status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
           return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim() || '（行程更新到一半）' }])) === 'ok';
         });
         return turn;
@@ -94,6 +94,8 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 export function explain(e: unknown): string {
   const m = message(e);
   if (/abort/i.test(m)) return '已停止。';
+  // 工具參數寫壞是小模型的日常，它看得到原因、會自己重來，記一行就好
+  if (/^Invalid input for tool/.test(m)) { const s = '工具參數格式不對：' + (/Error message: ([\s\S]*)/.exec(m)?.[1] ?? m).replace(/\s+/g, ' ').slice(0, 200); console.warn('[agent]', s); return s; }
   console.error('[agent]', m);
   if (/timeout|timed out/i.test(m)) return '模型太久沒有回應。可能是機器太忙，或中間的代理伺服器先斷線了。';
   if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) return `連不到模型（${config.baseURL}）。確認推論伺服器有開，還有 LLM_BASE_URL 設對了。`;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { slim, textOf } from '../shared/chat.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
 import { applyOp, check, plain, Turn, type Op } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
@@ -26,6 +27,20 @@ test('壞資料收斂掉，不會讓畫面炸掉', () => {
   assert.deepEqual(t.trip!.reminders, [{ item: 'ok', leadDays: 7 }]);
   assert.ok(!t.trip!.startDate && !t.trip!.theme && !t.trip!.preTrip);
   for (const bad of [{ set: '__proto__', value: 1 }, { set: 'day', n: 0, value: {} }, { set: 'day', n: 1, value: 'x' }, { remove: 'day', n: 9 }]) assert.equal(applyOp(t.trip, bad as Op), null);
+});
+test('同一天的順序寫反，直接依時間排好；可能跨夜的不動', () => {
+  const slots = (...t: string[]) => ({ slots: t.map(time => ({ name: time, time, lat: 23, lng: 120 })) }), times = (v: object) => { const r = applyOp(null, { set: 'day', n: 1, value: v })!; return [r.sorted, r.trip.days[0].slots.map(s => s.time)]; };
+  assert.deepEqual(times(slots('13:00–15:00', '11:00–12:30', '18:00')), [true, ['11:00–12:30', '13:00–15:00', '18:00']]);
+  assert.deepEqual(times(slots('09:00', '18:00')), [false, ['09:00', '18:00']]);
+  assert.deepEqual(times(slots('20:00–23:00', '00:30–02:00')), [false, ['20:00–23:00', '00:30–02:00']]);
+});
+test('對話只留真正要說的，工具之間的自言自語不留', () => {
+  const t = (text: string) => ({ type: 'text' as const, text }), tool = { type: 'tool-set_day', toolCallId: 'a', state: 'input-available', input: {} } as any, m = (...parts: any[]) => ({ id: 'x', role: 'assistant' as const, parts });
+  assert.equal(textOf(m(t('先查一下。'), tool, t('再查一下。'), tool, t('排好了。'))), '排好了。');
+  assert.equal(textOf(m(t('先查一下。'), tool)), '先查一下。', '還在跑的時候先留著，畫面才不會空白');
+  assert.equal(textOf(m(t('先查。'), tool, t('排好了。'), { type: 'data-pass', data: 1 }, tool, t('夜市換到週六。'))), '排好了。\n\n夜市換到週六。');
+  assert.equal(textOf(m(t('自言自語</think>第一段。'), t('第二段。'))), '第一段。\n\n第二段。');
+  assert.deepEqual(slim([m(t('先查一下。'), tool, t('排好了。'), { type: 'data-did', data: '第 2 天' })])[0].parts, [t('排好了。'), { type: 'data-did', data: '第 2 天' }]);
 });
 test('改出發日會重算日期，檢核抓得到公休衝突', () => {
   const t = applyOp(sample(), { set: 'startDate', value: '2026-11-09' })!.trip, e = check(t).errors;
