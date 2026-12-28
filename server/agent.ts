@@ -53,22 +53,22 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         // 偶爾才漏一次的模型不少，所以只有這輪換文字模式，下一輪照樣先試工具
         if (first === 'ok' && !turn.touched.size && leaked(unthink(said))) { console.warn(`[agent] ${id} 的工具呼叫變成文字漏出來了，這輪改走文字模式。常發生的話，檢查推論伺服器的 tool-call parser`); return withText(); }
         // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
-        if (first === 'ok') await finish(turn, unthink(said), async (kind, note) => {
+        if (first === 'ok') await finish(turn, text, () => unthink(said), async (kind, note) => {
           if (signal?.aborted) return false;
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
           return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
         });
-        // 講了半天天數還是沒寫滿，這種模型叫不動工具。剩下的改用文字格式請它寫，它剛才在對話裡講的可以直接照抄
-        if (first === 'ok' && !signal?.aborted && turn.todo().missing.length) {
+        // 講了半天還是沒寫進行程，這種模型叫不動工具。剩下的改用文字格式請它寫，它剛才在對話裡講的可以直接照抄
+        if (first === 'ok' && !signal?.aborted && (turn.idle || turn.todo().missing.length)) {
           console.warn(`[agent] ${id} 沒有用工具把行程寫完，剩下的改走文字模式`);
           status('換個方式把剩下的寫完'); writer.write({ type: 'data-pass', data: 1 });
-          return withText({ turn, past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }], text: turnFix(turn.todo(), 'text') });
+          return withText({ turn, past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }], asked: text, text: turn.idle ? turnNudge('text') : turnFix(turn.todo(), 'text') });
         }
         return turn;
       };
 
       /** 文字協定：模型在回覆後面附 JSON，不需要 tool calling，但也就不會查資料 */
-      const withText = async (half?: { turn: Turn; past: Plain[]; text: string }): Promise<Turn> => {
+      const withText = async (half?: { turn: Turn; past: Plain[]; text: string; asked: string }): Promise<Turn> => {
         const call: Call = async ([first, ...rest], { onText }) => {
           let full = '', error: unknown;
           const r = streamText({ model, instructions: first.content, messages: rest, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });

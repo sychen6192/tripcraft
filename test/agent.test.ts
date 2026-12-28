@@ -69,6 +69,12 @@ test('行程只寫在對話裡、催了還是不用工具：剩下的改用文�
   assert.equal(r.error, undefined); assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.ok(llm.seen[2].tools && !llm.seen[3].tools); assert.match(JSON.stringify(llm.seen[3].messages), /想吃小吃.*第 1 天赤崁樓/, '它剛才講的要帶著，照抄就好');
   const bad = await chat({ messages: [user('台南兩天')], trip: null }, [start, { text: '排好了。' }, { text: '真的排好了。' }, { text: '好了。' }, { text: '好了。' }, { text: '不該問到這裡' }]);
   assert.equal(llm.seen.length, 5, '沒有進展就停'); assert.equal(bad.did, undefined, '不能說「完整行程（0 天）」'); assert.match(bad.error, /沒有真的寫進/);
+  // 真模型給過的：一個工具都沒叫，只回一段介紹
+  const ops = '<trip-ops>\n' + line({ set: 'title', value: '台南' }) + line({ set: 'startDate', value: '2027-03-12' }) + days.map((value: any, i: number) => line({ set: 'day', n: i + 1, value })).join('') + '</trip-ops>', intro = { text: '2天1夜台南行程，主打小吃與老城漫步。最急著要訂：奇美博物館預約。' };
+  const w = await chat({ messages: [user('台南兩天一夜，想吃小吃，兩個人')], trip: null }, [intro, intro, { text: '寫好了。' + ops }]); assert.equal(w.error, undefined); assert.match(w.did, /2 天/); assert.match(llm.seen[1].messages.at(-1).content, /什麼都沒變/); assert.ok(!llm.seen[2].tools);
+  const no = await chat({ messages: [user('台南兩天一夜')], trip: null }, [intro, intro, intro, intro]); assert.match(no.error, /沒有真的寫進/); assert.equal(llm.seen.length, 4);
+  // 反問、回答問題都不算
+  for (const [q, a] of [['幫我排行程', '想去哪裡？玩幾天？'], ['台南兩天大概要花多少錢', '兩個人抓一萬二。'], ['你好', '你好，想去哪都可以說。']]) { const c = await chat({ messages: [user(q)], trip: null }, [{ text: a }]); assert.equal(llm.seen.length, 1, q); assert.equal(c.error, undefined, q); }
 });
 test('模型停不下來：有輸出上限，切掉之後接得回來；伺服器嫌上限太大就不帶', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };

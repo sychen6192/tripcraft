@@ -77,7 +77,7 @@ export function buildTurn(o: TurnInfo) {
   L.push('', '【使用者說】', o.text);
   // 放在最後一行：小模型最記得最後看到的東西
   L.push('', '【提醒】' + (o.mode === 'tools'
-    ? (o.trip ? '要改行程就一定要呼叫工具，光用說的不會變。' : '知道目的地和天數就開始呼叫工具：先 set_trip，再用 set_day 一天一天寫，其他區塊用 set_section。全部寫完才寫對話文字。')
+    ? (o.trip ? '要改行程就一定要呼叫工具，光用說的不會變。' : '知道目的地和天數的話，現在就呼叫 set_trip，不要先寫介紹；接著用 set_day 一天一天寫，其他區塊用 set_section。全部寫完才寫對話文字。')
     : (o.trip ? '要改行程就一定要輸出 <trip-ops>，只寫有變動的部分。' : '知道目的地和天數就輸出完整的 <trip-ops>，每一天都要有。')));
   return L.join('\n');
 }
@@ -87,7 +87,11 @@ export const turnFix = (left: { missing: string[]; errors: string[] }, mode: Mod
 // 嘴上說改好了，實際上沒動行程；或還沒有行程，卻把整份寫在對話裡。只認很明確的說法，免得使用者只是問問題也被當成要改
 const DO = '(排|改|調整|调整|更新|安排|規劃|规划|加|換|换|移|刪|删|拿掉|補|补)';
 const CLAIMS = new RegExp(`${DO}好了|${DO}好[：:，,]|(幫|帮|為|为|替)(你|您)${DO}好?了`), DAY1 = /第\s*[一1]\s*天|day\s*1/i;
-export const claims = (said: string, hasTrip: boolean) => CLAIMS.test(said) || (!hasTrip && DAY1.test(said));
+// 使用者開口要一份行程，而且不是在問問題
+const PLAN = /[\d一二兩三四五六七八九十]\s*(天|日|夜|泊)|行程|規劃|安排/, ASKING = /[？?]|嗎|多少|怎麼|如何|哪/;
+/** 還沒有行程，模型卻只回了一段話：把行程寫在對話裡，或人家要行程他也沒反問就講完了 */
+export const unwritten = (said: string, asked: string) => DAY1.test(said) || (PLAN.test(asked) && !ASKING.test(asked) && !/[？?]/.test(said));
+export const claims = (said: string, asked: string, hasTrip: boolean) => CLAIMS.test(said) || (!hasTrip && unwritten(said, asked));
 export const turnNudge = (mode: Mode) => `這不是使用者說的，是系統提醒。你剛才的回覆沒有${mode === 'tools' ? '呼叫任何工具' : '輸出 <trip-ops>'}，使用者的畫面上什麼都沒變。如果使用者是要排或改行程，請現在${HOW[mode]}，照他的要求做，對話文字不用重寫；如果他只是問問題，就不要動行程，回一句話就好。`;
 
 export function todayLabel(d = new Date()) {

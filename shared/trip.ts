@@ -117,7 +117,7 @@ export const plain = (s: string) => s
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; readonly wasNew: boolean; private today: string;
+  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; readonly wasNew: boolean; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
   /** 第一次有內容時補上整理日期，會印在頁面上。之後的小修改不動它，不然會像是整份都重查過 */
@@ -137,7 +137,7 @@ export class Turn {
   /** 跑完還是沒寫滿，要老實跟使用者說 */
   get shortfall(): string {
     const have = this.trip?.days.length ?? 0;
-    return this.expect <= have ? '' : have ? `說好 ${this.expect} 天，模型只寫到第 ${have} 天。說「把剩下的寫完」再試一次。` : '模型說了行程，但沒有真的寫進右邊的行程頁。再試一次；常這樣的話，換大一點的模型。';
+    return !this.idle && this.expect <= have ? '' : have ? `說好 ${this.expect} 天，模型只寫到第 ${have} 天。說「把剩下的寫完」再試一次。` : '模型說了行程，但沒有真的寫進右邊的行程頁。再試一次；常這樣的話，換大一點的模型。';
   }
   get did() {
     if (!this.touched.size || !this.trip || (this.wasNew && !this.trip.days.length)) return '';
