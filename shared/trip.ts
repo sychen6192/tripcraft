@@ -22,7 +22,7 @@ export const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !
 const num = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : typeof x === 'string' && x.trim() && isFinite(+x) ? +x : undefined);
 const objs = (a: unknown): Obj[] => (Array.isArray(a) ? a.filter(isObj) : []);
 const strs = (a: unknown): string[] => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && !!x) : typeof a === 'string' && a ? [a] : []);
-export const validISO = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(+new Date(s + 'T00:00:00Z'));
+export const validISO = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(+new Date(s + 'T00:00:00Z')) && addDays(s, 0) === s; // 2 月 31 日會被 Date 默默換成 3 月 3 日
 export const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 // 模型給的行動連結和照片網址一律不收：沒有官方來源背書，多半是編的

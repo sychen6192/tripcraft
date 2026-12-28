@@ -21,3 +21,10 @@ test('搜尋：SearXNG 沒開 JSON 時講清楚', async () => {
   reply({ results: [{ title: 'A', url: 'https://a.tw', content: '每週二 公休' }] }); assert.deepEqual(await webSearch('x'), [{ title: 'A', url: 'https://a.tw', snippet: '每週二 公休' }]);
   reply({}, 403); await assert.rejects(webSearch('x'), /search\.formats/);
 });
+test('搜尋：結果縮短、一輪有次數上限，32K 的 context 才夠用', async () => {
+  const { makeTools } = await import('../server/tools.ts'), { Turn } = await import('../shared/trip.ts');
+  const seen = reply({ results: Array(10).fill({ title: '長'.repeat(200), url: 'https://a.tw', content: '字'.repeat(2000) }) });
+  const search = (makeTools(new Turn(null), { op() {}, source() {} }) as any).web_search, go = () => search.execute({ query: 'x' }, {});
+  assert.ok(JSON.stringify(await go()).length < 2500); for (let i = 0; i < 7; i++) await go();
+  assert.match(await go(), /已經查了 8 次/); assert.equal(seen.length, 8, '超過就不再打出去');
+});

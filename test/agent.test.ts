@@ -88,7 +88,7 @@ test('真模型給過的壞參數：清單括號寫壞、日期不存在、整�
   assert.deepEqual(loosen({ queries: '赤崁樓 台南' }), { queries: ['赤崁樓 台南'] });
   assert.deepEqual((loosen({ value: '{"items":[{"label":"高鐵","amount":"NT$2,700"}],"total":"約 NT$5,000",}' }) as any).value.total, '約 NT$5,000');
   const set = (name: string, args: object): Step => ({ calls: [{ name, args }] });
-  const r = await chat({ messages: [user('x')], trip: sample() }, [set('set_trip', { startDate: '2026-13-05' }), set('set_section', { section: 'budget', value: '大約一萬' }), set('set_section', { section: 'tips', value: '早點出門' }), { text: '好。' }]);
+  const r = await chat({ messages: [user('x')], trip: sample() }, [set('set_trip', { startDate: '2027-02-31' }), set('set_section', { section: 'budget', value: '大約一萬' }), set('set_section', { section: 'tips', value: '早點出門' }), { text: '好。' }]);
   assert.match(llm.seen[1].messages.at(-1).content, /不是真實存在的日期/); assert.match(llm.seen[2].messages.at(-1).content, /要是一個物件/, '不能默默丟掉還回報成功');
   assert.deepEqual(r.ops, [{ set: 'tips', value: ['早點出門'] }]);
 });

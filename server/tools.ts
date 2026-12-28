@@ -57,7 +57,10 @@ function shaped(section: string, v: unknown): unknown {
   throw new Error(`${section} 的 value 格式不對，要是${{ object: '一個物件', list: '一個陣列', text: '一段文字' }[want]}，不要包成字串。照資料契約再給一次`);
 }
 
+const MAX_SEARCH = 8;
+
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void }) {
+  let searched = 0;
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...ops: Op[]) => {
     // 還沒輪到的區塊先不提醒，免得小模型寫到一半跑去補別的
@@ -102,7 +105,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     ...(canSearch && {
       web_search: tool({
         description: '上網搜尋，回傳標題、網址和摘要。查營業時間、公休、停業、預約、當季活動。', inputSchema: lenient(z.object({ query: z.string() })),
-        execute: async ({ query }, { abortSignal }) => { const hits = await webSearch(query, abortSignal); hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return hits; },
+        execute: async ({ query }, { abortSignal }) => { if (++searched > MAX_SEARCH) return `這一輪已經查了 ${MAX_SEARCH} 次，先用手上的資料把行程寫完。沒查到的在對話裡提醒使用者出發前確認。`; const hits = await webSearch(query, abortSignal); hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return hits; },
       }),
     }),
   };
