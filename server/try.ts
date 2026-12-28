@@ -34,6 +34,6 @@ for (const [i, d] of days.entries()) console.log(`第 ${i + 1} 天 ${d.date ?? '
 const { errors, warnings } = check(done);
 console.log(errors.length ? `\n檢核還有 ${errors.length} 個衝突：\n` + errors.map(e => '- ' + plain(e)).join('\n') : `\n檢核通過${warnings.length ? `，${warnings.length} 個提醒` : ''}`);
 const asset = (f: string) => readFileSync(new URL('../skill/assets/' + f, import.meta.url), 'utf8');
-writeFileSync('trip.html', engine.buildHTML(asset('template.html'), done, asset('map.js')));
+writeFileSync('trip.html', engine.buildHTML(asset('template.html'), done, asset('map.js') + '\n' + asset('page.js'), asset('../VERSION').split(' ')[0]));
 console.log('已存成 trip.html');
 process.exit(failed ? 1 : 0);

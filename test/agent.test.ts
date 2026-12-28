@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
+import { applyOp } from '../shared/trip.ts';
 import { mockLLM, sample, tainanScript, type Mock, type Step } from './mock-llm.ts';
 
 // config 在 import 時就讀環境變數，所以先開假端點再載入伺服器
@@ -20,6 +21,8 @@ async function chat(body: object, script: Step[]) {
   return { status: r.status, chunks, ops: chunks.filter(c => c.type === 'data-op').map(c => c.data), text: chunks.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), did: chunks.find(c => c.type === 'data-did')?.data, error: chunks.find(c => c.type === 'error')?.errorText };
 }
 const withoutDate = (d: any) => { const { date, ...x } = structuredClone(d); return x; };
+/** 畫面收到這些 op 之後，行程長怎樣 */
+const applied = (trip: any, ops: any[]) => ops.reduce((t, o) => applyOp(t, o)?.trip ?? t, trip);
 const setDay = (n: unknown, day: unknown): Step => ({ calls: [{ name: 'set_day', args: { n, day } }] });
 
 test('從零排行程：工具一步步寫，每一步都送出 op', async () => {
@@ -30,7 +33,7 @@ test('從零排行程：工具一步步寫，每一步都送出 op', async () =>
   assert.deepEqual(r.ops.at(-1), { chips: ['第二天鬆一點', '加一間咖啡廳'] });
   assert.match(r.text, /高鐵早鳥/); assert.doesNotMatch(r.text, /使用者要台南/, '思考過程不能漏進對話');
   assert.equal(llm.seen[0].chat_template_kwargs.enable_thinking, false, 'LLM_EXTRA_BODY 要帶出去');
-  assert.match(llm.seen[0].messages[0].content, /trip 資料契約/);
+  assert.match(llm.seen[0].messages[0].content, /trip\.json 資料契約/); assert.doesNotMatch(llm.seen[0].messages[0].content, /頁面會有哪些區塊\n|photos\.js 找/, '用不到的章節不送');
 });
 test('衝突會回報給模型，模型在同一輪修掉', async () => {
   const t = sample(), good = withoutDate(t.days[1]), bad = structuredClone(good); bad.slots[0].closedDays = '週六休';
@@ -80,7 +83,7 @@ test('小模型的壞習慣：物件寫成字串、數字寫成字串、選填�
   const r = await chat({ messages: [user('x')], trip: { title: '台南', startDate: '2026-11-06', days: [] } }, [
     { calls: [{ name: 'set_trip', args: { title: '101', startDate: null } }], finish: 'stop' }, setDay('1', JSON.stringify(d)), { calls: [{ name: 'set_day', args: {}, raw: '{"n":2,"day":{"slots":[' }] }, { text: '<think>再想想</think>好。' }]);
   assert.equal(r.error, undefined); assert.deepEqual(r.ops[0], { set: 'title', value: '101' }, '標題是數字也要保持字串');
-  const s = r.ops[1].value.slots; assert.equal(s.length, 3); assert.equal(typeof s[0].lat, 'number'); assert.equal(s[0].needsBooking, false); assert.ok(!('closedDays' in s[0]));
+  const s = applied(null, r.ops).days[0].slots; assert.equal(s.length, 3); assert.equal(typeof s[0].lat, 'number'); assert.equal(s[0].needsBooking, false); assert.ok(!('closedDays' in s[0]));
   assert.equal(llm.seen.length, 4, '壞掉的呼叫要讓模型知道並繼續'); assert.equal(r.text, '好。');
 });
 test('真模型給過的壞參數：清單括號寫壞、日期不存在、整塊包成字串', async () => {
@@ -91,7 +94,7 @@ test('真模型給過的壞參數：清單括號寫壞、日期不存在、整�
   const set = (name: string, args: object): Step => ({ calls: [{ name, args }] });
   const r = await chat({ messages: [user('x')], trip: sample() }, [set('set_trip', { startDate: '2027-02-31' }), set('set_section', { section: 'budget', value: '大約一萬' }), set('set_section', { section: 'tips', value: '早點出門' }), { text: '好。' }]);
   assert.match(llm.seen[1].messages.at(-1).content, /不是真實存在的日期/); assert.match(llm.seen[2].messages.at(-1).content, /要是一個物件/, '不能默默丟掉還回報成功');
-  assert.deepEqual(r.ops, [{ set: 'tips', value: ['早點出門'] }]);
+  assert.deepEqual(r.ops.map(o => o.set), ['tips']); assert.deepEqual(applied(sample(), r.ops).tips, ['早點出門']);
 });
 test('不支援 tool calling 就自動改走文字模式，之後直接走', async () => {
   const no = { status: 400, text: 'registry.ollama.ai/library/foo does not support tools' }, op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';

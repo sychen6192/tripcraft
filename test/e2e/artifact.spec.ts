@@ -24,7 +24,7 @@ function fakeClaude(old: object) {
 const script = (p: Page, ...s: Reply[]) => p.evaluate(s => { const w = window as any; w.script = s; w.calls.length = 0; }, s);
 const calls = (p: Page) => p.evaluate(() => (window as any).calls as { last: string; web: boolean }[]);
 const old = { id: 'told', updatedAt: 5, trip, chat: [{ role: 'user', text: '舊的對話', pick: '第 2 天' }, { role: 'assistant', text: '好的', did: '第 2 天' }], chips: [] };
-const full = '先抓 11/6（五）出發。\n' + ops({ set: 'title', value: trip.title }, { set: 'startDate', value: trip.startDate }, { set: 'theme', value: 'sunset' }, { set: 'dayCount', value: 3 }, ...days.map((value: any, i: number) => ({ set: 'day', n: i + 1, value })), ...['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(k => ({ set: k, value: trip[k] })), { chips: ['第二天鬆一點'] });
+const full = '先抓 3/12（五）出發。\n' + ops({ set: 'title', value: trip.title }, { set: 'destination', value: trip.destination }, { set: 'startDate', value: trip.startDate }, { set: 'theme', value: 'sunset' }, { set: 'dayCount', value: 3 }, ...days.map((value: any, i: number) => ({ set: 'day', n: i + 1, value })), ...['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(k => ({ set: k, value: trip[k] })), { chips: ['第二天鬆一點'] });
 
 let errors: string[];
 test.beforeEach(async ({ page }) => { errors = await quiet(page); await page.addInitScript(fakeClaude, old); await page.goto('http://127.0.0.1:8898/'); });
@@ -36,7 +36,7 @@ test('排行程：截斷會續寫、來源只留 http、不用外部地圖', asy
   await ask(page, '台南三天兩夜'); await idle(page);
   expect((await calls(page)).map(c => c.web)).toEqual([true, false]); await expect(page.locator('.did')).toContainText('3 天、9 個點');
   await expect(page.locator('.src a')).toHaveCount(1); await expect(page.locator('.log')).not.toContainText('trip-ops');
-  await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.leaflet-container')).toHaveCount(0); await expect(page.locator('.map-fallback svg')).toBeVisible();
+  await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.leaflet-container')).toHaveCount(0); await expect(page.locator('.map-sketch')).toBeVisible(); await expect(page.locator('.map-note')).not.toContainText('可縮放');
 });
 test('改行程：衝突自動修，畫面捲到改過的那天', async ({ page }) => {
   await page.locator('.home .open').first().click(); await expect(page.locator('.log')).toContainText('（針對第 2 天）舊的對話'); // 第一版的存檔格式也要讀得進來
@@ -59,6 +59,6 @@ test('匯出的行程 artifact：配色不被 Claude 的深色蓋掉，沒有外
   const v = await context.newPage(), bad = await quiet(v); await v.addInitScript(fakeClaude, old);
   await v.route('**/one', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: f.data, headers: { 'content-security-policy': /CSP = "([^"]+)"/.exec(readFileSync('test/e2e/static.ts', 'utf8'))![1] } }));
   await v.goto('http://127.0.0.1:8898/one'); await v.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  expect(await v.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 246, 239)'); await expect(v.locator('[src^=http], link[href^=http]')).toHaveCount(0); await expect(v.locator('.map-fallback svg')).toBeVisible();
-  await v.locator('.ics-btn').click(); await expect.poll(() => v.evaluate(() => (window as any).saved.at(-1)?.data?.slice(0, 15))).toBe('BEGIN:VCALENDAR'); expect(bad).toEqual([]);
+  expect(await v.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 245, 236)'); await expect(v.locator('[src^=http], link[href^=http]')).toHaveCount(0); await expect(v.locator('.map-sketch')).toBeVisible(); await v.locator('.map-sketch').scrollIntoViewIfNeeded(); await v.waitForTimeout(300);
+  await v.locator('.btn--hero').click(); await expect.poll(() => v.evaluate(() => (window as any).saved.at(-1)?.data?.slice(0, 15))).toBe('BEGIN:VCALENDAR'); expect(bad).toEqual([]);
 });

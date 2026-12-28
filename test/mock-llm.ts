@@ -37,10 +37,10 @@ export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`..
 export function tainanScript(): Step[] {
   const t = sample(), days = t.days.map(({ date, ...d }: any) => d);
   return [
-    { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
+    { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, destination: t.destination, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
     ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
     { calls: ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(section => ({ name: 'set_section', args: { section, value: t[section] } })) },
     { calls: [{ name: 'suggest_replies', args: { replies: ['第二天鬆一點', '加一間咖啡廳'] } }] },
-    { text: '抓 11/6（五）出發，兩個人、步調偏慢。\n- **第 1 天**：赤崁樓、林百貨、大東夜市\n- **第 2 天**：安平、花園夜市\n- **第 3 天**：神農街、美術館\n\n最急的是高鐵早鳥票，28 天前開賣。' },
+    { text: '抓 3/12（五）出發，兩個人、步調偏慢。\n- **第 1 天**：赤崁樓、林百貨、大東夜市\n- **第 2 天**：安平、花園夜市\n- **第 3 天**：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，2/12 零點開賣。' },
   ];
 }

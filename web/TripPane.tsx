@@ -3,15 +3,15 @@ import { engine } from '../shared/engine.ts';
 import { check, plain, validISO, type Op, type Trip } from '../shared/trip.ts';
 import { fileName, tripArtifact, tripPage } from './export.ts';
 import { saveFile } from './platform.ts';
-import { TripView } from './trip-view.ts';
+import { TripView, type Section } from './trip-view.ts';
 import { Icon } from './ui.tsx';
 
-const THEMES: Record<string, [string, string, string]> = { tea: ['珍奶米棕', '#F5EFE6', '#8C5A2B'], ocean: ['海島晴空', '#F0F7FA', '#0E7C9E'], forest: ['山線墨綠', '#14211C', '#5FBF8F'], sunset: ['夕燒橘紅', '#FFF6EF', '#D4552A'], night: ['城市夜景', '#131722', '#6FA8FF'], blossom: ['櫻花粉', '#FBF3F5', '#C94F76'] };
+const THEMES: Record<string, [string, string, string]> = { tea: ['米棕', '#F5EFE6', '#85521F'], ocean: ['海藍', '#EEF6F9', '#0B6A87'], forest: ['墨綠', '#14211C', '#6CCB9B'], sunset: ['夕陽橘', '#FFF5EC', '#B8400F'], night: ['深色夜景', '#131722', '#82B4FF'], blossom: ['櫻粉', '#FBF2F5', '#AE3560'] };
 const PROMPT = '把附件這個 HTML 檔原封不動發布成 artifact，並宣告 downloads 能力（行事曆按鈕要用）。';
 
 export type Focus = { sel: string; i: number; at: number };
 export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; onPick(s: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast(s: string): void }) {
-  const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), [pop, setPop] = useState<'' | 'check' | 'out' | 'artifact'>('');
+  const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), [pop, setPop] = useState<'' | 'check' | 'out' | 'artifact'>(''), [sections, setSections] = useState<Section[]>([]);
   const latest = useRef(p); latest.current = p;
   const c = useMemo(() => check(trip), [trip]), bad = c.errors.length;
   const ics = () => { const t = latest.current.trip, s = t && engine.buildICS(t); if (s) void save(fileName(t) + '.ics', s); else p.toast('行程裡還沒有時間可以匯出'); };
@@ -19,18 +19,20 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   const copy = async () => { try { await navigator.clipboard.writeText(PROMPT); p.toast('複製好了'); } catch { p.toast('這個連線不能自動複製，請手動選取下面那句'); } };
   const save = async (f: string, d: string) => { const m = await saveFile(f, d); if (m) p.toast(m); };
   useEffect(() => { view.current = new TripView(host.current!); }, []);
-  useEffect(() => { if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onIcs: p.canSave ? ics : null }); }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
+  useEffect(() => {
+    if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onIcs: p.canSave ? ics : null });
+    setSections(trip?.days.length ? view.current!.sections() : []);
+  }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
   // 要排在上面那個 render 後面；分頁還藏著就先不動，等切過來再捲
   const seen = useRef(0);
   useEffect(() => { if (p.focus && p.visible && p.focus.at !== seen.current) { seen.current = p.focus.at; view.current!.flash(p.focus.sel, p.focus.i); } }, [p.focus, p.visible, trip]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && setPop(''); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
-  const go = (label: string, sel: string, i = 0) => <button key={label} type="button" onClick={() => view.current?.go(sel, i)}>{label}</button>;
   const has = !!trip?.days.length, theme = trip && (trip.theme || engine.pickTheme(trip.title));
   const toggle = (k: typeof pop) => setPop(x => (x === k ? '' : k));
 
   return <section className="trip" aria-label="行程">
     <div className="bar">
-      <nav className="jump" aria-label="跳到">{has && <>{go('總覽', '.hero')}{go('地圖', '#map-sec')}{trip!.days.map((_, i) => go(`第 ${i + 1} 天`, '.day', i))}{!!trip!.tips?.length && go('提醒', '#tips')}</>}</nav>
+      <nav className="jump" aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" onClick={() => view.current?.go(s.sel)}>{s.label}</button>)}</nav>
       {has && !p.busy && <button type="button" className={'act ' + (bad ? 'err' : 'ok')} aria-expanded={pop === 'check'} onClick={() => toggle('check')}><Icon n={bad ? 'warn' : 'check'} /><span className="t">{bad ? `${bad} 處衝突` : '檢核通過'}</span></button>}
       {has && <button type="button" className="act main" aria-expanded={pop === 'out' || pop === 'artifact'} onClick={() => toggle('out')}><Icon n="down" />匯出</button>}
     </div>
@@ -38,7 +40,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
       {bad > 0 && <><h3>互相衝突，要修</h3><ul>{c.errors.map(e => <li key={e}>{plain(e)}</li>)}</ul></>}
       {c.warnings.length > 0 && <><h3>可以再看一下</h3><ul>{c.warnings.map(e => <li key={e}>{plain(e)}</li>)}</ul></>}
       {bad || c.warnings.length ? <button type="button" className="btn red" onClick={() => { setPop(''); p.onAsk('幫我把檢核抓到的問題修好：\n' + [...c.errors, ...c.warnings].map(e => '- ' + plain(e)).join('\n')); }}>請 AI 修</button>
-        : <p style={{ margin: 0 }}>公休日、營業時間、時間順序和步行距離都對過了，沒有互相矛盾。店家的實際營業狀況仍以官方公告為準。</p>}
+        : <p style={{ margin: 0 }}>公休日、營業時間、時間順序和交通時間都對過了，沒有互相矛盾。店家的實際營業狀況仍以官方公告為準。</p>}
     </div>}
     {has && pop === 'out' && <div className="pop">
       {p.canSave ? <><h3>帶著走</h3>

@@ -1,7 +1,9 @@
 import { jsonSchema, tool } from 'ai';
 import { jsonrepair } from 'jsonrepair';
 import { z } from 'zod';
-import { check, isObj, SECTIONS, validISO, type Op, type Turn } from '../shared/trip.ts';
+import { engine, type Spec } from '../shared/engine.ts';
+import { fit, toSchema } from '../shared/fit.ts';
+import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch } from './config.ts';
 import { searchPlace } from './places.ts';
 import { webSearch } from './search.ts';
@@ -9,7 +11,7 @@ import { getWeather } from './weather.ts';
 
 // 小模型常把巢狀物件寫成字串（"day": "{...}"），括號還可能寫壞；數字、布林也常寫成字串。先修好再驗，少一輪重試。
 // 數字只動這幾個欄位，標題剛好是 "101" 才不會被改成數字；選填欄位給 null 就當沒寫
-const NUM = new Set(['n', 'lat', 'lng', 'rating', 'leadDays', 'dayCount', 'days']), BOOL = new Set(['needsBooking', 'startOver']), LIST = new Set(['queries', 'replies']);
+const NUM = new Set(['n', 'lat', 'lng', 'dayCount', 'days']), BOOL = new Set(['startOver']), LIST = new Set(['queries', 'replies']);
 const parse = (s: string): unknown => { try { return JSON.parse(s); } catch { return undefined; } };
 const repair = (s: string): unknown => { try { return JSON.parse(jsonrepair(s)); } catch { return undefined; } };
 export function loosen(v: unknown, key = ''): unknown {
@@ -34,55 +36,56 @@ function lenient<T extends z.ZodType>(schema: T) {
   return jsonSchema<z.infer<T>>(js as any, { validate: v => { const r = schema.safeParse(loosen(v)); return r.success ? { success: true, value: r.data } : { success: false, error: new Error(z.prettifyError(r.error)) }; } });
 }
 
-const slot = z.looseObject({
-  name: z.string(), period: z.enum(['morning', 'noon', 'evening']), time: z.string().describe('例如 09:00–10:30'),
-  lat: z.number(), lng: z.number(), review: z.string().describe('一句話，講這個點的記憶點'),
-  openingHours: z.string().optional(), closedDays: z.string().optional().describe('例如 週二休、只開週四六日'), ticketPrice: z.string().optional(),
-  transport: z.looseObject({ mode: z.string(), fare: z.string().optional(), duration: z.string().optional() }).optional().describe('怎麼到這個點'),
-  seasonal: z.string().optional(), needsBooking: z.boolean().optional(), leadDays: z.number().optional(), rating: z.number().optional(),
-});
-const day = z.looseObject({
-  theme: z.string().optional(), slots: z.array(slot).describe('2 到 4 個，依時間排序'), tips: z.array(z.string()).optional(),
-  dining: z.array(z.looseObject({ meal: z.string(), place: z.string(), hours: z.string().optional(), dishes: z.array(z.looseObject({ name: z.string(), price: z.string().optional() })).optional() })).optional(),
-  alternatives: z.array(z.looseObject({ label: z.string(), summary: z.string().optional() })).optional(),
-});
 const n = z.number().int().min(1).max(40);
 const date = z.string().refine(validISO, '不是真實存在的日期，格式要 YYYY-MM-DD').describe('YYYY-MM-DD');
-// 每一塊該是什麼形狀。清單只給一個時幫它包起來，其他不對的就請模型重給，不能默默丟掉
-const SHAPE: Record<string, 'object' | 'list' | 'text'> = { preTrip: 'object', transport: 'object', budget: 'object', hotelAreas: 'list', reminders: 'list', tips: 'list', disclaimer: 'text' };
-function shaped(section: string, v: unknown): unknown {
-  const want = SHAPE[section];
-  if (v === null || (want === 'object' && isObj(v)) || (want === 'text' && typeof v === 'string')) return v;
-  if (want === 'list') { if (Array.isArray(v)) return v; if (isObj(v) || (section === 'tips' && typeof v === 'string')) return [v]; }
-  throw new Error(`${section} 的 value 格式不對，要是${{ object: '一個物件', list: '一個陣列', text: '一段文字' }[want]}，不要包成字串。照資料契約再給一次`);
-}
 
+// 一天的格式直接從 skill 的欄位表產生。日期由 app 推算，不讓模型寫。
+// 少了必填欄位也先收下：畫面先長出來，檢核會告訴模型缺哪一格
+const daySchema = { ...toSchema(DAY, new Set([...UNSEEN, 'date', 'timezone'])), required: ['slots'] };
+const dayInput = jsonSchema<{ n: number; day: Day }>({ type: 'object', properties: { n: { type: 'integer', minimum: 1, maximum: 40, description: '第幾天，從 1 開始' }, day: daySchema }, required: ['n', 'day'] } as any, {
+  validate: v => {
+    const { n: at, ...rest } = (loosen(v) ?? {}) as Record<string, unknown>, day = 'day' in rest ? rest.day : rest; // 有的模型會把 slots 直接攤在外面
+    const bad = !n.safeParse(at).success ? 'n 要是 1 到 40 的整數' : !isObj(day) || !fit(day, DAY)?.slots ? 'day 要是一個物件，裡面要有 slots 陣列' : '';
+    return bad ? { success: false, error: new Error(bad) } : { success: true, value: { n: at as number, day: day as Day } };
+  },
+});
+const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isArray(s) ? '一個陣列' : '一個物件');
 const MAX_SEARCH = 8;
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void }) {
   let searched = 0;
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...ops: Op[]) => {
-    // 還沒輪到的區塊先不提醒，免得小模型寫到一半跑去補別的
-    const later = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set));
     let sorted = false;
     for (const op of ops) { if (!turn.apply(op)) throw new Error('這個修改沒有套用，檢查 n 和資料格式：' + JSON.stringify(op).slice(0, 200)); emit.op(op); sorted ||= turn.sorted; }
-    const { errors, warnings: all } = check(turn.trip), warnings = later ? all.filter(w => !w.startsWith('缺 trip.')) : all;
+    const stamp = turn.stamp(); if (stamp) emit.op(stamp);
+    const { errors, warnings: all } = check(turn.trip);
+    // 還沒輪到的先不提醒，免得小模型寫到一半跑去補別的
+    const early = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set)) || turn.expect > (turn.trip?.days.length ?? 0);
+    const warnings = early ? all.filter(w => !/^沒寫 (?!openingHours)|^標題寫 \d|沒寫 preTrip\.entry|reminders 沒提到/.test(w)) : all;
     return { ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings.slice(0, 6) }) };
   };
   return {
     set_trip: tool({
       description: '設定行程的基本資料。只寫要改的欄位。',
-      inputSchema: lenient(z.object({ title: z.string().optional(), startDate: date.optional(), dayCount: n.optional().describe('總天數，變小會砍掉後面的天'), theme: z.enum(['tea', 'ocean', 'forest', 'sunset', 'night', 'blossom']).optional(), startOver: z.boolean().optional().describe('換成完全不同的旅程時設 true，會清掉現有行程') })),
+      inputSchema: lenient(z.object({
+        title: z.string().optional(), destination: z.string().optional().describe('只寫地名，例如 台南'), startDate: date.optional(), dayCount: n.optional().describe('總天數，變小會砍掉後面的天'),
+        timezone: z.string().optional().describe('出國才寫，IANA 名稱，例如 Europe/Paris。日本、韓國、香港可以省略'), theme: z.enum(engine.THEMES as [string, ...string[]]).optional(),
+        startOver: z.boolean().optional().describe('換成完全不同的旅程時設 true，會清掉現有行程'),
+      })),
       execute: ({ startOver, ...o }) => run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)),
     }),
-    set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。', inputSchema: lenient(z.object({ n, day })), execute: ({ n, day }) => run({ set: 'day', n, value: day }) }),
-    insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: lenient(z.object({ n, day })), execute: ({ n, day }) => run({ insert: 'day', n, value: day }) }),
+    set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。', inputSchema: dayInput, execute: ({ n, day }) => run({ set: 'day', n, value: day }) }),
+    insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: dayInput, execute: ({ n, day }) => run({ insert: 'day', n, value: day }) }),
     remove_day: tool({ description: '刪掉第 n 天。', inputSchema: lenient(z.object({ n })), execute: ({ n }) => run({ remove: 'day', n }) }),
     set_section: tool({
       description: '寫入行程的其中一塊，格式照資料契約。preTrip 行前須知、transport 交通票券、hotelAreas 住宿、budget 預算、reminders 待辦、tips 提醒、disclaimer 免責聲明。value 給 null 會刪掉。',
       inputSchema: lenient(z.object({ section: z.enum(SECTIONS), value: z.union([z.looseObject({}), z.array(z.any()), z.string(), z.null()]) })),
-      execute: ({ section, value }) => run({ set: section, value: shaped(section, value) }),
+      execute: ({ section, value }) => {
+        // 救不回來就請模型重給，不能默默丟掉還回報成功
+        if (value !== null && fit(value, engine.TRIP[section]) === undefined) throw new Error(`${section} 的 value 格式不對，要是${shapeOf(engine.TRIP[section])}，不要包成字串。照資料契約再給一次`);
+        return run({ set: section, value });
+      },
     }),
     search_places: tool({
       description: '查地點的正確座標和地址（OpenStreetMap）。一次把同一天的點都放進來。店名加上城市比較準，例如「赤崁樓 台南」。',

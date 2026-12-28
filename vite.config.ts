@@ -1,17 +1,22 @@
 import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
-// skill 引擎是給 Node 的 CommonJS。這裡包一層變成 ESM，原檔不動，上游更新直接生效
+// skill 引擎是給 Node 的 CommonJS。這裡包一層變成 ESM，原檔不動，上游更新直接生效。
+// fs、http 這些只有命令列用得到，瀏覽器給空的就好；crypto 只用到 SHA-1，換成 shared/sha1.ts
+const SHA1 = fileURLToPath(new URL('./shared/sha1.ts', import.meta.url));
 const cjsEngine = (): Plugin => ({
   name: 'cjs-engine', enforce: 'pre',
   transform(code, id) {
+    // 頁面腳本認得的是整頁的 document。包成函式，trip-view.ts 才能給它一個只看得到行程頁的版本
+    if (/\/skill\/assets\/page\.js\?page$/.test(id)) return { code: `export default function (document, window, localStorage, IntersectionObserver, setInterval, collectPoints, initTravelMap) {\n${code}\n}`, map: null };
     if (!/\/skill\/assets\/[\w-]+\.js$/.test(id)) return;
-    const deps = [...new Set([...code.matchAll(/require\('([^']+)'\)/g)].map(m => m[1]))].filter(d => d.startsWith('./'));
+    const deps = [...new Set([...code.matchAll(/require\('(\.\/[^']+)'\)/g)].map(m => m[1]))];
     return {
-      code: deps.map((d, i) => `import __d${i} from '${d}';`).join('') +
-        `const module = { exports: {} }; const require = n => ({ ${deps.map((d, i) => `'${d}': __d${i}`).join(', ')} })[n] ?? {};` +
+      code: deps.map((d, i) => `import __d${i} from '${d}';`).join('') + `import * as __crypto from ${JSON.stringify(SHA1)};` +
+        `const module = { exports: {} }; const require = n => ({ crypto: __crypto, ${deps.map((d, i) => `'${d}': __d${i}`).join(', ')} })[n] ?? {};` +
         `const Buffer = { byteLength: s => new TextEncoder().encode(s).length };\n${code}\nexport default module.exports;`, map: null,
     };
   },

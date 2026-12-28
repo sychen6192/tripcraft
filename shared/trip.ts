@@ -1,6 +1,7 @@
 // 行程狀態的唯一入口。伺服器的 tool、artifact 的文字協定、畫面上的手動修改，全都變成 Op 走同一個 applyOp，
 // 所以「AI 看到的行程」和「使用者看到的行程」永遠是同一份。
-import { engine } from './engine.ts';
+import { engine, type Spec } from './engine.ts';
+import { fit } from './fit.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
@@ -15,48 +16,43 @@ export type Op =
   | { chips: string[] };
 
 export const SECTIONS = ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips', 'disclaimer'] as const;
-const LABEL: Obj = { title: '標題', startDate: '出發日', theme: '配色', preTrip: '行前須知', transport: '交通票券', hotelAreas: '住宿', budget: '預算', reminders: '待辦', tips: '提醒', disclaimer: '' };
-const DISCLAIMER = '本頁所有資訊（天氣、交通、住宿、餐廳、景點、票價、營業時間、評分、活動）都是 AI 依公開資料整理的參考，可能不準確或已過時。出發前請到官方網站、訂票訂房平台或地圖 App 再確認一次。';
+/** 可以單獨改的欄位，和它給使用者看的名字；空字串是改了也不用講 */
+const LABEL: Record<string, string> = { title: '標題', destination: '目的地', startDate: '出發日', timezone: '時區', theme: '配色', researchedAt: '', preTrip: '行前須知', transport: '交通票券', hotelAreas: '住宿', budget: '預算', reminders: '待辦', tips: '提醒', disclaimer: '' };
+const DISCLAIMER = '本頁資訊（交通、住宿、餐廳、票價、營業時間、天氣、評分）由 AI 依公開資料整理，可能有誤或已經變動，出發前請以官方公告為準。';
 
 export const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.isArray(x);
 const num = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : typeof x === 'string' && x.trim() && isFinite(+x) ? +x : undefined);
-const objs = (a: unknown): Obj[] => (Array.isArray(a) ? a.filter(isObj) : []);
-const strs = (a: unknown): string[] => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && !!x) : typeof a === 'string' && a ? [a] : []);
-export const validISO = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(+new Date(s + 'T00:00:00Z')) && addDays(s, 0) === s; // 2 月 31 日會被 Date 默默換成 3 月 3 日
-export const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const { addDays, isISODate: validISO } = engine as { addDays(iso: string, n: number): string; isISODate(s: unknown): s is string };
+const two = (n: number) => String(n).padStart(2, '0');
+export const todayISO = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
-// 模型給的行動連結和照片網址一律不收：沒有官方來源背書，多半是編的
-function strip<T>(x: T): T {
-  if (Array.isArray(x)) x.forEach(strip);
-  else if (isObj(x)) { delete x.actionLink; delete x.photo; Object.values(x).forEach(strip); }
-  return x;
+/** 模型不准寫、也不給它看的欄位：沒查證過的照片、官網、訂票連結多半是編的 */
+export const UNSEEN: ReadonlySet<string> = new Set(['photo', 'photoCredit', 'officialUrl', 'actionLink', 'dataSources']);
+function walk(x: unknown, f: (o: Obj) => void) { if (Array.isArray(x)) x.forEach(y => walk(y, f)); else if (isObj(x)) { f(x); Object.values(x).forEach(y => walk(y, f)); } }
+/** 拿掉模型自己寫的；匯入的行程裡同名項目原本就有的留著，不然改一天就會掉照片 */
+function carry(v: unknown, old: Trip) {
+  const had = new Map<string, Obj>(), id = (o: Obj) => o.name ?? o.label;
+  walk(old, o => { if (id(o) && [...UNSEEN].some(k => o[k])) had.set(id(o), o); });
+  walk(v, o => { const h = had.get(id(o)); for (const k of UNSEEN) { delete o[k]; if (h?.[k]) o[k] = h[k]; } });
 }
 
-// 整理成引擎吃得下的樣子。模型漏欄位、給錯型別是常態，這裡收斂掉，畫面才不會炸
-export function tidy(t: Trip): Trip {
-  if (t.title != null) t.title = String(t.title);
-  if (!validISO(t.startDate)) delete t.startDate;
-  if (t.theme && !engine.THEMES.includes(t.theme)) delete t.theme;
-  if (!t.disclaimer || String(t.disclaimer).length < 20) t.disclaimer = DISCLAIMER;
-  for (const k of ['preTrip', 'transport', 'budget']) if (t[k] != null && !isObj(t[k])) delete t[k];
-  if (t.preTrip) {
-    t.preTrip.apps = strs(t.preTrip.apps); t.preTrip.passes = objs(t.preTrip.passes);
-    if (t.preTrip.weather && !isObj(t.preTrip.weather)) t.preTrip.weather = { summary: String(t.preTrip.weather) };
-  }
-  if (t.transport) { t.transport.booked = objs(t.transport.booked); t.transport.candidates = objs(t.transport.candidates); }
-  if (t.budget) t.budget.items = objs(t.budget.items);
-  if (t.hotelAreas) t.hotelAreas = objs(t.hotelAreas).map(a => ({ ...a, options: objs(a.options) }));
-  if (t.tips) t.tips = strs(t.tips);
-  if (t.reminders) t.reminders = objs(t.reminders).map(r => ({ ...r, leadDays: num(r.leadDays) })).filter((r: Obj) => r.item && r.leadDays >= 0 && r.leadDays < 1000);
-  t.days = objs(t.days) as Day[];
+/** 上午、下午、晚上各算到幾點（分鐘），跟 validate.js 同一組 */
+const SPAN: Record<string, [number, number]> = { morning: [0, 780], noon: [630, 1110], evening: [960, 1800] };
+/** 一天的欄位表 */
+export const DAY = (engine.TRIP.days as [{ [key: string]: Spec }])[0];
+
+/** 整理成引擎吃得下的樣子，補上推得出來的欄位 */
+export function tidy(raw: Trip): Trip {
+  const t: Trip = { days: [], ...(fit(raw, engine.TRIP) as Obj | undefined) };
+  if (!engine.THEMES.includes(t.theme!)) delete t.theme;
+  if (!t.disclaimer || t.disclaimer.length < 20) t.disclaimer = DISCLAIMER;
+  if (t.reminders) t.reminders = t.reminders.filter((r: Obj) => r.item && r.leadDays >= 0 && r.leadDays <= 730).map((r: Obj) => ({ ...r, leadDays: Math.round(r.leadDays) }));
+  t.startDate ??= t.days[0]?.date; if (!t.startDate) delete t.startDate;
   t.days.forEach((d, i) => {
     if (t.startDate) d.date = addDays(t.startDate, i);
-    d.tips = strs(d.tips); d.alternatives = objs(d.alternatives); d.slots = objs(d.slots);
-    d.dining = objs(d.dining).map(m => ({ ...m, dishes: Array.isArray(m.dishes) ? m.dishes.map((x: unknown) => (isObj(x) ? x : { name: String(x) })) : [] }));
-    for (const s of d.slots) {
-      for (const k of ['lat', 'lng', 'rating', 'leadDays']) { const v = num(s[k]); if (v === undefined) delete s[k]; else s[k] = v; }
-      if (s.transport && !isObj(s.transport)) s.transport = { mode: String(s.transport) };
-    }
+    d.slots ??= [];
+    // 上午下午寫錯、漏寫，看時間就知道，不用再問模型
+    for (const s of d.slots) { const at = engine.parseStart(s.time), span = SPAN[s.period]; if (at !== null && !(span && at >= span[0] && at < span[1])) s.period = at < 720 ? 'morning' : at < 1050 ? 'noon' : 'evening'; }
   });
   return t;
 }
@@ -64,54 +60,72 @@ export function tidy(t: Trip): Trip {
 /** 同一天的行程點依開始時間排好。只是順序寫反的話不用再問模型一次；凌晨的點可能是跨夜，就不動 */
 function byTime(d: Day): boolean {
   if (!Array.isArray(d.slots)) return false;
-  const at = d.slots.map(s => { const m = /(\d{1,2}):(\d{2})/.exec(String(s?.time ?? '')); return m ? +m[1] * 60 + +m[2] : NaN; });
+  const at = d.slots.map(s => engine.parseStart(s?.time) ?? NaN);
   if (at.some(x => isNaN(x) || x < 300) || at.every((x, i) => !i || x >= at[i - 1])) return false;
   d.slots = d.slots.map((s, i) => [s, at[i]] as const).sort((a, b) => a[1] - b[1]).map(x => x[0]); return true;
 }
 
+/** 出發日往後挪幾天，還沒訂的班次和待辦也跟著挪。已經訂好的不動，讓檢核提醒撞期 */
+function shift(t: Trip, to: string) {
+  const by = t.startDate ? engine.daysBetween(t.startDate, to) : 0;
+  if (by) for (const o of [...(t.reminders ?? []), ...(t.transport?.candidates ?? [])]) if (o.date) o.date = addDays(o.date, by);
+}
+
 export interface Applied { trip: Trip; label: string | null; expect?: number; sorted?: boolean }
 
-/** 不改動傳入的 trip；認不得的 op 回 null。label 是給使用者看的「改了什麼」。 */
+/** 不改動傳入的 trip；認不得、或資料救不回來的 op 回 null。label 是給使用者看的「改了什麼」。 */
 export function applyOp(trip: Trip | null, op: Op): Applied | null {
   if ('reset' in op) return { trip: { days: [] }, label: '全新行程' };
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
-  const n = num((op as Obj).n) ?? 0, v: any = strip(structuredClone((op as Obj).value));
+  const n = num((op as Obj).n) ?? 0, v: unknown = structuredClone((op as Obj).value);
+  /** 模型給的一天：收斂、依時間排好、補回原本的照片 */
+  const day = () => { const d = isObj(v) ? (fit(v, DAY) as Day | undefined) : undefined; if (d) { sorted = byTime(d); carry(d, t); } return d; };
   let label: string | null = null, expect: number | undefined, sorted = false;
   if ('set' in op && op.set === 'dayCount') {
     const c = num(v) ?? 0; if (c < 1 || c > 40) return null;
     if (days.length > c) { days.length = c; label = '天數'; } expect = c;
   } else if ('set' in op && op.set === 'day') {
-    if (n < 1 || n > 40 || !isObj(v)) return null;
-    sorted = byTime(v as Day); days[Math.min(n - 1, days.length)] = v as Day; label = `第 ${n} 天`;
+    const d = day(); if (n < 1 || n > 40 || !d) return null;
+    days[Math.min(n - 1, days.length)] = d; label = `第 ${n} 天`;
   } else if ('insert' in op) {
-    if (op.insert !== 'day' || n < 1 || !isObj(v)) return null;
-    sorted = byTime(v as Day); days.splice(Math.min(n - 1, days.length), 0, v as Day); label = `新增第 ${n} 天`;
+    const d = day(); if (op.insert !== 'day' || n < 1 || !d) return null;
+    days.splice(Math.min(n - 1, days.length), 0, d); label = `新增第 ${n} 天`;
   } else if ('remove' in op) {
     if (op.remove !== 'day' || n < 1 || n > days.length) return null;
     days.splice(n - 1, 1); label = `拿掉第 ${n} 天`;
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
-    if (v == null) delete t[op.set]; else t[op.set] = v; label = LABEL[op.set] || null;
+    const k = op.set, x = fit(v, engine.TRIP[k]);
+    if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate') shift(t, x); t[k] = x; }
+    label = LABEL[k] || null;
   } else return null;
   return { trip: tidy(t), label, expect, sorted };
 }
 
-export const check = (t: Trip | null) => (t?.days.length ? engine.validateTrip(t) : { errors: [], warnings: [] });
+export const check = (t: Trip | null, today = todayISO()) => (t?.days.length ? engine.validateTrip(t, { today }) : { errors: [], warnings: [] });
 
+const FIELD: Record<string, string> = { lat: '座標', lng: '座標', name: '名稱', period: '時段', openingHours: '營業時間', closedDays: '公休日', leadDays: '提前天數', timezone: '時區', kind: '種類' };
+const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結只能釘座標', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };
 /** validate.js 的訊息帶欄位路徑，給模型看剛好；給使用者看要換成人話 */
 export const plain = (s: string) => s
-  .replace(/days\[(\d+)\]\.(?:slots|dining)\[\d+\]\s*/g, (_, i) => `第 ${+i + 1} 天`).replace(/days\[(\d+)\]/g, (_, i) => `第 ${+i + 1} 天`)
-  .replace(/但 closedDays 寫/g, '但店家資訊寫').replace(/缺數字 lat\/lng/, '有一站缺座標').replace(/缺 trip\.\w+（(.+?)）/, '還沒有$1');
+  .replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
+  .replace(/^沒寫 (\w+)（.+）$/, (all, k) => LACK[k] ?? all).replace(/^沒寫 openingHours 或 closedDays：(.+?)。.*$/, '還沒查營業時間：$1').replace(/^沒寫哪天公休：(.+?)。.*$/, '還沒查哪天公休：$1')
+  .replace(/days\[(\d+)\](?:\.(?:slots|dining)\[\d+\])?/g, (_, i) => `第 ${+i + 1} 天`).replace(/transport\.(?:booked|candidates)\[\d+\]/g, '交通').replace(/reminders\[\d+\]/g, '待辦')
+  .replace(/needsBooking 是 true 但缺數字 leadDays/, '要預約，但沒寫要提前幾天').replace(/leadDays 要寫 (\d+)/, '要改成提前 $1 天').replace(/，頁面只會標「交通」。.*$/, '').replace(/，補上 "opens": true.*$/, '，要標成「開放」，不是期限')
+  .replace(/，補上 "time": "00:00".*$/, '').replace(/。只在外面看看的話.*$/, '').replace(/；不是從上一站出發就補上.*$/, '').replace(/但 reminders 沒提到它.*$/, '但待辦沒提到它').replace(/出國行程沒寫 preTrip\.entry（(.+)）/, '還沒寫入境要準備什麼（$1）')
+  .replace(/出國行程沒寫 timezone，(.+?)；.*$/, '還沒填當地時區，$1').replace(/\b(openingHours|closedDays|leadDays|period|timezone|kind)\b/g, k => FIELD[k]);
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); sorted = false; private wasNew: boolean; private expect = 0;
-  constructor(trip: Trip | null) { this.trip = trip; this.wasNew = !trip?.days.length; }
+  trip: Trip | null; touched = new Set<string>(); sorted = false; private wasNew: boolean; private today: string; expect = 0;
+  constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
+  /** 第一次有內容時補上整理日期，會印在頁面上。之後的小修改不動它，不然會像是整份都重查過 */
+  stamp(): Op | null { if (!this.trip?.days.length || this.trip.researchedAt) return null; const op: Op = { set: 'researchedAt', value: this.today }; this.apply(op); return op; }
   /** 還差什麼：說好幾天卻沒寫滿，或是互相衝突。小模型常常設完天數就說排好了 */
   todo(): { missing: string[]; errors: string[] } {
     const have = this.trip?.days.length ?? 0, gap = this.expect - have;
-    return { missing: gap > 0 ? [`總共 ${this.expect} 天，但第 ${have + 1} 天${gap > 1 ? `到第 ${this.expect} 天` : ''}還沒寫進行程`] : [], errors: this.touched.size ? check(this.trip).errors : [] };
+    return { missing: gap > 0 ? [`總共 ${this.expect} 天，但第 ${have + 1} 天${gap > 1 ? `到第 ${this.expect} 天` : ''}還沒寫進行程`] : [], errors: this.touched.size ? check(this.trip, this.today).errors : [] };
   }
   get did() {
     if (!this.touched.size || !this.trip) return '';

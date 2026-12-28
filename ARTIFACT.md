@@ -20,7 +20,7 @@ npm run build:artifact     # 產出 dist-artifact/index.html，單檔
 | :-- | :-- | :-- |
 | 模型 | 你的地端模型 | 打開頁面的人自己的 Claude，用他的額度 |
 | 需要主機 | 要 | 不用 |
-| 地圖 | 可以拖拉的地圖 | 示意動線圖，附每天的 Google 地圖路線（artifact 不能載外部圖磚） |
+| 地圖 | 可以拖拉的地圖 | 示意動線圖，每天有「整天路線」連到 Google 地圖（artifact 不能載外部圖磚） |
 | 座標 | 查 OpenStreetMap | 模型自己給 |
 | 上網查證 | SearXNG 或 Tavily | Claude 內建，你組織以外的人不能用 |
 | 存檔 | 瀏覽器 | 使用者自己的雲端空間。組織以外的人只存在瀏覽器，也不能下載檔案 |

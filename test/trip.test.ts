@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { slim, textOf } from '../shared/chat.ts';
+import { engine } from '../shared/engine.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
-import { applyOp, check, plain, Turn, type Op } from '../shared/trip.ts';
+import { sha1 } from '../shared/sha1.ts';
+import { applyOp, check, plain, tidy, Turn, type Op } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
 
 const day = (name = '赤崁樓', extra = {}) => ({ slots: [{ name, period: 'morning', time: '09:00–10:00', lat: 22.9975, lng: 120.2025, ...extra }] });
@@ -28,6 +31,30 @@ test('壞資料收斂掉，不會讓畫面炸掉', () => {
   assert.ok(!t.trip!.startDate && !t.trip!.theme && !t.trip!.preTrip);
   for (const bad of [{ set: '__proto__', value: 1 }, { set: 'day', n: 0, value: {} }, { set: 'day', n: 1, value: 'x' }, { remove: 'day', n: 9 }]) assert.equal(applyOp(t.trip, bad as Op), null);
 });
+test('照 skill 的欄位表收斂：拼錯的欄位改正、只給一句話也收、單位拿掉、認不得的拿掉', () => {
+  const t = applyOp(null, { set: 'day', n: 1, value: { title: '老城', spots: [{ title: '赤崁樓', time: '14:00', latitude: '22.99° N', lng: 120.2, opening_hours: '08:30–21:30', transport: '步行', rating: '4.3 分', foo: 1 }], meals: { place: '阿堂鹹粥', dishes: '虱目魚粥' }, hotel: '中西區' } })!.trip.days[0];
+  assert.deepEqual(t, { theme: '老城', slots: [{ name: '赤崁樓', time: '14:00', lat: 22.99, lng: 120.2, openingHours: '08:30–21:30', transport: { mode: '步行' }, rating: 4.3, period: 'noon' }], dining: [{ place: '阿堂鹹粥', dishes: [{ name: '虱目魚粥' }] }], stay: { name: '中西區' } });
+  assert.deepEqual(applyOp(null, { set: 'startDate', value: '2027/3/5' })!.trip.startDate, '2027-03-05');
+  assert.deepEqual(tidy(sample()), sample(), '本來就對的資料一個字都不能動');
+});
+test('照片和連結：模型寫的不收，匯入的行程原本就有的留著', () => {
+  const t = tidy({ ...sample(), days: [{ slots: [{ name: '赤崁樓', period: 'morning', lat: 22.9975, lng: 120.2025, photo: 'File:Chihkan Tower.jpg', photoCredit: '某人／CC BY 4.0', officialUrl: 'https://a.tw/' }] }] });
+  const s = applyOp(t, { set: 'day', n: 1, value: { slots: [{ name: '赤崁樓', lat: 22.9975, lng: 120.2025, photo: 'https://fake/x.jpg' }, { name: '安平', lat: 23, lng: 120.16, officialUrl: 'https://fake/' }] } })!.trip.days[0].slots;
+  assert.equal(s[0].photo, 'File:Chihkan Tower.jpg'); assert.equal(s[0].officialUrl, 'https://a.tw/'); assert.ok(!('officialUrl' in s[1]));
+});
+test('整理日期只在第一次有內容時補', () => {
+  const a = new Turn(null, '2027-01-02'); a.apply({ set: 'title', value: 'x' }); assert.equal(a.stamp(), null); a.apply({ set: 'day', n: 1, value: day() });
+  assert.deepEqual(a.stamp(), { set: 'researchedAt', value: '2027-01-02' }); assert.equal(a.stamp(), null); assert.equal(new Turn(sample(), '2099-01-01').stamp(), null);
+});
+test('瀏覽器算的事件編號跟 Node 一樣', () => {
+  for (const s of ['', 'abc', '赤崁樓|1', ...[55, 56, 63, 64, 65, 119, 120, 1000].map(n => '字a'.repeat(n).slice(0, n))]) assert.equal(sha1(s), createHash('sha1').update(s).digest('hex'), String(s.length));
+});
+test('skill 的頁面還有這個 app 掛東西的地方（同步之後先看這裡）', async () => {
+  const { readFileSync } = await import('node:fs'), html = engine.pageBody(sample()), asset = (f: string) => readFileSync(new URL('../skill/assets/' + f, import.meta.url), 'utf8');
+  for (const x of ['class="wrap"', 'class="hero"', 'class="btn btn--hero"', 'class="nav"', 'id="map-sec"', 'id="map"', 'class="map-note"', 'class="trip__days"', 'class="day d1" id="day-1"', 'class="day__date"', 'class="day__progress"', 'class="stop"', 'class="links"', 'id="todo"', 'id="transport"', 'id="hotels"', 'id="budget"', 'id="pretrip"', 'id="tips"']) assert.ok(html.includes(x), x);
+  for (const x of ['data-theme', '</title>', '</body>', ':root {', 'body {', '@media (min-width: 1024px)']) assert.ok(asset('template.html').includes(x), x);
+  for (const x of ['function start() {', "getElementById('trip-data')", 'initTravelMap(', '/dist/leaflet.js']) assert.ok(asset('page.js').includes(x), x);
+});
 test('同一天的順序寫反，直接依時間排好；可能跨夜的不動', () => {
   const slots = (...t: string[]) => ({ slots: t.map(time => ({ name: time, time, lat: 23, lng: 120 })) }), times = (v: object) => { const r = applyOp(null, { set: 'day', n: 1, value: v })!; return [r.sorted, r.trip.days[0].slots.map(s => s.time)]; };
   assert.deepEqual(times(slots('13:00–15:00', '11:00–12:30', '18:00')), [true, ['11:00–12:30', '13:00–15:00', '18:00']]);
@@ -43,9 +70,16 @@ test('對話只留真正要說的，工具之間的自言自語不留', () => {
   assert.deepEqual(slim([m(t('先查一下。'), tool, t('排好了。'), { type: 'data-did', data: '第 2 天' })])[0].parts, [t('排好了。'), { type: 'data-did', data: '第 2 天' }]);
 });
 test('改出發日會重算日期，檢核抓得到公休衝突', () => {
-  const t = applyOp(sample(), { set: 'startDate', value: '2026-11-09' })!.trip, e = check(t).errors;
+  const t = applyOp(sample(), { set: 'startDate', value: '2027-03-15' })!.trip, e = check(t).errors;
   assert.ok(e.some(x => x.includes('花園夜市')), String(e)); assert.match(plain(e[0]), /^第 \d 天/);
   assert.equal(check(sample()).errors.length, 0);
+  const s = { ...sample(), transport: { booked: [{ kind: 'hsr', label: '去程', date: '2027-03-12' }], candidates: [{ kind: 'hsr', label: '回程', date: '2027-03-14' }] }, reminders: [{ item: '回程票', leadDays: 30, date: '2027-03-14' }] }, m = applyOp(s, { set: 'startDate', value: '2027-03-19' })!.trip;
+  assert.deepEqual([m.transport.booked[0].date, m.transport.candidates[0].date, m.reminders[0].date], ['2027-03-12', '2027-03-21', '2027-03-21'], '訂好的不動，其他跟著挪');
+});
+test('檢核訊息給人看的時候沒有欄位名稱', () => {
+  const t = tidy({ startDate: '2027-03-12', days: [{ slots: [{ name: '甲', time: '09:00–10:00', openingHours: '14:00–17:00' }, { name: '乙', time: '11:00–12:00', lat: 23, lng: 120.2, needsBooking: true }] }], transport: { candidates: [{ label: '高鐵', kind: '子彈列車' }] }, reminders: [{ item: '高鐵早鳥開賣', leadDays: 20 }] } as any), c = check(t, '2027-01-01'), all = [...c.errors, ...c.warnings].map(plain);
+  assert.ok(all.includes('第 1 天「甲」還沒有座標'), all.join('\n')); assert.ok(all.some(x => x.startsWith('還沒有行前須知')));
+  for (const x of all) assert.doesNotMatch(x, /\[\d|openingHours|closedDays|leadDays|preTrip|days\b|reminders|transport|candidates|opens|researchedAt|destination/, x);
 });
 test('OpsStream：任意切點都一樣，標籤不會閃出來，沒收尾的也能用', () => {
   const full = '排好了。\n<trip-ops>\n{"set":"title","value":"有 { 和 \\" 的標題"}\n{"set":"day","n":1,"value":{"slots":[]}}\n</trip-ops>';

@@ -1,13 +1,19 @@
+import version from '../skill/VERSION?raw';
+import mapJs from '../skill/assets/map.js?raw';
+import pageJs from '../skill/assets/page.js?raw';
+import template from '../skill/assets/template.html?raw';
 import contract from '../skill/references/page-contract.md?raw';
 import guide from '../skill/references/research-guide.md?raw';
-import template from '../skill/assets/template.html?raw';
-import mapJs from '../skill/assets/map.js?raw';
 import okinawa from '../skill/samples/okinawa-4d3n.trip.json';
 import tainan from '../skill/samples/tainan-3d2n.trip.json';
 import type { Trip } from '../shared/trip.ts';
 
-export { contract, guide, mapJs, template };
+export { contract, guide, template };
+/** 成品頁內聯的腳本，跟 skill 的 build.js 接法一樣 */
+export const script = mapJs + '\n' + pageJs;
+export const skillVersion = version.split(' ')[0];
+const sample = (trip: unknown, note: string) => ({ title: (trip as Trip).title!, note, trip: trip as Trip });
 export const samples: { title: string; note: string; trip: Trip }[] = [
-  { title: '台南 3 天 2 夜', note: '高鐵、夜市開市日、牛肉湯早餐', trip: tainan as unknown as Trip },
-  { title: '沖繩 4 天 3 夜', note: '航班待選、入境準備、日圓換算', trip: okinawa as unknown as Trip },
+  sample(tainan, '高鐵、夜市開市日、雨天備案'),
+  sample(okinawa, '自駕、入境準備、日圓換算'),
 ];

@@ -11,6 +11,10 @@ on:
       ask:
         description: 要排什麼
         default: 台南兩天一夜，想吃小吃，兩個人
+      doctor:
+        description: 排完再跑一次 doctor（多花十幾分鐘）
+        type: boolean
+        default: false
       skip_model:
         description: 只查外部服務，不跑模型（一分鐘內）
         type: boolean
@@ -76,7 +80,7 @@ jobs:
         if: always()
         run: grep -vE "GIN|key|load_tensors|print_info" ollama.log | tail -60
       - name: doctor
-        if: always()
+        if: ${{ inputs.doctor }}
         run: npm run doctor || true
       - uses: actions/upload-artifact@v7
         if: always()

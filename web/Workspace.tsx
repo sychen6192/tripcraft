@@ -10,7 +10,7 @@ import { makeTransport } from './transport.ts';
 
 export type Session = { id: string; stop(): void };
 // 每種修改對應到行程頁的哪一塊
-const BLOCK: Record<string, string> = { preTrip: '#pretrip', transport: '#transport', hotelAreas: '#hotels', budget: '#budget', reminders: '#todo', tips: '#tips', title: '.hero', startDate: '.hero' };
+const BLOCK: Record<string, string> = { preTrip: '#pretrip', transport: '#transport', hotelAreas: '#hotels', budget: '#budget', reminders: '#todo', tips: '#tips', title: '.hero', destination: '.hero', startDate: '.hero' };
 function blockOf(op: Op): Omit<Focus, 'at'> | null {
   if ('insert' in op || ('set' in op && op.set === 'day')) return { sel: '.day', i: Number(op.n) - 1 };
   return 'set' in op && BLOCK[op.set] ? { sel: BLOCK[op.set], i: 0 } : null;

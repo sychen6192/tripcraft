@@ -97,7 +97,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     
   .trip{display:flex;flex-direction:column;min-height:0;height:100%;position:relative}
   .bar{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--bg)}
-  .jump{display:flex;gap:2px;overflow-x:auto;flex:1;scrollbar-width:none}
+  .jump{display:flex;gap:2px;overflow-x:auto;flex:1;scrollbar-width:none;mask-image:linear-gradient(to left,#0000,#000 22px)}
+  .jump::after{content:"";flex:0 0 14px}
   .jump button{flex:none;min-height:44px;padding:0 11px;font-weight:700;color:var(--dim);font-size:15px}
   .jump button:hover{color:var(--ink)}
   .act{flex:none;min-height:40px;padding:0 12px;border-radius:10px;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:6px}

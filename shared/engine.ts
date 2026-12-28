@@ -1,19 +1,42 @@
 // 引擎來自 travel-plan-tw 這個 skill，原檔收在 skill/，不改寫；要更新跑 npm run sync:skill。
 // 它們是 CommonJS：Node 原生吃得下；瀏覽器端由 vite.config.ts 的 cjsEngine 轉成 ESM。
-import render from '../skill/assets/render.js';
-import validate from '../skill/assets/validate.js';
 import build from '../skill/assets/build.js';
+import icons from '../skill/assets/icons.js';
 import ics from '../skill/assets/ics.js';
+import map from '../skill/assets/map.js';
+import parse from '../skill/assets/parse.js';
+import render from '../skill/assets/render.js';
+import schema from '../skill/assets/schema.js';
+import validate from '../skill/assets/validate.js';
 import type { Trip } from './trip.ts';
 
-type Point = { lat: number; lng: number; name?: string; time?: string };
+/** 欄位表的寫法見 skill/assets/schema.js：s 字串、n 數字、b 布林、d 日期、u 網址、l 字串或字串陣列，結尾 ! 是必填 */
+export type Spec = string | [Spec] | { [key: string]: Spec };
+/** day 從 1 起算、slot 是當天第幾個（從 0）、n 是全程編號 */
+export interface Point { lat: number; lng: number; name: string; time: string; day: number; slot: number; n: number; mode: string; query: string }
+
 export const engine = {
-  renderBody: render.renderBody as (t: Trip) => string,
-  renderRouteSvg: render.renderRouteSvg as (p: Point[]) => string,
-  validateTrip: validate.validateTrip as (t: Trip) => { errors: string[]; warnings: string[] },
-  extractTripData: validate.extractTripData as (html: string) => unknown,
-  buildHTML: build.buildHTML as (template: string, t: Trip, mapJs: string, theme?: string) => string,
+  /** 行程頁的內文，加上它用到的圖示。型別不對的欄位不畫 */
+  pageBody: (t: Trip): string => { const html = render.renderBody(schema.checkShape(t).clean); return icons.sprite(html) + html; },
+  /** 整頁的單檔 HTML。script 是 map.js 接 page.js */
+  buildHTML: (template: string, t: Trip, script: string, version = ''): string => build.buildHTML(template, t, script, undefined, version),
+  buildICS: ics.buildICS as (t: Trip) => string | null,
   pickTheme: build.pickTheme as (title?: string) => string,
   THEMES: build.THEMES as string[],
-  buildICS: ics.buildICS as (t: Trip) => string | null,
+
+  validateTrip: validate.validateTrip as (t: Trip, o?: { today?: string }) => { errors: string[]; warnings: string[] },
+  extractTripData: validate.extractTripData as (html: string) => unknown,
+  TRIP: schema.TRIP as { [key: string]: Spec },
+  /** 拼錯的欄位名猜得出來就回正確的，猜不出來回 null */
+  suggest: schema.suggest as (key: string, known: string[]) => string | null,
+
+  isISODate: parse.isISODate as (s: unknown) => s is string,
+  addDays: parse.addDays as (iso: string, n: number) => string,
+  /** 從 a 到 b 幾天 */
+  daysBetween: parse.daysBetween as (a: string, b: string) => number,
+  parseStart: parse.parseStart as (time: unknown) => number | null,
+
+  collectPoints: map.collectPoints as (t: Trip) => Point[],
+  pickBaseLayers: map.pickBaseLayers as (p: Point[]) => object[],
+  initTravelMap: map.initTravelMap as (el: HTMLElement, p: Point[], o: object) => { map: { remove(): void }; showDay(d: number): void },
 };

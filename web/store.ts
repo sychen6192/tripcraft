@@ -6,6 +6,8 @@ import { openCloud } from './platform.ts';
 
 export interface Rec { id: string; updatedAt: number; trip: Trip | null; messages: Msg[]; chips: string[]; synced?: boolean; example?: boolean }
 const KEY = 'tpw:trip:';
+/** 行程頁上的勾選和打卡，一趟一份 */
+export const PAGE_KEY = 'tpw:page:';
 export const newId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export const ls = {
   get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -48,7 +50,7 @@ export const store = {
     all.set(r.id, { id: r.id, updatedAt: Date.now(), trip: r.trip, messages: slim(r.messages), chips: r.chips, synced: all.get(r.id)?.synced ?? false });
     const ok = local(r.id); push(r.id); changed(); return ok || !!cloud;
   },
-  remove(id: string) { all.delete(id); for (const k of [KEY + id, 'tpw:todo:' + id, 'tpw:done:' + id]) ls.del(k); push(id); changed(); },
+  remove(id: string) { all.delete(id); for (const k of [KEY, PAGE_KEY]) ls.del(k + id); push(id); changed(); },
   async load() {
     try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEY)) { const r = upgrade(parse(ls.get(k))); if (r) all.set(r.id, r); } } catch { /* 瀏覽器不給用 */ }
     changed();

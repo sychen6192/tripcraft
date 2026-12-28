@@ -1,0 +1,51 @@
+// 模型漏欄位、給錯型別、拼錯名字是常態。這裡照 skill 的欄位表收斂：改得過來就改，改不過來的拿掉，畫面才不會炸。
+// 欄位表跟著 sync:skill 更新，這裡不用另外列一份欄位。
+import { engine, type Spec } from './engine.ts';
+
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const scalar = (x: unknown) => typeof x === 'string' || typeof x === 'number';
+
+const TO: Record<string, (v: unknown) => unknown> = {
+  s: v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : Array.isArray(v) && v.length && v.every(scalar) ? v.join('、') : undefined),
+  // 「14 天」「22.99° N」這種只有一個數字的也收
+  n: v => { const x = typeof v === 'string' ? Number(/^[^\d-]*(-?\d+(?:\.\d+)?)[^\d]*$/.exec(v)?.[1] ?? NaN) : v; return typeof x === 'number' && isFinite(x) ? x : undefined; },
+  b: v => (typeof v === 'boolean' ? v : /^(true|false)$/i.test(String(v)) ? /^true$/i.test(String(v)) : undefined),
+  d: v => { const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(String(v)), iso = m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''; return engine.isISODate(iso) ? iso : undefined; },
+  u: v => (typeof v === 'string' && /^https?:\/\/\S+$/i.test(v) ? v : undefined),
+  l: v => (typeof v === 'string' ? v : Array.isArray(v) ? v.filter(scalar).map(String) : undefined),
+};
+
+/** 收斂成欄位表要的樣子；整個救不回來就回 undefined */
+export function fit(v: unknown, spec: Spec): any {
+  if (v === null || v === undefined) return undefined;
+  if (typeof spec === 'string') return TO[spec[0]](v);
+  if (Array.isArray(spec)) return (Array.isArray(v) ? v : [v]).map(x => fit(x, spec[0])).filter(x => x !== undefined && x !== '');
+  const keys = Object.keys(spec);
+  if (!isObj(v)) {
+    // 該給物件卻只給一句話：放進最主要的那一格，例如 transport: "步行"、dishes: ["虱目魚粥"]
+    const main = keys.find(k => spec[k] === 's!') ?? ['mode', 'summary'].find(k => k in spec);
+    return typeof v === 'string' && v && main ? { [main]: v } : undefined;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    const guess = Object.hasOwn(spec, k) ? k : engine.suggest(k, keys), key = guess && (guess === k || !(guess in v)) ? guess : '', y = key ? fit(x, spec[key]) : undefined;
+    if (y !== undefined && y !== '' && !(key in out)) out[key] = y;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const HINT: Record<string, string> = {
+  time: '24 小時制，起訖都寫，例如 09:00–10:30', lat: 'WGS-84，小數四位', review: '一兩句，到了要看什麼',
+  openingHours: '例如 08:30–17:30；沒有限制寫 全天開放', closedDays: '例如 週一休；查過沒有公休寫 無休，沒查到寫 公休待確認',
+  hours: '營業時間和公休，例如 11:00–20:00，週二休', stay: '今晚住哪，還沒訂就寫片區', slots: '2 到 4 個，依時間先後',
+};
+/** 欄位表 → 工具參數的 JSON Schema。skip 是不讓模型寫的欄位 */
+export function toSchema(spec: Spec, skip: ReadonlySet<string>): object {
+  if (typeof spec === 'string') return { s: { type: 'string' }, u: { type: 'string' }, n: { type: 'number' }, b: { type: 'boolean' }, d: { type: 'string', description: 'YYYY-MM-DD' }, l: { type: 'array', items: { type: 'string' } } }[spec[0]]!;
+  if (Array.isArray(spec)) return { type: 'array', items: toSchema(spec[0], skip) };
+  const keys = Object.keys(spec).filter(k => !skip.has(k)), required = keys.filter(k => typeof spec[k] === 'string' && spec[k].endsWith('!'));
+  return {
+    type: 'object', ...(required.length && { required }),
+    properties: Object.fromEntries(keys.map(k => [k, { ...toSchema(spec[k], skip), ...(k === 'period' && { enum: ['morning', 'noon', 'evening'] }), ...(HINT[k] && { description: HINT[k] }) }])),
+  };
+}
