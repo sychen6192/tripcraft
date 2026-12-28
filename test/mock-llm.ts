@@ -1,0 +1,46 @@
+// 假的 OpenAI 相容端點：照劇本回覆，逐段串流。給測試和 npm run demo 用，不需要模型。
+import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+
+export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number }
+export interface Mock { server: Server; url: string; seen: any[]; script: Step[]; /** 回到一半被對方切斷的次數 */ cut: number; close(): Promise<void> }
+
+export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: number; fallback?: (body: any) => Step } = {}): Promise<Mock> {
+  const seen: any[] = [];
+  const m = { script, cut: 0 } as Mock;
+  const server = createServer(async (q, s) => {
+    if (q.url?.endsWith('/models')) { s.writeHead(200, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ data: [{ id: 'mock-qwen' }, { id: 'nomic-embed' }] })); }
+    let raw = ''; for await (const c of q) raw += c;
+    const body = JSON.parse(raw); seen.push(body);
+    const step = m.script.shift() ?? o.fallback?.(body) ?? { text: '（劇本用完了）' };
+    if (step.status) { s.writeHead(step.status, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ error: { message: step.text } })); }
+    s.writeHead(200, { 'content-type': 'text/event-stream' });
+    let done = false; s.on('close', () => { if (!done) m.cut++; });
+    const send = async (delta: object, finish: string | null = null) => { if (s.destroyed) return; s.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`); if (o.delay) await new Promise(r => setTimeout(r, o.delay)); };
+    const parts = (t: string, n = 60) => t.match(new RegExp(`[\\s\\S]{1,${n}}`, 'g')) ?? [];
+    if (step.think) for (const p of parts(step.think)) await send({ reasoning_content: p });
+    for (const p of parts(step.text ?? '')) await send({ content: p });
+    for (const [i, c] of (step.calls ?? []).entries()) {
+      const id = 'call_' + seen.length + '_' + i;
+      await send({ tool_calls: [{ index: i, id, type: 'function', function: { name: c.name, arguments: '' } }] });
+      for (const p of parts(c.raw ?? JSON.stringify(c.args), 200)) await send({ tool_calls: [{ index: i, function: { arguments: p } }] });
+    }
+    await send({}, step.finish ?? (step.calls ? 'tool_calls' : 'stop'));
+    done = true; s.end('data: [DONE]\n\n');
+  });
+  await new Promise<void>(r => server.listen(o.port ?? 0, '127.0.0.1', r));
+  return Object.assign(m, { server, seen, url: `http://127.0.0.1:${(server.address() as any).port}/v1`, close: () => new Promise<void>(r => { server.closeAllConnections(); server.close(() => r()); }) });
+}
+
+export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
+/** 把範例行程拆成 agent 會做的一連串工具呼叫 */
+export function tainanScript(): Step[] {
+  const t = sample(), days = t.days.map(({ date, ...d }: any) => d);
+  return [
+    { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
+    ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
+    { calls: ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(section => ({ name: 'set_section', args: { section, value: t[section] } })) },
+    { calls: [{ name: 'suggest_replies', args: { replies: ['第二天鬆一點', '加一間咖啡廳'] } }] },
+    { text: '抓 11/6（五）出發，兩個人、步調偏慢。\n- **第 1 天**：赤崁樓、林百貨、大東夜市\n- **第 2 天**：安平、花園夜市\n- **第 3 天**：神農街、美術館\n\n最急的是高鐵早鳥票，28 天前開賣。' },
+  ];
+}

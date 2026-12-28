@@ -1,0 +1,16 @@
+# cp .env.example .env，改好 LLM_BASE_URL 之後：docker compose up -d --build
+# 要一起跑搜尋：.env 設 SEARXNG_URL=http://searxng:8080，然後 docker compose --profile search up -d --build
+services:
+  app:
+    build: .
+    env_file: .env
+    environment: { HOST: 0.0.0.0, PORT: "8787" }
+    ports: ["${APP_PORT:-8787}:8787"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+  searxng:
+    profiles: [search]
+    image: searxng/searxng:latest
+    environment: { SEARXNG_SECRET: "${SEARXNG_SECRET:-change-me}" }
+    volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]
+    restart: unless-stopped

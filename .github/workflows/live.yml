@@ -1,0 +1,55 @@
+name: live
+
+# 手動觸發：用真的小模型（Ollama，只有 CPU）和真的查詢服務排一趟，確認整條路接得起來。
+# 小模型排得好不好不重要，重點是跑得完、工具都有回應。
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Ollama 上的模型
+        default: qwen3:4b
+      ask:
+        description: 要排什麼
+        default: 台南兩天一夜，想吃小吃，兩個人
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LLM_BASE_URL: http://127.0.0.1:11434/v1
+      LLM_MODEL: ${{ inputs.model }}
+      LLM_EXTRA_BODY: '{"reasoning_effort":"none"}'
+      SEARXNG_URL: http://127.0.0.1:8888
+      ASK: ${{ inputs.ask }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: SearXNG
+        run: |
+          docker run -d --name searxng -p 8888:8080 -e SEARXNG_SECRET=ci -v "$PWD/searxng/settings.yml:/etc/searxng/settings.yml:ro" searxng/searxng:latest
+          for i in $(seq 30); do curl -sf localhost:8888/healthz && break; sleep 1; done
+          curl -sS --get --data-urlencode "q=台南 花園夜市 營業時間" "http://127.0.0.1:8888/search?format=json" | head -c 600
+      - name: Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 30); do curl -sf localhost:11434/api/version && break; sleep 1; done
+          ollama pull "$LLM_MODEL"
+      - name: doctor
+        run: npm run doctor || true
+      - name: 排一趟
+        run: npm run try -- "$ASK"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trip
+          path: |
+            trip.html
+            ollama.log
+          if-no-files-found: ignore

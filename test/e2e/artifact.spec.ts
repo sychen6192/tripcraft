@@ -1,0 +1,64 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { ask, cards, days, idle, ops, quiet, tab, trip } from './helpers.ts';
+
+type Reply = { text?: string; cut?: boolean; code?: string; sources?: { url: string; title: string }[]; ms?: number };
+/** 模擬 artifact 裡的 window.claude：照劇本串流回覆，存檔放在記憶體 */
+function fakeClaude(old: object) {
+  const w = window as any, docs = new Map<string, any>(Object.entries(JSON.parse(sessionStorage.docs || JSON.stringify({ told: old }))));
+  w.calls = []; w.saved = []; w.script = [];
+  const sample: any = (input: any, o: any = {}) => new Promise((ok, no) => {
+    w.calls.push({ last: input.at(-1).content, web: !!o.webSearch }); const s = w.script.shift() ?? { text: '（劇本用完了）' };
+    if (s.code) return setTimeout(() => no({ code: s.code, message: '' }), 30);
+    let i = 0; const t = setInterval(() => {
+      if (o.signal?.aborted) { clearInterval(t); return no({ code: 'cancelled' }); }
+      i += 400; o.onText?.({ text: s.text.slice(0, i) }); if (i >= s.text.length) { clearInterval(t); ok({ text: s.text, truncated: !!s.cut, ...(o.webSearch && { sources: s.sources ?? [] }) }); }
+    }, s.ms ?? 10);
+  });
+  sample.limits = async () => ({ webSearch: {} });
+  const keep = () => { sessionStorage.docs = JSON.stringify(Object.fromEntries(docs)); };
+  const col = { get: async () => ({ docs: [...docs.values()].map(v => ({ data: () => v })), metadata: { fromCache: false } }), doc: (id: string) => ({ set: async (d: any) => { docs.set(id, JSON.parse(JSON.stringify(d))); keep(); }, delete: async () => { docs.delete(id); keep(); } }) };
+  const ns: any = { sample, db: { collection: () => col }, user: { id: async () => 'u1' }, downloads: { save: async (f: any) => { w.saved.push(f); } } };
+  w.claude = { use: async (n: string) => ns[n] ?? null };
+}
+const script = (p: Page, ...s: Reply[]) => p.evaluate(s => { const w = window as any; w.script = s; w.calls.length = 0; }, s);
+const calls = (p: Page) => p.evaluate(() => (window as any).calls as { last: string; web: boolean }[]);
+const old = { id: 'told', updatedAt: 5, trip, chat: [{ role: 'user', text: '舊的對話', pick: '第 2 天' }, { role: 'assistant', text: '好的', did: '第 2 天' }], chips: [] };
+const full = '先抓 11/6（五）出發。\n' + ops({ set: 'title', value: trip.title }, { set: 'startDate', value: trip.startDate }, { set: 'theme', value: 'sunset' }, { set: 'dayCount', value: 3 }, ...days.map((value: any, i: number) => ({ set: 'day', n: i + 1, value })), ...['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(k => ({ set: k, value: trip[k] })), { chips: ['第二天鬆一點'] });
+
+let errors: string[];
+test.beforeEach(async ({ page }) => { errors = await quiet(page); await page.addInitScript(fakeClaude, old); await page.goto('http://127.0.0.1:8898/'); });
+test.afterEach(() => { expect(errors).toEqual([]); });
+
+test('排行程：截斷會續寫、來源只留 http、不用外部地圖', async ({ page }) => {
+  const at = full.indexOf('"n":3') + 300;
+  await script(page, { text: full.slice(0, at), cut: true, sources: [{ url: 'https://example.com', title: '官網' }, { url: 'javascript:alert(1)', title: 'x' }] }, { text: '<trip-ops>\n' + full.slice(full.lastIndexOf('\n', at) + 1) });
+  await ask(page, '台南三天兩夜'); await idle(page);
+  expect((await calls(page)).map(c => c.web)).toEqual([true, false]); await expect(page.locator('.did')).toContainText('3 天、9 個點');
+  await expect(page.locator('.src a')).toHaveCount(1); await expect(page.locator('.log')).not.toContainText('trip-ops');
+  await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.leaflet-container')).toHaveCount(0); await expect(page.locator('.map-fallback svg')).toBeVisible();
+});
+test('改行程：衝突自動修，畫面捲到改過的那天', async ({ page }) => {
+  await page.locator('.home .open').first().click(); await expect(page.locator('.log')).toContainText('（針對第 2 天）舊的對話'); // 第一版的存檔格式也要讀得進來
+  const bad = structuredClone(days[1]); bad.slots[0].closedDays = '週六休';
+  await script(page, { text: '換好了。' + ops({ set: 'day', n: 2, value: bad }) }, { text: '那間週六公休，改回來了。' + ops({ set: 'day', n: 2, value: days[1] }) });
+  await ask(page, '換一間'); await idle(page); await expect(page.locator('.log')).toContainText('改回來了'); expect((await calls(page))[1].last).toContain('公休');
+  await tab(page, '行程'); await expect(page.locator('.day.flash')).toContainText('Day 2'); await expect(page.locator('.day').nth(1)).toBeInViewport();
+});
+test('出錯可以重試、可以停止、惡意內容不會執行', async ({ page }) => {
+  await script(page, { code: 'rate_limited' }, { text: '這次好了。' }); await ask(page, 'x'); await expect(page.locator('.bad')).toContainText('太頻繁');
+  await page.getByRole('button', { name: '再試一次' }).click(); await expect(page.locator('.log')).toContainText('這次好了'); await expect(page.locator('.bad')).toHaveCount(0);
+  await script(page, { text: full, ms: 200 }); await ask(page, 'y'); await page.waitForTimeout(500); await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0);
+  const evil = structuredClone(days[0]); evil.slots[0].name = '<img src=x onerror=window.pwned=1>';
+  await script(page, { text: '<b onclick=1>hi</b> [x](javascript:alert(1))' + ops({ set: 'title', value: '</script><img src=x onerror=window.pwned=1>' }, { set: 'day', n: 1, value: evil }) }); await ask(page, 'z'); await idle(page); await page.waitForTimeout(200);
+  expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
+});
+test('匯出的行程 artifact：配色不被 Claude 的深色蓋掉，沒有外部資源，行事曆能存', async ({ page, context }) => {
+  await page.locator('.home .open').first().click(); await tab(page, '行程'); await page.getByRole('button', { name: '匯出' }).click(); await page.getByRole('button', { name: '發布成 artifact' }).click(); await page.getByRole('button', { name: '下載 artifact 版' }).click();
+  const f = await page.evaluate(() => (window as any).saved.at(-1)); expect(f.filename).toBe('台南 3 天 2 夜-artifact.html');
+  const v = await context.newPage(), bad = await quiet(v); await v.addInitScript(fakeClaude, old);
+  await v.route('**/one', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: f.data, headers: { 'content-security-policy': /CSP = "([^"]+)"/.exec(readFileSync('test/e2e/static.ts', 'utf8'))![1] } }));
+  await v.goto('http://127.0.0.1:8898/one'); await v.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  expect(await v.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 246, 239)'); await expect(v.locator('[src^=http], link[href^=http]')).toHaveCount(0); await expect(v.locator('.map-fallback svg')).toBeVisible();
+  await v.locator('.ics-btn').click(); await expect.poll(() => v.evaluate(() => (window as any).saved.at(-1)?.data?.slice(0, 15))).toBe('BEGIN:VCALENDAR'); expect(bad).toEqual([]);
+});

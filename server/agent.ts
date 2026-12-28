@@ -1,0 +1,98 @@
+import { createUIMessageStream, generateId, isStepCount, streamText, ToolLoopAgent, toUIMessageStream, type LanguageModel } from 'ai';
+import { readFileSync } from 'node:fs';
+import { history, textOf, type Msg } from '../shared/chat.ts';
+import { buildRules, buildTurn, todayLabel, turnFix, type Mode } from '../shared/prompt.ts';
+import { textTurn, type Call } from '../shared/text-turn.ts';
+import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
+import { canSearch, config } from './config.ts';
+import { makeTools } from './tools.ts';
+
+const ref = (f: string) => readFileSync(new URL('../skill/references/' + f, import.meta.url), 'utf8');
+const RULES = { contract: ref('page-contract.md'), guide: ref('research-guide.md') };
+export const rules = (mode: Mode) => buildRules(mode, RULES.contract, RULES.guide);
+
+export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | null; signal?: AbortSignal; mode?: Mode; today?: string }
+
+/** 試過才知道不支援 tool calling 的模型，記下來，之後直接走文字模式 */
+const textOnly = new Set<string>();
+const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
+export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel() }: RunInput) {
+  const trip = raw ? tidy(raw) : null, last = messages.at(-1), text = last ? textOf(last) : '', past = history(messages.slice(0, -1));
+  const id = typeof model === 'string' ? model : model.modelId;
+  return createUIMessageStream<Msg>({
+    onError: explain,
+    execute: async ({ writer }) => {
+      const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
+      const status = (data: string) => writer.write({ type: 'data-status', data, transient: true });
+      const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
+
+      /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
+      const withTools = async (): Promise<Turn | null> => {
+        const turn = new Turn(trip);
+        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source }), stopWhen: isStepCount(config.maxSteps), maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
+        const pass = async (t: string): Promise<'ok' | 'failed' | 'no-tools'> => {
+          const content = buildTurn({ today, web: canSearch, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text: t, mode: 'tools' });
+          const r = await agent.stream({ messages: [...past, { role: 'user', content }], abortSignal: signal });
+          // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
+          let latest: unknown, failed = false;
+          for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
+            if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(message(latest))) return 'no-tools'; failed = true; }
+            writer.write(chunk as any);
+          }
+          return failed ? 'failed' : 'ok';
+        };
+        const first = await pass(text);
+        if (first === 'no-tools') return null;
+        // 工具每次都會回報衝突，模型多半自己修掉了；還有剩就再給一次機會，不無限重試
+        const errs = first === 'ok' && turn.touched.size && !signal?.aborted ? check(turn.trip).errors : [];
+        if (errs.length) { status(`檢核抓到 ${errs.length} 個衝突，正在修`); await pass(turnFix(errs, 'tools')); }
+        return turn;
+      };
+
+      /** 文字協定：模型在回覆後面附 JSON，不需要 tool calling，但也就不會查資料 */
+      const withText = async (): Promise<Turn> => {
+        const call: Call = async ([first, ...rest], { onText }) => {
+          let full = '', error: unknown;
+          const r = streamText({ model, instructions: first.content, messages: rest, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
+          for await (const d of r.textStream) { full += d; onText(full); }
+          if (error) throw error;
+          return { text: full, truncated: !signal?.aborted && (await r.finishReason) === 'length' };
+        };
+        const block = generateId(); let sent = '';
+        writer.write({ type: 'text-start', id: block });
+        const turn = await textTurn({ call, rules: rules('text'), past, text, trip, web: false, today, aborted: () => !!signal?.aborted, out: {
+          op, status, source, text: full => { if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
+        } });
+        writer.write({ type: 'text-end', id: block });
+        return turn;
+      };
+
+      writer.write({ type: 'start' });
+      // 地端模型讀長 prompt 時會安靜很久，Cloudflare Tunnel 這類代理 100 秒沒動靜就斷線
+      const beat = setInterval(() => status(''), 20_000);
+      try {
+        let turn = mode === 'tools' && !textOnly.has(id) ? await withTools() : null;
+        if (!turn) {
+          if (mode === 'tools' && !textOnly.has(id)) { textOnly.add(id); console.warn(`[agent] ${id} 用不了 tool calling，改走文字模式`); }
+          turn = await withText();
+        }
+        if (turn.did) writer.write({ type: 'data-did', data: turn.did });
+        writer.write({ type: 'finish' });
+      } finally { clearInterval(beat); }
+    },
+  });
+}
+
+export function explain(e: unknown): string {
+  const m = message(e);
+  if (/abort/i.test(m)) return '已停止。';
+  console.error('[agent]', m);
+  if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) return `連不到模型（${config.baseURL}）。確認推論伺服器有開，還有 LLM_BASE_URL 設對了。`;
+  if (NO_TOOLS.test(m)) return '推論伺服器沒有開 tool calling，或模型不支援。vLLM 要加 --enable-auto-tool-choice 和 --tool-call-parser，舊版 llama.cpp 要加 --jinja。';
+  if (/context|too long|maximum.*tokens/i.test(m)) return '超過模型的 context 長度。把推論伺服器的 context 調到 32K 以上，或開一個新行程。';
+  if (/not found|404/i.test(m)) return '端點上找不到這個模型。跑 npm run doctor 看有哪些可用。';
+  return '模型回應出錯：' + m.slice(0, 200);
+}

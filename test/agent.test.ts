@@ -1,0 +1,91 @@
+import { serve } from '@hono/node-server';
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import { mockLLM, sample, tainanScript, type Mock, type Step } from './mock-llm.ts';
+
+// config 在 import 時就讀環境變數，所以先開假端點再載入伺服器
+let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, runAgent: typeof import('../server/agent.ts').runAgent, getModel: typeof import('../server/model.ts').getModel;
+before(async () => {
+  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
+  app = (await import('../server/app.ts')).createApp(); ({ runAgent } = await import('../server/agent.ts')); ({ getModel } = await import('../server/model.ts'));
+});
+after(() => llm.close());
+
+const user = (text: string) => ({ id: 'u' + text.length, role: 'user' as const, parts: [{ type: 'text' as const, text }] });
+const post = (body: object, type = 'application/json') => new Request('http://x/api/chat', { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
+async function chat(body: object, script: Step[]) {
+  llm.script = script; llm.seen.length = 0;
+  const r = await app.fetch(post(body));
+  const chunks = (await r.text()).split('\n\n').filter(l => l.startsWith('data: {')).map(l => JSON.parse(l.slice(6)));
+  return { status: r.status, chunks, ops: chunks.filter(c => c.type === 'data-op').map(c => c.data), text: chunks.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), did: chunks.find(c => c.type === 'data-did')?.data, error: chunks.find(c => c.type === 'error')?.errorText };
+}
+const withoutDate = (d: any) => { const { date, ...x } = structuredClone(d); return x; };
+const setDay = (n: unknown, day: unknown): Step => ({ calls: [{ name: 'set_day', args: { n, day } }] });
+
+test('從零排行程：工具一步步寫，每一步都送出 op', async () => {
+  const r = await chat({ messages: [user('台南三天兩夜，想吃小吃')], trip: null }, tainanScript());
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.ops.filter(o => o.set === 'day').map(o => o.n), [1, 2, 3]);
+  assert.equal(r.did, '完整行程（3 天、9 個點）');
+  assert.deepEqual(r.ops.at(-1), { chips: ['第二天鬆一點', '加一間咖啡廳'] });
+  assert.match(r.text, /高鐵早鳥/); assert.doesNotMatch(r.text, /使用者要台南/, '思考過程不能漏進對話');
+  assert.equal(llm.seen[0].chat_template_kwargs.enable_thinking, false, 'LLM_EXTRA_BODY 要帶出去');
+  assert.match(llm.seen[0].messages[0].content, /trip 資料契約/);
+});
+test('衝突會回報給模型，模型在同一輪修掉', async () => {
+  const t = sample(), good = withoutDate(t.days[1]), bad = structuredClone(good); bad.slots[0].closedDays = '週六休';
+  const r = await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), setDay(2, good), { text: '改好了。' }]);
+  const tool = llm.seen[1].messages.at(-1); assert.equal(tool.role, 'tool'); assert.match(tool.content, /ERROR.*公休/);
+  assert.equal(r.did, '第 2 天'); assert.equal(llm.seen.length, 3);
+});
+test('模型沒修就再追一次，只追一次；中途出錯就不追', async () => {
+  const t = sample(), bad = withoutDate(t.days[1]); bad.slots[0].closedDays = '週六休';
+  await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), { text: '好了。' }, { text: '修不了。' }]);
+  assert.equal(llm.seen.length, 3); assert.match(llm.seen[2].messages.at(-1).content, /自動檢核/);
+  await chat({ messages: [user('改第二天')], trip: t }, [{ calls: [{ name: 'set_day', args: {}, raw: '{"n":2,' }] }, setDay(2, bad), { text: '好了。' }, { text: '修不了。' }]);
+  assert.equal(llm.seen.length, 4, '參數寫壞過、但有補救回來，衝突還是要追');
+  const r = await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), { status: 400, text: 'maximum context length exceeded' }]);
+  assert.equal(llm.seen.length, 2); assert.match(r.error, /32K/); assert.equal(r.did, '第 2 天', '前面改好的要留著');
+});
+test('小模型的壞習慣：物件寫成字串、數字寫成字串、選填給 null、JSON 壞掉、finish_reason 亂給', async () => {
+  const d = withoutDate(sample().days[0]); d.slots[0].lat = String(d.slots[0].lat); d.slots[0].closedDays = null; d.slots[0].needsBooking = 'false';
+  const r = await chat({ messages: [user('x')], trip: { title: '台南', startDate: '2026-11-06', days: [] } }, [
+    { calls: [{ name: 'set_trip', args: { title: '101', startDate: null } }], finish: 'stop' }, setDay('1', JSON.stringify(d)), { calls: [{ name: 'set_day', args: {}, raw: '{"n":2,"day":{"slots":[' }] }, { text: '<think>再想想</think>好。' }]);
+  assert.equal(r.error, undefined); assert.deepEqual(r.ops[0], { set: 'title', value: '101' }, '標題是數字也要保持字串');
+  const s = r.ops[1].value.slots; assert.equal(s.length, 3); assert.equal(typeof s[0].lat, 'number'); assert.equal(s[0].needsBooking, false); assert.ok(!('closedDays' in s[0]));
+  assert.equal(llm.seen.length, 4, '壞掉的呼叫要讓模型知道並繼續'); assert.equal(r.text, '好。');
+});
+test('不支援 tool calling 就自動改走文字模式，之後直接走', async () => {
+  const no = { status: 400, text: 'registry.ollama.ai/library/foo does not support tools' }, op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';
+  const r = await chat({ messages: [user('改標題')], trip: sample(), model: 'no-tools' }, [no, { text: op }]);
+  assert.equal(r.error, undefined); assert.equal(r.text, '好。'); assert.equal(r.did, '標題'); assert.ok(llm.seen[0].tools && !llm.seen[1].tools);
+  await chat({ messages: [user('再改')], trip: sample(), model: 'no-tools' }, [{ text: op }]); assert.equal(llm.seen.length, 1, '第二次不用再撞一次牆');
+  await chat({ messages: [user('嗨')], trip: null, model: 'mock-qwen' }, [{ text: '嗨。' }]); assert.ok(llm.seen[0].tools, '別的模型不受影響');
+});
+test('text 模式：截斷會接著寫', async () => {
+  const t = sample(), line = (o: object) => JSON.stringify(o) + '\n', days = t.days.map(withoutDate);
+  const head = '排好了。\n<trip-ops>\n' + line({ set: 'title', value: t.title }) + line({ set: 'startDate', value: t.startDate }) + line({ set: 'day', n: 1, value: days[0] });
+  llm.seen.length = 0; llm.script = [{ text: head + '{"set":"day","n":2,"value":{"slo', finish: 'length' }, { text: '<trip-ops>\n' + line({ set: 'day', n: 2, value: days[1] }) + line({ set: 'day', n: 3, value: days[2] }) + '</trip-ops>' }];
+  const chunks: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('台南') as any], trip: null, mode: 'text' })) chunks.push(c);
+  assert.equal(chunks.find(c => c.type === 'data-did').data, '完整行程（3 天、9 個點）'); assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), '排好了。');
+  assert.equal(llm.seen[0].tools, undefined); assert.match(llm.seen[1].messages.at(-1).content, /截斷/);
+});
+test('按停止：真的切斷模型，不讓 GPU 白跑', async () => {
+  for (const mode of ['tools', 'text']) {
+    const slow = await mockLLM([{ text: '慢'.repeat(6000) }], { delay: 20 }), { createOpenAICompatible } = await import('@ai-sdk/openai-compatible');
+    const model = createOpenAICompatible({ name: 's', baseURL: slow.url })('slow');
+    const { createUIMessageStreamResponse } = await import('ai');
+    const srv = serve({ port: 0, hostname: '127.0.0.1', fetch: req => createUIMessageStreamResponse({ stream: runAgent({ model, messages: [user('x') as any], trip: null, signal: req.signal, mode: mode as any }) }) });
+    await new Promise(r => srv.once('listening', r));
+    const ctl = new AbortController(), r = await fetch(`http://127.0.0.1:${(srv.address() as any).port}`, { signal: ctl.signal }), rd = r.body!.getReader();
+    await rd.read(); await new Promise(r => setTimeout(r, 150)); ctl.abort(); await rd.read().catch(() => {});
+    for (let i = 0; i < 40 && !slow.cut; i++) await new Promise(r => setTimeout(r, 50));
+    assert.equal(slow.cut, 1, mode); assert.equal(slow.seen.length, 1, mode); srv.close(); await slow.close();
+  }
+});
+test('擋掉奇怪的請求，錯誤講人話', async () => {
+  assert.equal((await chat({ messages: 'x' }, [])).status, 400);
+  assert.equal((await app.fetch(post({ messages: [user('x')] }, 'text/plain'))).status, 415, '別的網站不能偷用你的模型');
+  assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
+  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools'], model: 'mock-qwen', search: false, mode: 'tools' });
+});

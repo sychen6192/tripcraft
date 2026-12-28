@@ -1,0 +1,44 @@
+import react from '@vitejs/plugin-react';
+import { readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+
+// skill 引擎是給 Node 的 CommonJS。這裡包一層變成 ESM，原檔不動，上游更新直接生效
+const cjsEngine = (): Plugin => ({
+  name: 'cjs-engine', enforce: 'pre',
+  transform(code, id) {
+    if (!/\/skill\/assets\/[\w-]+\.js$/.test(id)) return;
+    const deps = [...new Set([...code.matchAll(/require\('([^']+)'\)/g)].map(m => m[1]))].filter(d => d.startsWith('./'));
+    return {
+      code: deps.map((d, i) => `import __d${i} from '${d}';`).join('') +
+        `const module = { exports: {} }; const require = n => ({ ${deps.map((d, i) => `'${d}': __d${i}`).join(', ')} })[n] ?? {};` +
+        `const Buffer = { byteLength: s => new TextEncoder().encode(s).length };\n${code}\nexport default module.exports;`, map: null,
+    };
+  },
+});
+
+// artifact 版：全部收進一個 HTML，丟給 Claude 就能發布
+const singleFile = (): Plugin => ({
+  name: 'single-file', enforce: 'post',
+  writeBundle({ dir }) {
+    const at = (f: string) => join(dir!, f), safe = (s: string) => s.replace(/<\/(script|style)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+    let html = readFileSync(at('index.html'), 'utf8'), js = '';
+    html = html.replace(/<link rel="stylesheet"[^>]*href="\.\/(assets\/[^"]+)"[^>]*>/g, (_, f) => `<style>${readFileSync(at(f), 'utf8')}</style>`)
+      .replace(/<script type="module"[^>]*src="\.\/(assets\/[^"]+)"[^>]*><\/script>/g, (_, f) => { js = readFileSync(at(f), 'utf8'); return ''; })
+      .replace(/<link rel="modulepreload"[^>]*>/g, '');
+    if (!js || readdirSync(at('assets')).filter(f => f.endsWith('.js')).length !== 1) throw new Error('artifact 版應該只有一個 JS，檢查有沒有動態 import 沒被消掉');
+    html = html.replace('</body>', () => `<script type="module">${safe(js)}</script>\n</body>`);
+    writeFileSync(at('index.html'), html); rmSync(at('assets'), { recursive: true });
+    console.log(`  ${basename(dir!)}/index.html  ${(html.length / 1024).toFixed(0)} KB（單檔）`);
+  },
+});
+
+export default defineConfig(({ mode }) => {
+  const artifact = mode === 'artifact';
+  return {
+    root: 'web', base: './', plugins: [cjsEngine(), react(), ...(artifact ? [singleFile()] : [])],
+    define: { __ARTIFACT__: JSON.stringify(artifact) },
+    build: { outDir: artifact ? '../dist-artifact' : '../dist', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
+    server: { port: 5173, fs: { allow: ['..'] }, proxy: { '/api': `http://127.0.0.1:${process.env.PORT || 8787}` } },
+  };
+});

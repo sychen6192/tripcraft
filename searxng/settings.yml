@@ -1,0 +1,6 @@
+# 只改一件事：開放 JSON 格式，agent 才讀得到結果
+use_default_settings: true
+search:
+  formats: [html, json]
+server:
+  limiter: false

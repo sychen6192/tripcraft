@@ -1,0 +1,135 @@
+/* 外殼配色取自茄芷袋（紅藍綠編織條紋）；行程本身的配色歸 skill 的 template.html 的六個主題 */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#14151b);--panel:light-dark(#fff,#1d1f28);--soft:light-dark(#f3f2f5,#262833);
+  --ink:light-dark(#1d1c24,#eeecf3);--dim:light-dark(#625f6b,#aaa6b6);--line:light-dark(#dcd9e2,#363944);
+  --red:light-dark(#cf2f45,#f0637a);--on-red:light-dark(#fff,#23070c);
+  --blue:light-dark(#1a4c96,#2b5cab);--link:light-dark(#1a4c96,#8db4f2);--green:light-dark(#1a7a50,#5cc794)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body,#root{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+a{color:var(--link)}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{height:52px;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--bg);position:relative;z-index:5}
+.top::after{content:"";position:absolute;inset:auto 0 0;height:4px;background:repeating-linear-gradient(90deg,var(--red) 0 22px,transparent 22px 28px,var(--blue) 28px 46px,transparent 46px 52px,var(--green) 52px 62px,transparent 62px 70px)}
+.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:10px;flex:none}
+.icon:hover{background:var(--soft)}
+.top h1{font:700 16px/1.2 "Noto Sans TC","PingFang TC",sans-serif;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;flex:1;justify-content:center}
+.seg button{min-height:38px;padding:0 18px;border:1.5px solid var(--line);font-weight:700;color:var(--dim);position:relative}
+.seg button:first-child{border-radius:19px 0 0 19px;border-right:0}.seg button:last-child{border-radius:0 19px 19px 0}
+.seg [aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.seg .dot::after{content:"";position:absolute;top:5px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--red)}
+.top claude-people,.top claude-comment,.top claude-share{--claude-color:var(--ink);--claude-background:transparent}
+.app{height:calc(100% - 52px);display:grid;grid-template-columns:minmax(0,1fr)}
+.chat{display:flex;flex-direction:column;min-height:0;height:100%}
+.scroll-y{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.app[data-mode=home] .trip,.app[data-mode=home] .log{display:none}
+.app[data-mode=work] .home{display:none}
+.app[data-mode=work][data-tab=chat] .trip{display:none}
+.app[data-mode=work][data-tab=trip] .chat{display:none}
+@media(min-width:880px){
+  .app[data-mode=work]{grid-template-columns:minmax(340px,400px) minmax(0,1fr)}
+  .app[data-mode=work][data-tab] .trip,.app[data-mode=work][data-tab] .chat{display:flex}
+  .seg{display:none}.top h1{display:block!important}
+  .chat{border-right:1px solid var(--line)}.app[data-mode=home] .chat{border:0}
+}
+/* 首頁：編織袋條紋 + 行李吊牌 */
+.weave{--a:#cf2f45;--b:#1a4c96;--c:#1a8a5a;padding:44px max(5vw,16px) 40px;position:relative;
+  background-color:#fff;background-blend-mode:multiply;background-image:
+  repeating-linear-gradient(90deg,var(--b) 0 26px,#fff 26px 32px,var(--c) 32px 46px,#fff 46px 52px,var(--a) 52px 88px,#fff 88px 118px),
+  repeating-linear-gradient(0deg,color-mix(in srgb,var(--b) 62%,#fff) 0 26px,#fff 26px 32px,color-mix(in srgb,var(--c) 62%,#fff) 32px 46px,#fff 46px 52px,color-mix(in srgb,var(--a) 62%,#fff) 52px 88px,#fff 88px 118px),
+  repeating-linear-gradient(90deg,#0002 0 1px,#fff 1px 4px),repeating-linear-gradient(0deg,#0002 0 1px,#fff 1px 4px)}
+.tag{position:relative;background:var(--bg);max-width:560px;margin:0 auto;padding:26px 24px 24px 62px;border-radius:14px 26px 26px 14px;box-shadow:0 10px 0 -4px #0003}
+.tag::before{content:"";position:absolute;left:20px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;background:#1a4c96;box-shadow:0 0 0 6px light-dark(#e6d3b0,#8a744d)}
+.tag h2{font:900 clamp(32px,8vw,46px)/1.08 "Noto Sans TC","PingFang TC",sans-serif;margin:0 0 10px}
+.tag p{margin:0;color:var(--dim);max-width:30em}
+.home .cols{max-width:960px;margin:0 auto;padding:24px 16px 28px;display:grid;gap:26px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:760px){.home .cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;padding-top:32px}.weave{padding-block:64px 60px}}
+.home h3{font:700 16px/1.3 "Noto Sans TC","PingFang TC",sans-serif;margin:0 0 10px}
+.asks{display:grid;gap:8px}
+.asks button{text-align:left;padding:12px 14px;min-height:48px;border:1.5px solid var(--line);border-radius:12px;background:var(--panel)}
+.asks button:hover{border-color:var(--blue)}
+.rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.rows li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.rows .open{flex:1;text-align:left;padding:11px 0;min-height:52px;line-height:1.35}
+.rows .open b{display:block;overflow-wrap:anywhere}.rows .open span{color:var(--dim);font-size:14px}
+.rows .open:hover b{color:var(--link)}
+.link{color:var(--link);font-weight:700;min-height:44px;display:inline-flex;align-items:center;gap:8px}
+    .log{list-style:none;margin:0;padding:18px 16px 8px}
+    .log li{max-width:680px;margin:0 auto 18px}
+    .log .user{display:flex;flex-direction:column;align-items:flex-end}
+    .log .user .txt{background:var(--blue);color:#fff;padding:10px 14px;border-radius:16px 16px 4px 16px;max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere}
+    .log .user .ctx{font-size:14px;color:var(--dim);margin-bottom:4px}
+    .log .bot .txt{overflow-wrap:anywhere}
+    .txt p{margin:0 0 .6em}.txt ul,.txt ol{margin:0 0 .6em;padding-left:1.4em}.txt li{max-width:none;margin:0 0 .2em}.txt ul{list-style:disc}.txt h4{margin:.8em 0 .3em;font-size:16px}
+    .txt>:last-child{margin-bottom:0}
+    .log .note{color:var(--dim);font-size:15px;border-left:0;text-align:center}
+    .wait{color:var(--dim);display:flex;align-items:center;gap:10px}
+    .wait i{width:34px;height:8px;border-radius:4px;background:repeating-linear-gradient(90deg,var(--red) 0 8px,var(--bg) 8px 10px,var(--blue) 10px 18px,var(--bg) 18px 20px,var(--green) 20px 26px,var(--bg) 26px 28px);background-size:28px;animation:run 1s linear infinite;flex:none}
+    @keyframes run{to{background-position:28px 0}}
+    .did{margin-top:10px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+    .did span{flex:1 1 11em;font-weight:700;line-height:1.4}
+    .did button{color:var(--link);font-weight:700;min-height:36px}
+    .bad{color:var(--red);font-weight:700}
+    .src{margin-top:8px;font-size:14px;color:var(--dim)}.src summary{cursor:pointer;min-height:32px;display:flex;align-items:center}.src ul{margin:0;padding-left:1.2em}.src li{margin:0 0 4px;overflow-wrap:anywhere}
+    .dock{padding:8px 12px 12px;background:var(--bg);border-top:1px solid var(--line)}
+    .dock>*{max-width:704px;margin-inline:auto}
+    .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+    .chips button{flex:none;border:1.5px solid var(--line);border-radius:20px;padding:0 14px;min-height:40px;font-size:15px;background:var(--panel)}
+    .chips button:hover{border-color:var(--blue)}
+    .box{border:1.5px solid var(--line);border-radius:18px;background:var(--panel);padding:4px 6px 6px}
+    .box:focus-within{border-color:var(--blue)}
+    .box textarea{display:block;width:100%;border:0;background:none;resize:none;outline:0;padding:9px 10px 4px;max-height:180px;line-height:1.5}
+    .box textarea::placeholder{color:var(--dim)}
+    .box .r{display:flex;align-items:center;gap:6px}
+    .pick{display:inline-flex;align-items:center;gap:4px;background:var(--soft);border-radius:8px;padding:0 0 0 10px;margin:6px 6px 0;font-size:15px;font-weight:700}
+    .pick button{width:36px;height:36px;display:grid;place-items:center}.pick svg{width:16px;height:16px}
+    .tog{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 10px;border-radius:10px;font-size:14px;color:var(--dim)}
+    .tog[aria-pressed=true]{color:var(--link);font-weight:700}.tog .i{width:18px;height:18px}
+    .go{margin-left:auto;width:44px;height:44px;border-radius:50%;background:var(--red);color:var(--on-red);display:grid;place-items:center}
+    .go:disabled{background:var(--soft);color:var(--dim);cursor:default}
+    
+  .trip{display:flex;flex-direction:column;min-height:0;height:100%;position:relative}
+  .bar{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .jump{display:flex;gap:2px;overflow-x:auto;flex:1;scrollbar-width:none}
+  .jump button{flex:none;min-height:44px;padding:0 11px;font-weight:700;color:var(--dim);font-size:15px}
+  .jump button:hover{color:var(--ink)}
+  .act{flex:none;min-height:40px;padding:0 12px;border-radius:10px;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:6px}
+  .act:hover{background:var(--soft)}.act .i{width:18px;height:18px}
+  .act.ok{color:var(--green)}.act.err{color:var(--red)}
+  @media(max-width:520px){.act.ok .t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.act.ok{padding:0 10px}}
+  .act.main{background:var(--ink);color:var(--bg)}
+  .pop{position:absolute;right:8px;top:54px;width:min(360px,calc(100% - 16px));max-height:calc(100% - 70px);overflow:auto;background:var(--panel);border:1.5px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #0003;padding:16px;z-index:4}
+  .pop h3{font-size:15px;line-height:1.3;margin:0 0 8px}.pop h3:not(:first-child){margin-top:18px}
+  .pop ul{margin:0 0 12px;padding-left:1.2em;font-size:15px}.pop li{margin-bottom:6px;overflow-wrap:anywhere}
+  .pop p{margin:8px 0 0;font-size:14px;color:var(--dim)}
+  .btn{width:100%;min-height:46px;border-radius:12px;border:1.5px solid var(--line);font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px}
+  .btn:hover{border-color:var(--blue)}.btn.red{background:var(--red);border-color:var(--red);color:var(--on-red)}
+  .sw{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .sw button{height:44px;border-radius:10px;border:2px solid var(--line);position:relative;overflow:hidden}
+  .sw button::after{content:"";position:absolute;inset:55% 0 0;background:var(--k)}
+  .sw [aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+  .pop input[type=date]{width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);padding:0 12px}
+  .drawer{border:0;padding:0;margin:0;width:min(360px,88vw);height:100%;max-height:none;background:var(--bg);color:var(--ink)}
+  .drawer::backdrop{background:#0007}
+  .drawer .in{padding:12px 16px 24px}
+  .drawer header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .drawer h2{font:900 22px/1.2 "Noto Sans TC","PingFang TC",sans-serif;margin:0}
+  .sure{color:var(--red);font-weight:700;padding:0 10px;min-height:44px;font-size:15px}
+  .where{font-size:14px;color:var(--dim);margin:18px 0 0}
+  .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;max-width:88vw;z-index:20;font-weight:700}
+  
+/* 沒有模型選單、也沒有上網開關時，輸入框收成一行 */
+.box.solo{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end}.box.solo .pick{grid-column:1/-1;justify-self:start}.box.solo textarea{padding-bottom:9px}
+.pick-model{border:0;background:none;color:var(--dim);font-size:14px;min-height:40px;max-width:11em;text-overflow:ellipsis;border-radius:10px}
+.pick-model option{background:var(--panel);color:var(--ink)}
+.banner{background:var(--soft);padding:10px 16px;font-size:15px;text-align:center}
+.steps{margin:0;padding-left:1.3em}.steps li{margin-bottom:12px}
+.steps .btn{margin-top:6px}
+.broken{max-width:420px;margin:18vh auto 0;padding:0 20px;text-align:center}.broken h1{font:900 28px/1.2 "Noto Sans TC","PingFang TC",sans-serif}

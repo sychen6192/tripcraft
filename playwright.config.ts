@@ -1,0 +1,14 @@
+import { defineConfig } from '@playwright/test';
+
+// npm run test:e2e：真的開瀏覽器，把兩種部署各走一遍。先 npm run build 和 npm run build:artifact。
+// 不想下載 Chromium 就用系統的 Chrome：PW_CHANNEL=chrome npm run test:e2e
+export default defineConfig({
+  testDir: 'test/e2e', timeout: 60_000, reporter: 'list', fullyParallel: false, workers: 1,
+  use: { channel: process.env.PW_CHANNEL, viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true,
+    // 系統沒設語系時，Chrome 會把中文檔名換成 download
+    launchOptions: { env: { ...process.env as Record<string, string>, LC_ALL: 'C.UTF-8' } } },
+  webServer: [
+    { command: 'node scripts/demo.ts', url: 'http://127.0.0.1:8899/healthz', env: { PORT: '8899', BASIC_AUTH: '' } },
+    { command: 'node test/e2e/static.ts', url: 'http://127.0.0.1:8898/' },
+  ],
+});

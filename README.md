@@ -1,0 +1,124 @@
+# TripCraft
+
+跟 AI 說想去哪，行程就在旁邊一天一天長出來；哪一站不滿意直接講，畫面跟著改。
+
+AI 可以是**你自己的地端模型**，也可以整個打包成 **artifact**，讓別人用自己的 Claude 開。
+
+![桌面版：左邊對話，右邊行程](docs/desktop.png)
+
+<details><summary>手機長這樣</summary>
+
+![手機版](docs/phone.png)
+
+</details>
+
+## 跑起來
+
+需要 Node 22.18 以上（建議 24）。
+
+```bash
+git clone https://github.com/sychen6192/tripcraft && cd tripcraft
+npm install
+npm run demo        # 還沒接模型也能看：用假模型演一次台南三天兩夜
+```
+
+打開 http://localhost:8787 。
+
+## 接你的模型
+
+端點只要會講 OpenAI Chat Completions 就能接。
+
+```bash
+cp .env.example .env       # 改 LLM_BASE_URL，例如 http://你的主機:8080/v1
+npm run doctor             # 檢查串流、tool calling、context 夠不夠，告訴你怎麼設
+npm run try -- "台南兩天一夜，想吃小吃"   # 不開網頁，先看它排得怎樣
+npm run build && npm start
+```
+
+或用 Docker：`cp .env.example .env`，改好之後 `docker compose up -d --build`。
+
+**context 要開到 32K 以上，tool calling 要打開**，這兩個最常漏：
+
+| 推論伺服器 | 啟動時要加 |
+| :-- | :-- |
+| llama.cpp | `-c 32768`，舊版還要 `--jinja` |
+| vLLM | `--max-model-len 32768 --enable-auto-tool-choice --tool-call-parser <依模型選>` |
+| Ollama | 環境變數 `OLLAMA_CONTEXT_LENGTH=32768` |
+
+context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，表面上只會覺得它變笨。`npm run doctor` 會測這件事。
+
+## 它會做什麼
+
+- **一天一天寫**：寫完一天畫面就更新一天，不用等整份跑完。改行程時會捲到改過的地方。
+- **自己檢查**：每次修改都檢核公休日、時間順序、營業時間。有衝突直接回報給模型，要它當場修。
+- **座標用查的**：從 OpenStreetMap 查，不讓模型憑印象寫。天氣查 Open-Meteo。
+- **上網查證（選填）**：接自架的 SearXNG 或 Tavily，查營業時間和公休日。
+- 按「改這站」「改這天」指定要動哪裡；改錯可以復原。
+- 可以貼上現成行程，或匯入之前的檔案接著改。
+- 匯出單檔網頁（文字離線可讀）、`.ics` 行事曆，或發布成 artifact。
+
+模型不支援 tool calling 也能用，會自動改成文字模式，只是不會查座標和天氣。
+
+## 部署成 artifact
+
+- **整個 app**：`npm run build:artifact` 產出一個 HTML，丟給 Claude 發布。不用主機，打開的人用自己的 Claude。
+- **一份行程**：在 app 裡按「匯出 → 發布成 artifact」。
+
+做法和兩者的差別見 [ARTIFACT.md](ARTIFACT.md)。不想自己 build，[每次 CI](../../actions/workflows/ci.yml) 都有附打包好的檔案。
+
+## 架構
+
+```
+             web/（React + useChat）
+   ┌──────────────┬───────────────────────────┐
+   │     對話      │   行程頁（skill 的版面引擎）    │
+   └──────┬───────┴─────────────▲─────────────┘
+          │ transport.ts        │ Op：改了什麼
+          │                     │
+   自架    ├─► server/ agent ────┤   set_day、search_places、get_weather…
+          │      └─► 你的模型     │
+          │                     │
+ artifact └─► shared/text-turn ─┘
+                 └─► 瀏覽者自己的 Claude
+```
+
+**行程只有一份。** 模型呼叫工具、模型吐出文字格式、你在畫面上改日期，全部變成同一種 `Op`，走同一個 `applyOp`（`shared/trip.ts`）。所以 AI 看到的和你看到的永遠一樣，兩種部署也能共用同一套畫面。
+
+| 目錄 | 內容 |
+| :-- | :-- |
+| `shared/` | 行程狀態、檢核、給模型的規則、文字協定。純函式，前後端共用 |
+| `server/` | Hono 後端、agent、工具，還有 `doctor` 和 `try` |
+| `web/` | React 前端。兩種部署只差 `transport.ts` 和 `platform.ts` |
+| `skill/` | [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的引擎原檔：版面、檢核、行事曆、資料契約。用 `npm run sync:skill` 更新，不要手改 |
+
+## 參考了哪些專案
+
+星數是 2026 年 10 到 11 月、下載量是 12 月底查到的約略值。
+
+| 專案 | 規模 | 拿了什麼 |
+| :-- | :-- | :-- |
+| [Vercel AI SDK](https://github.com/vercel/ai) | 27.5k 星，npm 每週約 4,700 萬次下載 | 直接用：agent 迴圈、串流、`useChat`，加一個自訂 transport 讓 artifact 共用畫面 |
+| [CopilotKit](https://github.com/CopilotKit/CopilotKit) | 38.3k 星 | 借「共享狀態」的做法：agent 和畫面讀寫同一份。沒用它的套件，artifact 裡沒有後端，自己接一層比較單純 |
+| [TREK](https://github.com/mauriceboe/TREK) | 15.4k 星 | 自架行程規劃裡查到星數最高的。借它的地圖與天氣來源、AI 改完可以復原。它是 AGPL，這裡沒有用到它的程式碼 |
+
+**該不該直接用 TREK？** 要多人即時協作、分帳、打包清單、旅行日誌，用它，它也能接 OpenAI 相容的端點。TripCraft 小很多，換到的是台灣在地的規則（公休撞期、高鐵早鳥、夜市開市日）、單檔離線行程頁，還有能丟成 artifact。
+
+## 還沒有的
+
+- 沒有帳號系統，行程存在瀏覽器裡。要對外開放，請放在 Tailscale 或 Cloudflare Access 後面，或至少設 `BASIC_AUTH`。
+- 不查即時票價、不代訂。
+- 地點查詢用公用的 Nominatim，每秒一次。很多人一起用請自架，設 `NOMINATIM_URL`。
+
+## 開發
+
+```bash
+npm run dev           # http://localhost:5173，前後端改了都會自動更新
+npm test              # 用假的 OpenAI 端點跑完整的 agent 迴圈，不需要模型
+npm run test:e2e      # 開瀏覽器把兩種部署各走一遍（先 build 和 build:artifact）
+```
+
+想用真的模型驗一次，到 Actions 手動跑 `live`：它會用 Ollama 的小模型和真的查詢服務排一趟。
+
+## 授權
+
+MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。

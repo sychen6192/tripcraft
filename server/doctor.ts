@@ -1,0 +1,56 @@
+// npm run doctor [模型名]：檢查你的模型端點撐不撐得起這個 agent，並建議 AGENT_MODE。
+// 全部走串流，跟 app 實際的用法一樣：有些推論伺服器非串流正常，一串流 tool call 就壞。
+import { isStepCount, streamText, tool, type ToolSet } from 'ai';
+import { z } from 'zod';
+import { explain, rules } from './agent.ts';
+import { canSearch, config } from './config.ts';
+import { getModel, listModels, pickModel } from './model.ts';
+
+const line = (ok: boolean | null, name: string, note = '') => console.log(`${ok === null ? '－' : ok ? '✓' : '✗'} ${name}${note ? '　' + note : ''}`);
+console.error = () => {}; // 錯誤下面會用人話講
+
+console.log(`端點 ${config.baseURL}`);
+const ids = await listModels(), id = await pickModel(process.argv[2]);
+if (ids.length) console.log(`可用模型 ${ids.slice(0, 8).join('、')}`);
+if (!id) { line(false, '連線', '端點連不到，或沒有 /models。確認推論伺服器有開，必要時手動設 LLM_MODEL'); process.exit(1); }
+if (process.argv[2] && process.argv[2] !== id) console.log(`端點上沒有 ${process.argv[2]}，改測下面這個`);
+console.log(`測試模型 ${id}\n`);
+const model = getModel(id);
+
+async function ask(prompt: string, tools?: ToolSet) {
+  const t = Date.now(); let first = 0, text = '', failed: unknown;
+  const r = streamText({ model, prompt, tools, stopWhen: isStepCount(2), maxRetries: 0, onError: ({ error }) => { failed = error; } });
+  for await (const p of r.stream) { if (p.type === 'text-delta' || p.type === 'reasoning-delta') first ||= Date.now() - t; if (p.type === 'text-delta') text += p.text; }
+  if (failed) throw failed;
+  return { text, first, all: Date.now() - t };
+}
+
+let leak = false;
+try {
+  const r = await ask('用一句話介紹台南。'); if (!r.text) throw new Error('沒有收到文字');
+  line(true, '串流', `首字 ${(r.first / 1000).toFixed(1)} 秒，全部 ${(r.all / 1000).toFixed(1)} 秒`);
+  leak = r.text.includes('</think>');
+  if (leak) line(false, '思考內容', '混在回覆裡了，在 .env 加 LLM_THINK_PREFILLED=1');
+} catch (e) { line(false, '串流', explain(e)); process.exit(1); }
+
+// 巢狀資料的 tool call：這個 app 最吃的能力
+let good = 0, why = ''; const N = 3;
+for (let i = 0; i < N; i++) try {
+  let got: any;
+  await ask('用 set_day 工具寫入第 2 天，放兩個台南的景點，附座標。', { set_day: tool({
+    description: '寫入第 n 天', inputSchema: z.object({ n: z.number(), day: z.object({ slots: z.array(z.object({ name: z.string(), lat: z.number(), lng: z.number() })) }) }), execute: x => { got = x; return { ok: true }; } }) });
+  if (got?.n === 2 && got.day.slots.length === 2) good++; else why ||= got ? '內容不對' : '沒有呼叫工具，或參數格式不對';
+} catch (e) { why ||= explain(e); }
+line(good === N, 'tool calling', `${good}/${N} 次正確${why && '，' + why}`);
+
+// 規則加行程會吃掉一萬多 token。context 開太小時，推論伺服器常常默默砍掉開頭，表面上看不出來
+let ctx = false;
+try {
+  ctx = (await ask(`通關密語是「鳳梨酥 7788」。\n\n${rules('tools').repeat(2)}\n\n最前面說的通關密語是什麼？只回答密語。`)).text.includes('7788');
+  line(ctx, '長 context', ctx ? '開頭的內容還記得' : '開頭可能被截掉了。把 context 調到 32K 以上（Ollama 是 OLLAMA_CONTEXT_LENGTH=32768）');
+} catch (e) { line(false, '長 context', explain(e)); }
+line(canSearch ? true : null, '上網查證', canSearch ? '有設定' : '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對');
+
+console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
+console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');
+process.exit(ctx && !leak ? 0 : 1);

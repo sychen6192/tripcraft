@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:artifact
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      # 不用自己 build：每次的 artifact 版單檔都在這裡下載
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tripcraft-artifact
+          path: dist-artifact/index.html
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t tripcraft .
+      - name: 啟動起來確認有回應
+        run: |
+          docker run -d --name app -p 8787:8787 -e LLM_BASE_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none tripcraft
+          for i in $(seq 20); do curl -sf localhost:8787/healthz && break; sleep 1; done
+          curl -sf localhost:8787/ | grep -q TripCraft
+          curl -sf localhost:8787/api/config
+          docker logs app

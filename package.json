@@ -1,0 +1,46 @@
+{
+  "name": "tripcraft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "跟 AI 聊天排行程，畫面跟著改。接你自己的地端模型，也能打包成 artifact",
+  "license": "MIT",
+  "repository": "github:sychen6192/tripcraft",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "demo": "npm run build && node scripts/demo.ts",
+    "start": "node server/index.ts",
+    "doctor": "node server/doctor.ts",
+    "try": "node server/try.ts",
+    "build": "vite build",
+    "build:artifact": "vite build --mode artifact",
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:e2e": "playwright test",
+    "sync:skill": "node scripts/sync-skill.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@hono/node-server": "^2.2.0",
+    "ai": "^7.1.21",
+    "hono": "^5.0.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@ai-sdk/react": "^4.0.217",
+    "@playwright/test": "^1.66.1",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
