@@ -30,7 +30,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
     onError: explain,
     execute: async ({ writer }) => {
       const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
-      const status = (data: string) => writer.write({ type: 'data-status', data, transient: true });
+      let shown = ''; const status = (data: string) => { if (data && data === shown) return; shown = data || shown; writer.write({ type: 'data-status', data, transient: true }); }; // 空的是心跳，照送
       let spoke = false, errored = false; // 這輪有沒有說出半個字、有沒有報過錯
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 

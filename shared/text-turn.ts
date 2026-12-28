@@ -32,7 +32,7 @@ export async function textTurn(o: { call: Call; rules: string; past: Plain[]; te
     const ops = new OpsStream(op => { if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
     const content = buildTurn({ today: o.today, web, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text, mode: 'text' });
     const r = await o.call([{ role: 'user', content: o.rules }, ...past, { role: 'user', content }], {
-      web, onText: full => { show(ops.feed(full)); if (ops.inside) out.status([...turn.touched].at(-1) ? `正在更新行程：${[...turn.touched].at(-1)}` : '正在寫行程'); },
+      web, onText: full => { show(ops.feed(full)); const last = [...turn.touched].at(-1); if (ops.inside) out.status('正在寫行程' + (last ? `（${last}好了）` : '')); },
     });
     const prose = ops.feed(r.text, true); show(prose);
     r.sources?.forEach(s => /^https?:\/\//i.test(s.url) && out.source(s.url, s.title || s.url));
