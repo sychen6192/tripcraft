@@ -5,6 +5,7 @@ import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, type Mode } from
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
+import { reason } from './model.ts';
 import { makeTools } from './tools.ts';
 
 const ref = (f: string) => readFileSync(new URL('../skill/references/' + f, import.meta.url), 'utf8');
@@ -16,7 +17,6 @@ export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | 
 /** 試過才知道不支援 tool calling 的模型，記下來，之後直接走文字模式 */
 const textOnly = new Set<string>();
 const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
 export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel() }: RunInput) {
@@ -40,10 +40,11 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
           for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
-            if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(message(latest))) return 'no-tools'; failed = true; }
+            if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(reason(latest))) return 'no-tools'; failed = true; }
             if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') said += chunk.delta;
             writer.write(chunk as any);
           }
+          if (!failed && (await Promise.resolve(r.finishReason).catch(() => '')) === 'length') console.warn(`[agent] 寫到輸出上限被切掉了（LLM_MAX_OUTPUT_TOKENS=${config.maxOutputTokens ?? '沒設'}）。通常是模型停不下來；內容正常就把上限調高`);
           return failed ? 'failed' : 'ok';
         };
         const first = await pass(text);
@@ -52,7 +53,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         if (first === 'ok') await finish(turn, unthink(said), async (kind, note) => {
           if (signal?.aborted) return false;
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
-          return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim() || '（行程更新到一半）' }])) === 'ok';
+          return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
         });
         return turn;
       };
@@ -92,7 +93,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 }
 
 export function explain(e: unknown): string {
-  const m = message(e);
+  const m = reason(e);
   if (/abort/i.test(m)) return '已停止。';
   // 工具參數寫壞是小模型的日常，它看得到原因、會自己重來，記一行就好
   if (/^Invalid input for tool/.test(m)) { const s = '工具參數格式不對：' + (/Error message: ([\s\S]*)/.exec(m)?.[1] ?? m).replace(/\s+/g, ' ').slice(0, 200); console.warn('[agent]', s); return s; }

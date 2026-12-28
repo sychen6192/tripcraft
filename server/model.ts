@@ -14,6 +14,12 @@ const provider = createOpenAICompatible({
   transformRequestBody: body => ({ ...body, ...config.extraBody }),
 });
 
+/** 錯誤的完整說法。有些伺服器（舊版 vLLM）的格式 SDK 認不得，只給「Bad Request」，真正的原因在 responseBody */
+export function reason(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e), body = (e as { responseBody?: string } | null)?.responseBody;
+  return body && !body.includes(m) ? `${m} ${body}` : m;
+}
+
 let cache: { at: number; ids: string[] } | undefined;
 /** 可選的模型：有設 LLM_MODELS 就照設定，沒設就問端點的 /models */
 export async function listModels(): Promise<string[]> {
@@ -41,7 +47,14 @@ export function getModel(id: string) {
   return wrapLanguageModel({ model: provider(id), middleware: {
     wrapGenerate: o => extract().wrapGenerate!(o),
     wrapStream: async o => {
-      const r = await extract().wrapStream!(o); let tail = '';
+      // vLLM 這類伺服器會先算「prompt＋輸出上限」放不放得進 context，放不下就整個拒絕。那就不帶上限再問一次，讓它用剩下的空間
+      const doStream = async () => {
+        try { return await o.doStream(); } catch (e) {
+          if (!o.params.maxOutputTokens || !/max_(completion_)?tokens|context|maximum.*tokens/i.test(reason(e))) throw e;
+          return o.model.doStream({ ...o.params, maxOutputTokens: undefined });
+        }
+      };
+      const r = await extract().wrapStream!({ ...o, doStream }); let tail = '';
       return { ...r, stream: r.stream.pipeThrough(new TransformStream({ transform(part, c) {
         if (part.type === 'text-delta' && !thinksFirst.has(id)) { tail = (tail + part.delta).slice(-400); if (tail.includes('</think>')) thinksFirst.add(id); }
         c.enqueue(part);

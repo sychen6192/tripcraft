@@ -16,7 +16,7 @@ export const config = {
   models: (env.LLM_MODELS || '').split(',').map(s => s.trim()).filter(Boolean),
   mode: (env.AGENT_MODE === 'text' ? 'text' : 'tools') as Mode,
   maxSteps: Number(env.AGENT_MAX_STEPS || 40),
-  maxOutputTokens: env.LLM_MAX_OUTPUT_TOKENS ? Number(env.LLM_MAX_OUTPUT_TOKENS) : undefined,
+  maxOutputTokens: Number(env.LLM_MAX_OUTPUT_TOKENS || 16384) || undefined, // 0 是不限制
   extraBody: json(env.LLM_EXTRA_BODY, 'LLM_EXTRA_BODY'),
   thinkPrefilled: env.LLM_THINK_PREFILLED === '1',
   searxng: url(env.SEARXNG_URL),

@@ -44,8 +44,8 @@ test('模型沒修就再追一次，只追一次；中途出錯就不追', async
   assert.equal(llm.seen.length, 3); assert.match(llm.seen[2].messages.at(-1).content, /自動檢核/);
   await chat({ messages: [user('改第二天')], trip: t }, [{ calls: [{ name: 'set_day', args: {}, raw: '{"n":2,' }] }, setDay(2, bad), { text: '好了。' }, { text: '修不了。' }]);
   assert.equal(llm.seen.length, 4, '參數寫壞過、但有補救回來，衝突還是要追');
-  const r = await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), { status: 400, text: 'maximum context length exceeded' }]);
-  assert.equal(llm.seen.length, 2); assert.match(r.error, /32K/); assert.equal(r.did, '第 2 天', '前面改好的要留著');
+  const r = await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), ...Array(2).fill({ status: 400, text: 'maximum context length exceeded' })]);
+  assert.equal(llm.seen.length, 3); assert.match(r.error, /32K/); assert.equal(r.did, '第 2 天', '前面改好的要留著');
 });
 test('設完天數就收工：會要它把缺的天數補完，而且記得原本的要求', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
@@ -53,6 +53,15 @@ test('設完天數就收工：會要它把缺的天數補完，而且記得原�
   assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 6);
   const m = llm.seen[2].messages; assert.match(m.at(-1).content, /第 1 天到第 2 天還沒寫/); assert.match(m.at(-3).content, /想吃小吃/); assert.equal(m.at(-2).role, 'assistant', '角色要交錯，有些模板不吃連續兩則 user');
   await chat({ messages: [user('台南兩天')], trip: null }, [{ calls: [start] }, { text: '排好了。' }, { text: '真的排好了。' }, { text: '不該問到這裡' }]); assert.equal(llm.seen.length, 3, '沒有進展就停');
+});
+test('模型停不下來：有輸出上限，切掉之後接得回來；伺服器嫌上限太大就不帶', async () => {
+  const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
+  const r = await chat({ messages: [user('台南兩天')], trip: null }, [{ calls: [start] }, { text: '赤崁樓、'.repeat(3000), finish: 'length' }, setDay(1, d1), setDay(2, d2), { text: '補完了。' }]);
+  assert.equal(llm.seen[0].max_tokens, 16384); assert.match(r.did, /2 天/); assert.ok(llm.seen[2].messages.at(-2).content.length <= 2000, '跳針的那一大段不能再餵回去');
+  for (const flat of [false, true]) {
+    const w = await chat({ messages: [user('嗨')], trip: sample() }, [{ status: 400, flat, text: "'max_tokens' or 'max_completion_tokens' is too large: 16384. This model's maximum context length is 32768 tokens" }, { text: '嗨。' }]);
+    assert.equal(w.error, undefined); assert.equal(w.text, '嗨。'); assert.equal(llm.seen.length, 2); assert.equal(llm.seen[1].max_tokens, undefined);
+  }
 });
 test('只說沒做會提醒一次；單純問問題不會', async () => {
   const d = withoutDate(sample().days[1]);
@@ -85,7 +94,7 @@ test('真模型給過的壞參數：清單括號寫壞、日期不存在、整�
 });
 test('不支援 tool calling 就自動改走文字模式，之後直接走', async () => {
   const no = { status: 400, text: 'registry.ollama.ai/library/foo does not support tools' }, op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';
-  const r = await chat({ messages: [user('改標題')], trip: sample(), model: 'no-tools' }, [no, { text: op }]);
+  const r = await chat({ messages: [user('改標題')], trip: sample(), model: 'no-tools' }, [{ ...no, flat: true }, { text: op }]);
   assert.equal(r.error, undefined); assert.equal(r.text, '好。'); assert.equal(r.did, '標題'); assert.ok(llm.seen[0].tools && !llm.seen[1].tools);
   await chat({ messages: [user('再改')], trip: sample(), model: 'no-tools' }, [{ text: op }]); assert.equal(llm.seen.length, 1, '第二次不用再撞一次牆');
   await chat({ messages: [user('嗨')], trip: null, model: 'mock-qwen' }, [{ text: '嗨。' }]); assert.ok(llm.seen[0].tools, '別的模型不受影響');

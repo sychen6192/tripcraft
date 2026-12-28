@@ -38,7 +38,7 @@ export async function textTurn(o: { call: Call; rules: string; past: Plain[]; te
   };
   let r = await ask(o.past, o.text, o.web, out.text), said = r.prose;
   // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
-  const past = (): Plain[] => [...o.past, { role: 'user', content: o.text }, { role: 'assistant', content: unthink(said) || '（行程更新到一半）' }];
+  const past = (): Plain[] => [...o.past, { role: 'user', content: o.text }, { role: 'assistant', content: unthink(said).slice(0, 2000) || '（行程更新到一半）' }];
   for (let k = 0; r.cut && r.count && k < 3 && !o.aborted?.(); k++) { out.status('行程比較長，接著寫完'); r = await ask(past(), turnContinue([...turn.touched].join('、')), false, () => {}); }
   await finish(turn, unthink(said), async (kind, status) => {
     if (o.aborted?.()) return false;

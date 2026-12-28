@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 
-export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number }
+export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean }
 export interface Mock { server: Server; url: string; seen: any[]; script: Step[]; /** 回到一半被對方切斷的次數 */ cut: number; close(): Promise<void> }
 
 export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: number; fallback?: (body: any) => Step } = {}): Promise<Mock> {
@@ -13,7 +13,7 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
     let raw = ''; for await (const c of q) raw += c;
     const body = JSON.parse(raw); seen.push(body);
     const step = m.script.shift() ?? o.fallback?.(body) ?? { text: '（劇本用完了）' };
-    if (step.status) { s.writeHead(step.status, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ error: { message: step.text } })); }
+    if (step.status) { s.writeHead(step.status, { 'content-type': 'application/json' }); return s.end(JSON.stringify(step.flat ? { object: 'error', message: step.text, code: step.status } : { error: { message: step.text } })); }
     s.writeHead(200, { 'content-type': 'text/event-stream' });
     let done = false; s.on('close', () => { if (!done) m.cut++; });
     const send = async (delta: object, finish: string | null = null) => { if (s.destroyed) return; s.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`); if (o.delay) await new Promise(r => setTimeout(r, o.delay)); };

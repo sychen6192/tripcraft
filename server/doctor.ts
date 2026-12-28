@@ -19,7 +19,7 @@ const model = getModel(id);
 
 async function ask(prompt: string, tools?: ToolSet) {
   const t = Date.now(); let first = 0, text = '', failed: unknown;
-  const r = streamText({ model, prompt, tools, stopWhen: isStepCount(2), maxRetries: 0, onError: ({ error }) => { failed = error; } });
+  const r = streamText({ model, prompt, tools, stopWhen: isStepCount(2), maxOutputTokens: config.maxOutputTokens, maxRetries: 0, onError: ({ error }) => { failed = error; } });
   for await (const p of r.stream) { if (p.type === 'text-delta' || p.type === 'reasoning-delta') first ||= Date.now() - t; if (p.type === 'text-delta') text += p.text; }
   if (failed) throw failed;
   return { text, first, all: Date.now() - t };
