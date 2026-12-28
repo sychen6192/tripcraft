@@ -30,7 +30,7 @@ try {
   const r = await ask('用一句話介紹台南。'); if (!r.text) throw new Error('沒有收到文字');
   line(true, '串流', `首字 ${(r.first / 1000).toFixed(1)} 秒，全部 ${(r.all / 1000).toFixed(1)} 秒`);
   leak = r.text.includes('</think>');
-  if (leak) line(false, '思考內容', '混在回覆裡了，在 .env 加 LLM_THINK_PREFILLED=1');
+  if (leak) line(false, '思考內容', '混在回覆裡。app 會自己學著藏起來，但第一次還是看得到；在 .env 加 LLM_THINK_PREFILLED=1 就乾淨了');
 } catch (e) { line(false, '串流', explain(e)); process.exit(1); }
 
 // 巢狀資料的 tool call：這個 app 最吃的能力
@@ -45,6 +45,7 @@ line(good === N, 'tool calling', `${good}/${N} 次正確${why && '，' + why}`);
 
 // 規則加行程會吃掉一萬多 token。context 開太小時，推論伺服器常常默默砍掉開頭，表面上看不出來
 let ctx = false;
+console.log('… 長 context 測試中，機器慢的話要等幾分鐘');
 try {
   ctx = (await ask(`通關密語是「鳳梨酥 7788」。\n\n${rules('tools').repeat(2)}\n\n最前面說的通關密語是什麼？只回答密語。`)).text.includes('7788');
   line(ctx, '長 context', ctx ? '開頭的內容還記得' : '開頭可能被截掉了。把 context 調到 32K 以上（Ollama 是 OLLAMA_CONTEXT_LENGTH=32768）');
@@ -53,4 +54,4 @@ line(canSearch ? true : null, '上網查證', canSearch ? '有設定' : '沒設 
 
 console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
 console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');
-process.exit(ctx && !leak ? 0 : 1);
+process.exit(ctx ? 0 : 1);

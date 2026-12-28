@@ -1,8 +1,8 @@
 import { createUIMessageStream, generateId, isStepCount, streamText, ToolLoopAgent, toUIMessageStream, type LanguageModel } from 'ai';
 import { readFileSync } from 'node:fs';
-import { history, textOf, type Msg } from '../shared/chat.ts';
-import { buildRules, buildTurn, todayLabel, turnFix, type Mode } from '../shared/prompt.ts';
-import { textTurn, type Call } from '../shared/text-turn.ts';
+import { history, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
+import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, type Mode } from '../shared/prompt.ts';
+import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
 import { makeTools } from './tools.ts';
@@ -33,22 +33,27 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       const withTools = async (): Promise<Turn | null> => {
         const turn = new Turn(trip);
         const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source }), stopWhen: isStepCount(config.maxSteps), maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
-        const pass = async (t: string): Promise<'ok' | 'failed' | 'no-tools'> => {
+        let said = '';
+        const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools'> => {
           const content = buildTurn({ today, web: canSearch, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text: t, mode: 'tools' });
-          const r = await agent.stream({ messages: [...past, { role: 'user', content }], abortSignal: signal });
+          const r = await agent.stream({ messages: [...before, { role: 'user', content }], abortSignal: signal });
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
           for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
             if (chunk.type === 'error') { if (!turn.touched.size && NO_TOOLS.test(message(latest))) return 'no-tools'; failed = true; }
+            if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') said += chunk.delta;
             writer.write(chunk as any);
           }
           return failed ? 'failed' : 'ok';
         };
         const first = await pass(text);
         if (first === 'no-tools') return null;
-        // 工具每次都會回報衝突，模型多半自己修掉了；還有剩就再給一次機會，不無限重試
-        const errs = first === 'ok' && turn.touched.size && !signal?.aborted ? check(turn.trip).errors : [];
-        if (errs.length) { status(`檢核抓到 ${errs.length} 個衝突，正在修`); await pass(turnFix(errs, 'tools')); }
+        // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
+        if (first === 'ok') await finish(turn, unthink(said), async (kind, note) => {
+          if (signal?.aborted) return false;
+          status(note);
+          return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim() || '（行程更新到一半）' }])) === 'ok';
+        });
         return turn;
       };
 
@@ -90,6 +95,7 @@ export function explain(e: unknown): string {
   const m = message(e);
   if (/abort/i.test(m)) return '已停止。';
   console.error('[agent]', m);
+  if (/timeout|timed out/i.test(m)) return '模型太久沒有回應。可能是機器太忙，或中間的代理伺服器先斷線了。';
   if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) return `連不到模型（${config.baseURL}）。確認推論伺服器有開，還有 LLM_BASE_URL 設對了。`;
   if (NO_TOOLS.test(m)) return '推論伺服器沒有開 tool calling，或模型不支援。vLLM 要加 --enable-auto-tool-choice 和 --tool-call-parser，舊版 llama.cpp 要加 --jinja。';
   if (/context|too long|maximum.*tokens/i.test(m)) return '超過模型的 context 長度。把推論伺服器的 context 調到 32K 以上，或開一個新行程。';

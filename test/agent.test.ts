@@ -6,7 +6,7 @@ import { mockLLM, sample, tainanScript, type Mock, type Step } from './mock-llm.
 // config 在 import 時就讀環境變數，所以先開假端點再載入伺服器
 let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, runAgent: typeof import('../server/agent.ts').runAgent, getModel: typeof import('../server/model.ts').getModel;
 before(async () => {
-  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
+  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools,leaky'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
   app = (await import('../server/app.ts')).createApp(); ({ runAgent } = await import('../server/agent.ts')); ({ getModel } = await import('../server/model.ts'));
 });
 after(() => llm.close());
@@ -47,6 +47,24 @@ test('模型沒修就再追一次，只追一次；中途出錯就不追', async
   const r = await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), { status: 400, text: 'maximum context length exceeded' }]);
   assert.equal(llm.seen.length, 2); assert.match(r.error, /32K/); assert.equal(r.did, '第 2 天', '前面改好的要留著');
 });
+test('設完天數就收工：會要它把缺的天數補完，而且記得原本的要求', async () => {
+  const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
+  const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [{ calls: [start] }, { text: '台南兩天排好：第一天古蹟。' }, setDay(1, d1), { text: '寫了第一天。' }, setDay(2, d2), { text: '補完了。' }]);
+  assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.equal(llm.seen.length, 6);
+  const m = llm.seen[2].messages; assert.match(m.at(-1).content, /第 1 天到第 2 天還沒寫/); assert.match(m.at(-3).content, /想吃小吃/); assert.equal(m.at(-2).role, 'assistant', '角色要交錯，有些模板不吃連續兩則 user');
+  await chat({ messages: [user('台南兩天')], trip: null }, [{ calls: [start] }, { text: '排好了。' }, { text: '真的排好了。' }, { text: '不該問到這裡' }]); assert.equal(llm.seen.length, 3, '沒有進展就停');
+});
+test('只說沒做會提醒一次；單純問問題不會', async () => {
+  const d = withoutDate(sample().days[1]);
+  const r = await chat({ messages: [user('第二天鬆一點')], trip: sample() }, [{ text: '第二天調整好了，少一站。' }, setDay(2, d), { text: '這次真的改了。' }]); assert.equal(r.did, '第 2 天'); assert.match(llm.seen[1].messages.at(-1).content, /什麼都沒變/);
+  const w = await chat({ messages: [user('台南兩天')], trip: null }, [{ text: '第一天去赤崁樓，第二天去安平。' }, { calls: [{ name: 'set_trip', args: { title: '台南', startDate: '2026-11-06' } }, { name: 'set_day', args: { n: 1, day: d } }] }, { text: '寫進去了。' }]); assert.match(w.did, /完整行程/);
+  await chat({ messages: [user('第一天的赤崁樓要預約嗎')], trip: sample() }, [{ text: '不用。第一天的赤崁樓現場買票就好，第二天已經排了安平。' }]); assert.equal(llm.seen.length, 1);
+});
+test('思考內容只有結尾標籤：畫面上會清掉，第二次起完全不會出現', async () => {
+  const { textOf } = await import('../shared/chat.ts'), go = () => chat({ messages: [user('嗨')], trip: sample(), model: 'leaky' }, [{ text: '好的，用户说嗨，我应该回答。\n</think>\n\n嗨，想改哪裡？' }]);
+  const a = await go(); assert.equal(textOf({ id: 'a', role: 'assistant', parts: [{ type: 'text', text: a.text }] }), '嗨，想改哪裡？');
+  const b = await go(); assert.equal(b.text.trim(), '嗨，想改哪裡？'); assert.ok(b.chunks.some(c => c.type === 'reasoning-delta'));
+});
 test('小模型的壞習慣：物件寫成字串、數字寫成字串、選填給 null、JSON 壞掉、finish_reason 亂給', async () => {
   const d = withoutDate(sample().days[0]); d.slots[0].lat = String(d.slots[0].lat); d.slots[0].closedDays = null; d.slots[0].needsBooking = 'false';
   const r = await chat({ messages: [user('x')], trip: { title: '台南', startDate: '2026-11-06', days: [] } }, [
@@ -69,6 +87,9 @@ test('text 模式：截斷會接著寫', async () => {
   const chunks: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('台南') as any], trip: null, mode: 'text' })) chunks.push(c);
   assert.equal(chunks.find(c => c.type === 'data-did').data, '完整行程（3 天、9 個點）'); assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), '排好了。');
   assert.equal(llm.seen[0].tools, undefined); assert.match(llm.seen[1].messages.at(-1).content, /截斷/);
+  llm.seen.length = 0; llm.script = [{ text: '好。<trip-ops>\n' + line({ set: 'title', value: 'x' }) + line({ set: 'startDate', value: t.startDate }) + line({ set: 'dayCount', value: 2 }) + line({ set: 'day', n: 1, value: days[0] }) + '</trip-ops>' }, { text: '補上第二天。<trip-ops>\n' + line({ set: 'day', n: 2, value: days[1] }) + '</trip-ops>' }];
+  const more: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('台南') as any], trip: null, mode: 'text' })) more.push(c);
+  assert.equal(more.find(c => c.type === 'data-did').data, '完整行程（2 天、6 個點）'); assert.equal(more.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), '好。\n\n補上第二天。');
 });
 test('按停止：真的切斷模型，不讓 GPU 白跑', async () => {
   for (const mode of ['tools', 'text']) {
@@ -87,5 +108,5 @@ test('擋掉奇怪的請求，錯誤講人話', async () => {
   assert.equal((await chat({ messages: 'x' }, [])).status, 400);
   assert.equal((await app.fetch(post({ messages: [user('x')] }, 'text/plain'))).status, 415, '別的網站不能偷用你的模型');
   assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
-  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools'], model: 'mock-qwen', search: false, mode: 'tools' });
+  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools' });
 });

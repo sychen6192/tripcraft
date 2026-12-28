@@ -97,9 +97,14 @@ export const plain = (s: string) => s
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); private wasNew: boolean;
+  trip: Trip | null; touched = new Set<string>(); private wasNew: boolean; private expect = 0;
   constructor(trip: Trip | null) { this.trip = trip; this.wasNew = !trip?.days.length; }
-  apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); return true; }
+  apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; return true; }
+  /** 還差什麼：說好幾天卻沒寫滿，或是互相衝突。小模型常常設完天數就說排好了 */
+  todo(): { missing: string[]; errors: string[] } {
+    const have = this.trip?.days.length ?? 0, gap = this.expect - have;
+    return { missing: gap > 0 ? [`總共 ${this.expect} 天，但第 ${have + 1} 天${gap > 1 ? `到第 ${this.expect} 天` : ''}還沒寫進行程`] : [], errors: this.touched.size ? check(this.trip).errors : [] };
+  }
   get did() {
     if (!this.touched.size || !this.trip) return '';
     return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 個點）` : [...this.touched].join('、');

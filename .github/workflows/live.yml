@@ -7,7 +7,7 @@ on:
     inputs:
       model:
         description: Ollama 上的模型
-        default: qwen3:4b
+        default: qwen3:4b-instruct
       ask:
         description: 要排什麼
         default: 台南兩天一夜，想吃小吃，兩個人

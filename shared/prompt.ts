@@ -68,11 +68,20 @@ export function buildTurn(o: TurnInfo) {
     if (o.warnings.length) L.push('檢核 WARNING（參考）：', ...o.warnings.map(e => '- ' + e));
   } else L.push('目前還沒有行程。');
   L.push('', '【使用者說】', o.text);
-  if (o.trip) L.push('', o.mode === 'tools' ? '【提醒】要改行程就一定要呼叫工具。' : '【提醒】要改行程就一定要輸出 <trip-ops>，只寫有變動的部分。');
+  // 放在最後一行：小模型最記得最後看到的東西
+  L.push('', '【提醒】' + (o.mode === 'tools'
+    ? (o.trip ? '要改行程就一定要呼叫工具，光用說的不會變。' : '知道目的地和天數就開始呼叫工具：先 set_trip，再用 set_day 一天一天寫，其他區塊用 set_section。全部寫完才寫對話文字。')
+    : (o.trip ? '要改行程就一定要輸出 <trip-ops>，只寫有變動的部分。' : '知道目的地和天數就輸出完整的 <trip-ops>，每一天都要有。')));
   return L.join('\n');
 }
 export const turnContinue = (done: string) => `你上一則回覆太長被截斷了。已經收到並套用的是：${done}，目前的行程 JSON 已經包含這些。請從還沒完成的地方接著輸出 <trip-ops>，已完成的不要重寫，也不要再寫對話文字。`;
-export const turnFix = (errs: string[], mode: Mode) => `這不是使用者說的，是自動檢核。剛才的行程有這些 ERROR：\n${errs.map(e => '- ' + e).join('\n')}\n請用最小的改動修好（調整順序、時間、換天或換地點），${mode === 'tools' ? '用工具更新' : '輸出需要的 <trip-ops>'}，對話文字用一句話說你改了什麼。`;
+const HOW = { tools: '用工具更新', text: '輸出需要的 <trip-ops>' };
+export const turnFix = (left: { missing: string[]; errors: string[] }, mode: Mode) => `這不是使用者說的，是自動檢核。行程還有這些問題：\n${[...left.missing, ...left.errors].map(e => '- ' + e).join('\n')}\n請${HOW[mode]}：${[left.missing.length ? '把缺的天數補完，照使用者一開始的要求排' : '', left.errors.length ? '衝突用最小的改動修好（調整順序、時間、換天或換地點）' : ''].filter(Boolean).join('；')}。對話文字用一句話說你做了什麼。`;
+// 嘴上說改好了，實際上沒動行程；或還沒有行程，卻把整份寫在對話裡。只認很明確的說法，免得使用者只是問問題也被當成要改
+const DO = '(排|改|調整|调整|更新|安排|規劃|规划|加|換|换|移|刪|删|拿掉|補|补)';
+const CLAIMS = new RegExp(`${DO}好了|${DO}好[：:，,]|(幫|帮|為|为|替)(你|您)${DO}好?了`), DAY1 = /第\s*[一1]\s*天|day\s*1/i;
+export const claims = (said: string, hasTrip: boolean) => CLAIMS.test(said) || (!hasTrip && DAY1.test(said));
+export const turnNudge = (mode: Mode) => `這不是使用者說的，是系統提醒。你剛才的回覆沒有${mode === 'tools' ? '呼叫任何工具' : '輸出 <trip-ops>'}，使用者的畫面上什麼都沒變。如果使用者是要排或改行程，請現在${HOW[mode]}，照他的要求做，對話文字不用重寫；如果他只是問問題，就不要動行程，回一句話就好。`;
 
 export function todayLabel(d = new Date()) {
   const p = (n: number) => String(n).padStart(2, '0');

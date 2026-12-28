@@ -1,8 +1,8 @@
-// 文字協定的一輪：問 → 截斷就接著寫 → 有衝突就修一次。artifact（Claude）和伺服器（地端模型）共用。
+// 文字協定的一輪。artifact（Claude）和伺服器（地端模型）共用。
+import { unthink, type Plain } from './chat.ts';
 import { OpsStream } from './ops-stream.ts';
-import { buildTurn, turnContinue, turnFix } from './prompt.ts';
+import { buildTurn, claims, turnContinue, turnFix, turnNudge } from './prompt.ts';
 import { check, Turn, type Op, type Trip } from './trip.ts';
-import type { Plain } from './chat.ts';
 
 export interface Answer { text: string; truncated: boolean; sources?: { url: string; title?: string }[] }
 export type Call = (messages: Plain[], o: { web: boolean; onText: (full: string) => void }) => Promise<Answer>;
@@ -13,12 +13,22 @@ export interface Out {
   source(url: string, title: string): void;
 }
 
+/** 收尾：還沒寫完、有衝突、或只說沒做，就再叫模型一次。有進展才繼續，最多三次 */
+export async function finish(turn: Turn, said: string, again: (kind: 'nudge' | { missing: string[]; errors: string[] }, status: string) => Promise<boolean>) {
+  if (!turn.touched.size && !(claims(said, !!turn.trip?.days.length) && (await again('nudge', '行程還沒真的更新，再做一次')))) return;
+  for (let k = 0, seen = ''; k < 3; k++) {
+    const left = turn.todo(), mark = `${turn.trip?.days.length}|${left.errors.length}`;
+    if (!(left.missing.length + left.errors.length) || mark === seen) return;
+    seen = mark;
+    if (!(await again(left, left.missing.length ? '還有幾天沒寫，接著寫' : `檢核抓到 ${left.errors.length} 個衝突，正在修`))) return;
+  }
+}
+
 export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; web: boolean; today: string; out: Out; aborted?: () => boolean }): Promise<Turn> {
   const turn = new Turn(o.trip), { out } = o;
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
-    const c = check(turn.trip);
     const ops = new OpsStream(op => { if ('chips' in op || turn.apply(op)) out.op(op); });
-    const content = buildTurn({ today: o.today, web, trip: turn.trip?.days.length ? turn.trip : null, ...c, text, mode: 'text' });
+    const content = buildTurn({ today: o.today, web, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text, mode: 'text' });
     const r = await o.call([{ role: 'user', content: o.rules }, ...past, { role: 'user', content }], {
       web, onText: full => { show(ops.feed(full)); if (ops.inside) out.status([...turn.touched].at(-1) ? `正在更新行程：${[...turn.touched].at(-1)}` : '正在寫行程'); },
     });
@@ -26,13 +36,15 @@ export async function textTurn(o: { call: Call; rules: string; past: Plain[]; te
     r.sources?.forEach(s => /^https?:\/\//i.test(s.url) && out.source(s.url, s.title || s.url));
     return { prose, cut: r.truncated || ops.inside, count: ops.count };
   };
-  let r = await ask(o.past, o.text, o.web, out.text);
-  const said = r.prose, past: Plain[] = [...o.past, { role: 'user', content: o.text }];
-  for (let k = 0; r.cut && r.count && k < 3 && !o.aborted?.(); k++) { out.status('行程比較長，接著寫完'); r = await ask(past, turnContinue([...turn.touched].join('、')), false, () => {}); }
-  const errs = turn.touched.size && !o.aborted?.() ? check(turn.trip).errors : [];
-  if (errs.length) {
-    out.status(`檢核抓到 ${errs.length} 個衝突，正在修`);
-    await ask(past, turnFix(errs, 'text'), false, p => { if (p) out.text(said + '\n\n' + p); });
-  }
+  let r = await ask(o.past, o.text, o.web, out.text), said = r.prose;
+  // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
+  const past = (): Plain[] => [...o.past, { role: 'user', content: o.text }, { role: 'assistant', content: unthink(said) || '（行程更新到一半）' }];
+  for (let k = 0; r.cut && r.count && k < 3 && !o.aborted?.(); k++) { out.status('行程比較長，接著寫完'); r = await ask(past(), turnContinue([...turn.touched].join('、')), false, () => {}); }
+  await finish(turn, unthink(said), async (kind, status) => {
+    if (o.aborted?.()) return false;
+    out.status(status); const before = said;
+    const next = await ask(past(), kind === 'nudge' ? turnNudge('text') : turnFix(kind, 'text'), false, p => { if (p) out.text((said = before + '\n\n' + p)); });
+    return !next.cut || next.count > 0;
+  });
   return turn;
 }

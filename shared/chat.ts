@@ -5,7 +5,9 @@ import type { Op } from './trip.ts';
 export type Data = { op: Op; status: string; did: string };
 export type Msg = UIMessage<never, Data>;
 
-export const textOf = (m: Msg) => m.parts.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('\n\n').trim();
+/** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
+export const unthink = (s: string) => s.replace(/^[\s\S]*<\/think>\s*/, '');
+export const textOf = (m: Msg) => m.parts.flatMap(p => (p.type === 'text' ? [unthink(p.text)] : [])).join('\n\n').trim();
 export const didOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-did'); return p?.type === 'data-did' ? p.data : ''; };
 
 /** 存檔和送出時只留人看得到的東西。tool 的輸入輸出很大，行程本身已經包含結果 */
