@@ -7,13 +7,16 @@ export type Msg = UIMessage<never, Data>;
 
 /** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
 export const unthink = (s: string) => s.replace(/^[\s\S]*<\/think>\s*/, '');
+/** 工具呼叫寫壞或推論伺服器沒認出來時，會變成一段標記漏在回覆裡 */
+export const leaked = (s: string) => /<tool_call>|<function=|\[TOOL_CALLS\]|"name"\s*:\s*"(set_|search_places|get_weather)/.test(s);
+const clean = (s: string) => unthink(s).replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)|<function=[\s\S]*?(<\/function>|$)|\[TOOL_CALLS\][\s\S]*$/g, '').trim();
 /** 真正要說的話。工具呼叫之間的「讓我再查一下」是過程，每一次只留最後那段 */
 export function textOf(m: Msg): string {
   const says: string[] = ['']; let fresh = true;
   for (const p of m.parts) {
     if (p.type === 'data-pass') { says.push(''); fresh = true; }
     else if (p.type.startsWith('tool-') || p.type === 'dynamic-tool') fresh = false;
-    else if (p.type === 'text') { const t = unthink(p.text).trim(); if (!t) continue; says[says.length - 1] = fresh && says.at(-1) ? says.at(-1) + '\n\n' + t : t; fresh = true; }
+    else if (p.type === 'text') { const t = clean(p.text); if (!t) continue; says[says.length - 1] = fresh && says.at(-1) ? says.at(-1) + '\n\n' + t : t; fresh = true; }
   }
   return says.filter(Boolean).join('\n\n');
 }

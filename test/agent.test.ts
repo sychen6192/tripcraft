@@ -58,8 +58,9 @@ test('模型停不下來：有輸出上限，切掉之後接得回來；伺服�
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
   const r = await chat({ messages: [user('台南兩天')], trip: null }, [{ calls: [start] }, { text: '赤崁樓、'.repeat(3000), finish: 'length' }, setDay(1, d1), setDay(2, d2), { text: '補完了。' }]);
   assert.equal(llm.seen[0].max_tokens, 16384); assert.match(r.did, /2 天/); assert.ok(llm.seen[2].messages.at(-2).content.length <= 2000, '跳針的那一大段不能再餵回去');
-  for (const flat of [false, true]) {
-    const w = await chat({ messages: [user('嗨')], trip: sample() }, [{ status: 400, flat, text: "'max_tokens' or 'max_completion_tokens' is too large: 16384. This model's maximum context length is 32768 tokens" }, { text: '嗨。' }]);
+  // vLLM 和 Strata 實際會回的錯誤
+  for (const [flat, text] of [[false, "'max_tokens' or 'max_completion_tokens' is too large: 16384. This model's maximum context length is 32768 tokens"], [true, 'prompt (20111 tokens) + max tokens (16384) exceeds the context (32768); requests are never truncated']] as const) {
+    const w = await chat({ messages: [user('嗨')], trip: sample() }, [{ status: 400, flat, text }, { text: '嗨。' }]);
     assert.equal(w.error, undefined); assert.equal(w.text, '嗨。'); assert.equal(llm.seen.length, 2); assert.equal(llm.seen[1].max_tokens, undefined);
   }
 });
@@ -98,6 +99,16 @@ test('不支援 tool calling 就自動改走文字模式，之後直接走', asy
   assert.equal(r.error, undefined); assert.equal(r.text, '好。'); assert.equal(r.did, '標題'); assert.ok(llm.seen[0].tools && !llm.seen[1].tools);
   await chat({ messages: [user('再改')], trip: sample(), model: 'no-tools' }, [{ text: op }]); assert.equal(llm.seen.length, 1, '第二次不用再撞一次牆');
   await chat({ messages: [user('嗨')], trip: null, model: 'mock-qwen' }, [{ text: '嗨。' }]); assert.ok(llm.seen[0].tools, '別的模型不受影響');
+});
+test('工具呼叫漏成文字：畫面上看不到，那一輪改走文字模式，下一輪照樣用工具', async () => {
+  const { textOf } = await import('../shared/chat.ts'), op = '好。\n<trip-ops>\n{"set":"title","value":"新標題"}\n</trip-ops>';
+  for (const leak of ['我來改。\n<tool_call>\n{"name": "set_trip", "arguments": {"title": "新標題"}}\n</tool_call>', '<function=set_trip>\n<parameter=title>新標題']) {
+    const r = await chat({ messages: [user('改標題')], trip: sample() }, [{ text: leak }, { text: op }]);
+    assert.equal(r.did, '標題'); assert.ok(llm.seen[0].tools && !llm.seen[1].tools);
+    const parts = r.chunks.filter(c => c.type === 'text-start').map(s => ({ type: 'text' as const, text: r.chunks.filter(c => c.type === 'text-delta' && c.id === s.id).map(c => c.delta).join('') }));
+    assert.doesNotMatch(textOf({ id: 'a', role: 'assistant', parts }), /tool_call|function|arguments|parameter/);
+  }
+  await chat({ messages: [user('嗨')], trip: sample() }, [{ text: '嗨。' }]); assert.ok(llm.seen[0].tools);
 });
 test('text 模式：截斷會接著寫', async () => {
   const t = sample(), line = (o: object) => JSON.stringify(o) + '\n', days = t.days.map(withoutDate);

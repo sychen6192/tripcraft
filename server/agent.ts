@@ -1,6 +1,6 @@
 import { createUIMessageStream, generateId, isStepCount, streamText, ToolLoopAgent, toUIMessageStream, type LanguageModel } from 'ai';
 import { readFileSync } from 'node:fs';
-import { history, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
+import { history, leaked, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, type Mode } from '../shared/prompt.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
@@ -49,6 +49,8 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         };
         const first = await pass(text);
         if (first === 'no-tools') return null;
+        // 偶爾才漏一次的模型不少，所以只有這輪換文字模式，下一輪照樣先試工具
+        if (first === 'ok' && !turn.touched.size && leaked(unthink(said))) { console.warn(`[agent] ${id} 的工具呼叫變成文字漏出來了，這輪改走文字模式。常發生的話，檢查推論伺服器的 tool-call parser`); return withText(); }
         // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
         if (first === 'ok') await finish(turn, unthink(said), async (kind, note) => {
           if (signal?.aborted) return false;

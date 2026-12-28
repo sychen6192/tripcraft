@@ -44,6 +44,7 @@ npm run build && npm start
 | llama.cpp | `-c 32768`，舊版還要 `--jinja` |
 | vLLM | `--max-model-len 32768 --enable-auto-tool-choice --tool-call-parser <依模型選>` |
 | Ollama | 環境變數 `OLLAMA_CONTEXT_LENGTH=32768` |
+| Strata | `--context 32768`，或安裝時就選大一點。tool calling 預設就是開的 |
 
 context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，表面上只會覺得它變笨。`npm run doctor` 會測這件事。
 
@@ -61,7 +62,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 
 - 不支援 tool calling：自動改成文字模式，只是不會查座標和天氣。
 - 只說「排好了」但沒寫，或只寫一半：會再叫它補完，沒進展就停，不會一直燒。
-- 思考內容漏進對話、參數格式寫壞：自動清掉或修正。
+- 思考內容或工具呼叫漏進對話、參數格式寫壞：自動清掉或修正。
 - 讀 prompt 很慢的大模型：不設時限，按停止會真的切斷推論。
 - 停不下來、一直重複：每一步有輸出上限（`LLM_MAX_OUTPUT_TOKENS`），切掉後會接著寫。
 
