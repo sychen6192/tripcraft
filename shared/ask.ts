@@ -18,7 +18,7 @@ export const short = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8)}（${
 /** 農曆的節日。瀏覽器內建的農曆在新月剛好落在半夜的年份會差一天（2027 年初一），所以寫成表 */
 const MOON: Record<number, [過年: string, 端午: string, 中秋: string]> = { 2026: ['02-17', '06-19', '09-25'], 2027: ['02-06', '06-09', '09-15'], 2028: ['01-26', '05-28', '10-03'], 2029: ['02-13', '06-16', '09-22'], 2030: ['02-03', '06-05', '09-12'], 2031: ['01-23', '06-24', '10-01'], 2032: ['02-11', '06-12', '09-19'], 2033: ['01-31', '06-01', '09-08'], 2034: ['02-19', '06-20', '09-27'], 2035: ['02-08', '06-10', '09-16'], 2036: ['01-28', '05-30', '10-04'] };
 const FEASTS: [string, RegExp, (y: number) => string | undefined][] = [
-  ['過年', /過年|農曆年|春節|新年假期/, y => MOON[y]?.[0]], ['端午', /端午/, y => MOON[y]?.[1]], ['中秋', /中秋/, y => MOON[y]?.[2]], ['跨年', /跨年/, () => '12-31'], ['元旦', /元旦/, () => '01-01'], ['228 連假', /228|二二八/, () => '02-28'], ['清明', /清明|兒童節/, () => '04-04'], ['國慶連假', /國慶|雙十/, () => '10-10'], ['聖誕節', /聖誕|耶誕/, () => '12-25'],
+  ['過年', /過年|農曆年|春節|新年假期/, y => MOON[y]?.[0]], ['端午', /端午/, y => MOON[y]?.[1]], ['中秋', /中秋/, y => MOON[y]?.[2]], ['跨年', /跨年/, () => '12-31'], ['元旦', /元旦/, () => '01-01'], ['228 連假', /228|二二八/, () => '02-28'], ['清明', /清明|兒童節/, () => '04-04'], ['國慶連假', /國慶|雙十/, () => '10-10'], ['聖誕節', /聖誕|耶誕/, () => '12-25'], ['情人節', /情人節/, () => '02-14'],
 ];
 /** 今天以後第一次遇到的那天 */
 const coming = (at: (y: number) => string | undefined, today: string) => { for (const y of [+today.slice(0, 4), +today.slice(0, 4) + 1]) { const d = at(y), iso = d && `${y}-${d}`; if (iso && iso > today) return iso; } return ''; };
@@ -49,12 +49,14 @@ const CN = '零一二三四五六七八九', N = '(\\d{1,2}|[一二兩三四五�
 const num = (s: string) => { if (/^\d+$/.test(s)) return +s; const x = s.replace('兩', '二'), i = x.indexOf('十'), a = i < 0 ? '' : x.slice(0, i), b = x.slice(i + 1); return a.length > 1 || b.length > 1 ? NaN : (i < 0 ? 0 : a ? CN.indexOf(a) * 10 : 10) + (b ? CN.indexOf(b) : 0); };
 const re = (s: string, f = 'u') => new RegExp(s, f);
 const MON = '(1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])', DAY = '(3[01]|[12]\\d|0?[1-9]|[二三]?十[一二三四五六七八九]?|[一二三四五六七八九])';
+const NOON = '(?:早上|上午|中午|下午|傍晚|晚上|下班後?|請假)?', /** 「週三到五」「週六日」後面那一截 */ SPAN = `(?:\\s*${NOON}\\s*(?:-|–|—|~|到|至)\\s*(?:這|本)?個?${WK}?([一二三四五六日天])(?![天個點月])|(?<=六)\\s*[、跟和]?\\s*${WK}?([日天])(?![本氣空後]))`;
+const BACK = `\\s*${NOON}\\s*(?:再|才|就|要|會)?\\s*(?:回來|回程|回家|回國|回[台臺北中南高]|返|飛回|搭機回|回(?=\\s*(?:$|[,。、])))`;
 const FULL = re('(20\\d\\d)\\s*[年/.-]\\s*(\\d{1,2})\\s*[月/.-]\\s*(\\d{1,2})\\s*(?:日(?!本)|號)?'), MD = re(`(?<![\\d/.])${MON}\\s*[月/]\\s*${DAY}\\s*(?:日(?!本)|號|(?![\\d天個月]))`);
 const TILL = re(`^\\s*(?:\\(?${WK}?[一二三四五六日]\\))?\\s*(?:-|–|—|~|到|至)\\s*(?:(?:20\\d\\d\\s*[年/.-]\\s*)?${MON}\\s*[月/.-]\\s*)?${DAY}\\s*(?:日(?!本)|號|(?![\\d天個點:人月]))`);
 const CITY = '(?:台北|臺北|新北|板橋|基隆|桃園|中壢|新竹|竹北|苗栗|台中|臺中|彰化|南投|雲林|嘉義|台南|臺南|高雄|屏東|宜蘭|花蓮|台東|臺東|澎湖|金門|馬祖|香港|澳門)';
 /** 不是地名、也不影響排法的字。拿掉之後什麼都沒剩，就是還沒說要去哪 */
-const FILL = /我們?|咱們|他們|她們|[他她]|大家|想要?|打算|準備|計[畫劃]|可以|能不能|麻煩|拜託|請|幫忙?|[排找]個?|規[劃畫]|安排|設計|一[個下趟起次]|[個趟]|行程表?|旅行|旅遊|旅程|自由行|出[去門國遊]|走走|散[散步心]|玩|[去到的了吧喔啊呢和跟帶要有在是與陪從放搭坐]|大概|大約|左右|第一次|地方|好好|休假|放假|假期|連假|週末|周末|早上|上午|中午|下午|傍晚|晚上|凌晨|火車|高鐵|[台臺]鐵|飛機|客運|班機|隨便|順便|順道|然後|接著|還有|時候|自助|畢業|飯店|民宿|旅館|出差|開會|但是?|可是|不過|哪裡?|推薦|差不多|應該|目前|還?沒有?(?:什麼)?(?:想法|頭緒|決定|想好)|不知道|不曉得|先|再|會|(?<![京成首故])都|也|就|很|多|點|些|看|吃|買|住|一/g;
-const THEME = /美食|小吃|自然|風景|爬山|登山|健行|看海|海邊|玩水|浮潛|潛水|衝浪|跳島|溫泉|泡湯|賞[櫻楓花雪]|櫻花|楓葉|看雪|滑雪|逛街|購物|看展|夜景|咖啡廳?|老街|古蹟|露營|拍照|美照|烤肉|吃吃喝喝|極光|日出|日落|夕陽|星空|螢火蟲|演唱會|球賽/g;
+const FILL = /我們?|咱們|自己|他們|她們|[他她]|大家|想要?|打算|準備|計[畫劃]|可以|能不能|麻煩|拜託|請|幫忙?|[排找]個?|規[劃畫]|安排|設計|一[個下趟起次]|[個趟]|行程表?|旅行|旅遊|旅程|自由行|出[去門國遊]|走走|散[散步心]|玩|[去到的了吧喔啊呢和跟帶要有在是與陪從放搭坐]|大概|大約|左右|第一次|地方|好好|休假|放假|假期|連假|週末|周末|早上|上午|中午|下午|傍晚|晚上|凌晨|火車|高鐵|[台臺]鐵|飛機|客運|班機|隨便|順便|順道|然後|接著|還有|時候|自助|畢業|飯店|民宿|旅館|出差|開會|[上下]班後?|請假|[這那]種|但是?|可是|不過|哪裡?|推薦|差不多|應該|目前|還?沒有?(?:什麼)?(?:想法|頭緒|決定|想好)|不知道|不曉得|先|再|會|(?<![京成首故])都|也|就|很|多|點|些|看|吃|買|住|一/g;
+const THEME = /美食|小吃|自然|風景|爬山|登山|健行|看海|海邊|玩水|浮潛|潛水|衝浪|跳島|溫泉|泡湯|賞[櫻楓花雪]|櫻花|楓葉|看雪|滑雪|逛街|購物|看展|夜景|咖啡廳?|老街|古蹟|露營|拍照|美照|烤肉|吃吃喝喝|極光|日出|日落|夕陽|星[空星]|騎?(?:腳踏車|單車|自行車)|螢火蟲|演唱會|球賽/g;
 const LIKES: [string, RegExp][] = [
   ['小吃美食', /美食|小吃|夜市|吃貨|吃吃喝喝|好吃的|甜點|想吃/], ['自然風景', /自然|風景|爬山|登山|健行|步道|瀑布|森林|國家公園|賞[櫻楓花雪]|櫻花|楓葉|看雪|滑雪/], ['老街古蹟', /老街|古蹟|歷史|寺廟|神社|城堡/], ['逛街', /逛街|購物|血[拚拼]|outlet|藥妝/i], ['咖啡廳', /咖啡/],
   ['看展', /看展|博物館|美術館|展覽/], ['夜景', /夜景/], ['海邊', /海邊|看海|沙灘|浮潛|潛水|衝浪|玩水|跳島/], ['泡湯', /溫泉|泡湯/], ['樂園', /樂園|迪士尼|環球影城|動物園|水族館/],
@@ -74,7 +76,8 @@ const PACES: [string, RegExp][] = [
 
 /** 從一句話（或好幾句接起來）裡聽出已經講了什麼 */
 export function hear(text: string, today: string): Heard {
-  let s = text.normalize('NFKC').replace(/[\n\r]+/g, ' '); const h: Heard = {}, y = +today.slice(0, 4), whole = s;
+  // 貼上來的東西可能很長、中間一大段空白，不收短的話比對起來會卡住
+  let s = text.slice(0, 3000).normalize('NFKC').replace(/\s+/g, ' '); const h: Heard = {}, y = +today.slice(0, 4), whole = s;
   /** 認得的拿掉，剩下的最後看是不是地名。補一個逗號，前後兩個詞才不會黏在一起 */
   const take = (r: RegExp) => { const m = r.exec(s); if (m) s = `${s.slice(0, m.index)},${s.slice(m.index + m[0].length)}`; return m; };
   const iso = (m: string, d: string, at?: number) => { const x = `-${two(num(m))}-${two(num(d))}`, a = `${at ?? y}${x}`; return engine.isISODate(a) && (at || a >= today) ? a : !at && engine.isISODate(`${y + 1}${x}`) ? `${y + 1}${x}` : ''; };
@@ -89,8 +92,19 @@ export function hear(text: string, today: string): Heard {
   if (!h.start) {
     const at = take(re(`(下個?|這個?|本)?月?\\s*(?<![\\d一二三四五六七八九十月])${DAY}\\s*號(?!公路|線|道)`)); if (at) { const d = two(num(at[2])), nxt = engine.addDays(`${today.slice(0, 7)}-28`, 5).slice(0, 7), a = `${today.slice(0, 7)}-${d}`, b = `${nxt}-${d}`, x = !/^下/.test(at[1] ?? '') && a >= today ? a : b; if (engine.isISODate(x)) h.start = x; }
     const r = h.start ? null : take(/(大後天|後天|明天)(?!再)/), late = r || h.start ? null : take(re(`${N}\\s*天[後后]`)); if (r) h.start = engine.addDays(today, { 明天: 1, 後天: 2, 大後天: 3 }[r[1]]!); else if (late && num(late[1]) > 0) h.start = engine.addDays(today, num(late[1]));
-    const w = h.start ? null : take(re(`(下下|下|這|本)個?${WK}([一二三四五六日天末])|(?<![每第])${WK}([一二三四五六日])(?=\\s*(?:早上|下午|晚上)?\\s*(?:出發|去|走|到|就))`));
-    if (w) { const at = '一二三四五六日天末'.indexOf(w[2] ?? w[3]), k = at === 8 ? 5 : Math.min(at, 6), mon = engine.addDays(today, -dow(today)), d = engine.addDays(mon, k + 7 * ({ 下下: 2, 下: 1 }[w[1]] ?? 0)); h.start = d < today ? (at === 8 && dow(today) === 6 ? today : engine.addDays(d, 7)) : d; if (at === 8) h.days = 2; }
+    const w = h.start ? null : take(re(`(下下|下|這|本)個?${WK}([一二三四五六日天末])${SPAN}?`)) ?? take(re(`(?<![每第])()${WK}([一二三四五六日天])(?:${SPAN}(?=\\s*(?:去|出發|玩|想去|要去|到))|(?<=[四五六])${SPAN}(?=\\s*(?:$|[,、。]))|(?=\\s*${NOON}\\s*(?:就|要|想)?\\s*(?:出發|去|走|飛|到(?!${WK}|[一二三四五六日天]))))`));
+    if (w) {
+      const at = '一二三四五六日天末'.indexOf(w[2]), k = at === 8 ? 5 : Math.min(at, 6), mon = engine.addDays(today, -dow(today)), d = engine.addDays(mon, k + 7 * ({ 下下: 2, 下: 1 }[w[1]] ?? 0)), sun = w[4] ?? w[6], till = w[3] ?? w[5], to = sun ? 6 : till ? Math.min('一二三四五六日天'.indexOf(till), 6) : -1;
+      h.start = d < today ? (at === 8 && dow(today) === 6 ? today : engine.addDays(d, 7)) : d; if (at === 8) h.days = 2; else if (to >= 0) h.days = ((to - k + 7) % 7) + 1;
+    }
+  }
+  // 講回來那天，也是在講幾天：3/15 回來、8 號回來、週日回來
+  if (h.start && !h.days) {
+    const day = h.start, b = take(re(`(?:(?:20\\d\\d\\s*[年/]\\s*)?${MON}\\s*[月/]\\s*${DAY}\\s*(?:日|號)?|${DAY}\\s*號|(下)?個?${WK}([一二三四五六日天]))${BACK}`)); let end = '';
+    if (b?.[2]) { const d = iso(b[1], b[2], +day.slice(0, 4)); end = d < day ? iso(b[1], b[2], +day.slice(0, 4) + 1) : d; }
+    else if (b?.[3]) { const d = two(num(b[3])), a = `${day.slice(0, 7)}-${d}`; end = a >= day ? a : `${engine.addDays(`${day.slice(0, 7)}-28`, 5).slice(0, 7)}-${d}`; }
+    else if (b) { const k = Math.min('一二三四五六日天'.indexOf(b[5]), 6); end = b[4] ? engine.addDays(today, 7 - dow(today) + k) : engine.addDays(day, (k - dow(day) + 7) % 7); }
+    const n = engine.isISODate(end) ? engine.daysBetween(day, end) + 1 : 0; if (n > 0 && n <= 40) h.days = n;
   }
   if (!h.start) {
     const wk = take(re(`(下下|下|這|本)個?${WK}`)), mo = wk ? null : take(re(`(?<![\\d個/])${MON}(?:\\s*[/、,到~-]\\s*${MON})?\\s*月(?!\\d)\\s*(初|中(?!部)旬?|底)?份?`)), nm = wk || mo ? null : take(/(下個?|這個?|本)?月(初|中旬?|底)|(下個?|這個?|本)月/), now = +today.slice(5, 7), part = (x = '') => x.slice(0, 1);
@@ -118,25 +132,26 @@ export function hear(text: string, today: string): Heard {
 
   // 幾個人、跟誰
   const who = new Set<string>(); let n: number | undefined;
-  const fam = take(re(`${N}\\s*大\\s*${N}\\s*小`)) ?? take(re(`${N}\\s*(?:個|位)?\\s*大人\\s*[、,和跟加+]?\\s*${N}\\s*(?:個|位)?\\s*(?:小孩|孩子|小朋友|幼兒|寶寶|嬰兒)`)), home = fam ? null : take(re(`(?:一家|全家)\\s*${N}\\s*(?:口|個?人)|${N}\\s*口之家`)), pals = fam ?? home ? null : take(re(`(?:跟|和|與|約|找)\\s*${N}\\s*(?:個|位)\\s*(?=朋友|同學|同事|閨[蜜密]|好友)`));
+  const fam = take(re(`${N}\\s*大\\s*${N}\\s*小`)) ?? take(re(`${N}\\s*(?:個|位)?\\s*大人\\s*[、,和跟加+]?\\s*${N}\\s*(?:個|位)?\\s*(?:小孩|孩子|小朋友|幼兒|寶寶|嬰兒)`)), home = fam ? null : take(re(`(?:一家|全家|[我咱]們?家|家裡)\\s*${N}\\s*(?:口|個?人)|${N}\\s*口(?:之家|人)`)), pals = fam ?? home ? null : take(re(`(?:跟|和|與|約|找)\\s*${N}\\s*(?:個|位)\\s*(?=朋友|同學|同事|閨[蜜密]|好友)`));
   if (fam) { n = num(fam[1]) + num(fam[2]); who.add('小孩'); } else if (home) { n = num(home[1] ?? home[2]); who.add('家人'); } else if (pals) n = num(pals[1]) + 1;
-  else if (take(/(?:我?自己|我)?一個人(?!\s*[\d一二兩三四五六七八九十])|獨自|獨旅|(?:我|就)自己(?:去|玩)?|自己(?:去|玩)|\bsolo\b/i)) { n = 1; who.add('自己'); }
+  else if (take(/(?:我?自己|我)?一個人(?!\s*[\d一二兩三四五六七八九十])|獨自|獨旅|(?:我|就)自己(?:去|玩)?|(?<![他她]們?|爸媽?|媽媽?|父母|長輩|小孩|孩子|朋友)自己(?:去|玩)|\bsolo\b/i)) { n = 1; who.add('自己'); }
   else { const p = take(re(`(?<!第)${N}\\s*(?:個|位|名)?\\s*(?:大人|人|[女男]生)(?![房座床份分間出平])|[我咱]們\\s*${N}\\s*[個位](?!\\s*[天月禮])|(?<!第)${N}\\s*位`)); if (p) n = num(p[1] ?? p[2] ?? p[3]); }
+  const kids = n === undefined ? re(`${N}\\s*(?:個|位)\\s*(?:小孩|孩子|小朋友|兒子|女兒|寶寶)`).exec(s) : null;
   for (const [k, r] of KIN) if (r.test(s)) { who.add(k); s = s.replace(r, ' '); } else r.lastIndex = 0;
-  if (n === undefined && who.size === 1 && who.has('另一半')) n = 2; if (n! > 0 && n! < 100) h.people = n; if (who.size) h.who = h.people === 1 ? ['自己'] : WHO.filter(w => who.has(w));
+  if (n === undefined && who.has('另一半') && (who.size === 1 || (kids && who.size === 2))) n = 2 + (kids ? num(kids[1]) : 0); if (n! > 0 && n! < 100) h.people = n; if (who.size) h.who = h.people === 1 ? ['自己'] : WHO.filter(w => who.has(w));
 
   const pace = PACES.find(p => p[1].test(s)); if (pace) h.pace = pace[0]; for (const p of PACES) s = s.replace(new RegExp(p[1], 'g'), ','); take(/步調/);
 
   // 從哪出發、怎麼移動
   const out = take(re(`從?\\s*(${CITY})[市縣]?\\s*出發`)) ?? take(re('從\\s*((?!早|下午|晚|今|明|後|週|周|這)[\\p{Script=Han}]{2,8}?)\\s*出發')) ?? take(re(`從\\s*(${CITY})[市縣]?(?=\\s*(?:搭|坐|開|騎|過|去|到|飛|自駕|出))`)); if (out) h.from = out[1]; take(/出發/);
-  const rides: [string, RegExp][] = [['大眾運輸', /(?:不會?|沒有?|不想|不要)(?:自己)?(?:開車|自駕|租車|車)|大眾(?:運輸|交通)工?具?|公車|捷運|地鐵|電車/], ['機車', /租(?:機車|摩托車)|騎(?:機車|摩托車|車)|機車/], ['租車', /租(?:一?台)?車(?:自駕)?/], ['包車', /包車|計程車|小黃/], ['開車', /(?:自己)?開車|自駕|自己開/]];
+  const rides: [string, RegExp][] = [['大眾運輸', /(?:不(?:會|想|要|用|必|能|需要?|打算)?|沒有?|免)(?:自己)?(?:開車|自駕|租車|車)|大眾(?:運輸|交通)工?具?|公車|捷運|地鐵|電車/], ['機車', /租(?:機車|摩托車)|騎(?:機車|摩托車|車)|機車/], ['租車', /租(?:一?台)?車(?:自駕)?/], ['包車', /包車|計程車|小黃/], ['開車', /(?:自己)?開車|自駕|自己開/]];
   for (const [k, r] of rides) if (!h.ride && take(r)) h.ride = k;
 
   const care = uniq(whole.match(CARE) ?? []), like = LIKES.filter(([, r]) => r.test(whole)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' ');
 
   // 去哪：先看「去…玩」，再看開頭那個詞；都不像地名，但還有認不得的字，就當他講過了
-  const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走走|逛|度假|看|吃|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕)', name = `((?!去|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;
-  const place = [re(`(?:去|到|飛|往|遊|玩|排|規[劃畫]|安排|逛)\\s*(?:一?[個趟]|一下)?[\\s,]*的?${name}`, 'gu'), re(`^[\\s,]*的?${name}`, 'gu')].flatMap(r => [...s.matchAll(r)].map(x => x[1])).find(x => x.replace(FILL, '') && !/機場|車站|飯店|民宿|公司|學校/.test(x)), left = (x: string) => x.replace(FILL, '').replace(/[^\p{L}]/gu, '').length;
+  const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走走|散[散步心]|放[鬆空]|逛|[度渡]假|騎|泡|賞|看|吃|喝|拍照|過[年夜節]|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕)', name = `((?!去|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;
+  const place = [re(`(?:去|到|飛|往|遊|玩|排|規[劃畫]|安排|逛)\\s*(?:一?[個趟]|一下)?[\\s,]*的?${name}`, 'gu'), re(`^[\\s,]*的?${name}`, 'gu')].flatMap(r => [...s.matchAll(r)].map(x => x[1])).find(x => x.replace(FILL, '') && !/機場|車站|飯店|民宿|公司|學校|哪|什麼/.test(x)), left = (x: string) => x.replace(FILL, '').replace(/[^\p{L}]/gu, '').length;
   // 還有別的字沒看懂（大阪三天、京都兩天），就不要只唸其中一個給他聽
   if (place) h.where = left(s.replace(place, ',')) < 2 ? place : ''; else if (left(s) > 1) h.where = '';
   return h;

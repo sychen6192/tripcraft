@@ -27,6 +27,35 @@ test('聽得出去哪、哪天、幾天、幾個人、跟誰、步調', () => {
   ];
   for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
 });
+test('幾天也會用回來那天講：週三到五、週六日、3/15 回來；不用開車不是要開車；四口就是四個人', () => {
+  const cases: [string, Heard][] = [
+    ['下週三到五去台南出差', { where: '台南', start: '2027-01-06', days: 3 }],
+    ['這禮拜六日去台中', { where: '台中', start: '2027-01-02', days: 2 }],
+    ['週五到週日去台中', { where: '台中', start: '2027-01-01', days: 3 }],
+    ['星期五下班後出發去新竹，週日回來', { where: '新竹', start: '2027-01-01', days: 3 }],
+    ['下週五去台北，週一回來', { where: '台北', start: '2027-01-08', days: 4 }],
+    ['3/12 出發去花蓮，3/15 晚上回來', { where: '花蓮', start: '2027-03-12', days: 4 }],
+    ['12/30 去沖繩，1/3 回來', { where: '沖繩', start: '2026-12-30', days: 5 }],
+    ['5 號去台東，8 號回來', { where: '台東', start: '2027-01-05', days: 4 }],
+    ['我們家四口暑假要去北海道，大概七天', { where: '北海道', when: '7 月', days: 7, people: 4, who: ['家人'] }],
+    ['想找一個不用開車的地方，兩個人，兩天', { days: 2, people: 2, ride: '大眾運輸' }],
+    ['一個人去京都散心，四天', { where: '京都', days: 4, people: 1, who: ['自己'] }],
+    ['周末去宜蘭礁溪泡溫泉，當天來回', { where: '宜蘭礁溪', days: 1, like: ['泡湯'] }],
+    ['情人節想去台南，兩天', { where: '台南', when: '情人節', days: 2 }],
+    ['情人節去哪裡好玩', { when: '情人節' }],
+    ['3/5出發3/9回', { start: '2027-03-05', days: 5 }],
+    ['禮拜六早上去禮拜天晚上回，清境，兩大兩小', { where: '清境', start: '2027-01-02', days: 2, people: 4, who: ['小孩'] }],
+    ['週五請假去台中三天', { where: '台中', start: '2027-01-01', days: 3 }],
+    ['日月潭騎腳踏車兩天', { where: '日月潭', days: 2 }],
+    ['不用自己開車的那種，帶爸媽', { ride: '大眾運輸', who: ['長輩'] }],
+    ['幫爸媽安排台東三天，他們自己去', { where: '台東', days: 3, who: ['長輩'] }],
+    ['我跟老婆還有兩個小孩去沖繩', { where: '沖繩', people: 4, who: ['另一半', '小孩'] }],
+    ['帶兩個小孩去沖繩', { where: '沖繩', who: ['小孩'] }],
+  ];
+  for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
+  // 上班的日子不是要去玩的日子，日本不是「六日」，天氣不是「六天」
+  for (const x of ['週一到週五要上班，想去台南', '我週一到週五，每天晚上都有空，想去台北']) assert.equal(h(x).start, undefined, x); assert.deepEqual(all('下週六日本五天'), { where: '日本', start: '2027-01-09', days: 5 }); assert.equal(h('下週六天氣好的話去台中').days, undefined);
+});
 test('聽不準的不要亂猜：讀不懂的地名留空字串，第三天不是三天，一個人一萬不是一個人去', () => {
   assert.equal(h('大阪京都奈良五天').where, '大阪京都奈良'); assert.equal(h('大阪三天、京都兩天').where, '', '有兩段，不要只唸其中一段'); assert.equal(h('大阪三天、京都兩天').days, 5);
   assert.equal(h('第三天鬆一點').days, undefined); assert.equal(h('兩三天就好').days, undefined);
@@ -37,6 +66,10 @@ test('聽不準的不要亂猜：讀不懂的地名留空字串，第三天不�
   for (const x of ['我們一家去台南', '一家大小去墾丁', '一家四口去沖繩', '全家去宜蘭']) assert.deepEqual(h(x).who, ['家人'], x); assert.deepEqual(h('公司旅遊去花蓮').who, ['同事']);
   // 全形、簡略、沒有標點都要聽得懂
   assert.deepEqual(all('３／１２出發兩個人'), { start: '2027-03-12', people: 2 }); assert.deepEqual(all(''), {});
+});
+test('貼上來的東西很長、中間一大段空白，也不會卡住', () => {
+  const t = performance.now(); for (const x of ['週一' + ' '.repeat(20_000) + 'x', '3/12' + ' '.repeat(20_000) + '台南', '1'.repeat(20_000), '一'.repeat(20_000), '3/12-'.repeat(5000), '想去台南玩三天跟朋友吃小吃'.repeat(1000)]) { hear(x, T); wants(x, {}); amend({ people: 2 }, x, T); }
+  assert.ok(performance.now() - t < 2000); assert.equal(h('3/12' + ' '.repeat(500) + '台南').where, '台南');
 });
 test('只問沒講的；講完了、說不用問、差一點小事都不打斷', () => {
   const ask = (s: string) => (wants(s, h(s)) ? need(s, h(s)) : null);
