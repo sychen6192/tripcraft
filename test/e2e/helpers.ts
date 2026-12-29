@@ -18,10 +18,13 @@ export async function fresh(p: Page) { await p.getByRole('button', { name: '回�
 /** 重新整理，再從首頁開始（平常會回到剛才那一份） */
 export async function again(p: Page) { await p.reload(); const back = p.getByRole('button', { name: '回首頁' }); await expect(p.locator('.home').or(back)).toBeVisible(); if (await back.isVisible()) await fresh(p); }
 /** 首頁的清單按「編輯」，把第 n 份刪掉 */
-export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .sure').nth(n).click(); }
+export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .minus').nth(n).click(); }
 export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、換顏色' }).click(); await p.getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
-export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); }
+/** 送出一句，等它出現在對話裡：換頁有動畫，晚一點才會到 */
+export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); await expect(p.locator('.log .user').last()).toContainText(text); }
 export const cards = (p: Page) => p.locator('.stop');
+/** 面板右上角那顆：完成、記下來 */
+export const done = (p: Page) => p.locator('dialog.sheet header .r button').last().click();
 export const idle = (p: Page) => expect(p.locator('.wait')).toHaveCount(0, { timeout: 40_000 });
 
 export const trip = sample();

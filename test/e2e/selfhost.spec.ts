@@ -37,7 +37,7 @@ test('指定某一站、復原、停止', async ({ page }) => {
 test('電腦：面板點旁邊就關；復原到空行程，分享收起來', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await ask(page, '台南'); await idle(page);
   await page.getByRole('button', { name: '分享', exact: true }).click(); await expect(page.locator('.sheet.corner')).toBeVisible(); await page.mouse.click(500, 500); await expect(page.locator('.sheet')).toHaveCount(0);
-  await page.getByRole('button', { name: '復原' }).click(); await expect(page.getByRole('button', { name: '分享', exact: true })).toHaveCount(0); await expect(page.locator('#msg')).toBeVisible(); await expect(cards(page)).toHaveCount(0); await expect(page.locator('.blank')).toBeVisible();
+  await page.getByRole('button', { name: '復原' }).click(); await expect(page.getByRole('button', { name: '分享', exact: true })).toHaveCount(0); await expect(page.locator('#msg')).toBeVisible(); await expect(cards(page)).toHaveCount(0); await expect(page.locator('.trip .empty')).toBeVisible();
 });
 test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', async ({ page }) => {
   await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '分享', exact: true }).click();

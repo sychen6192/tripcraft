@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { engine } from '../shared/engine.ts';
 import { isObj, type Trip } from '../shared/trip.ts';
 import { Account, Face, Login } from './Account.tsx';
@@ -10,7 +11,7 @@ import { canSave as canSaveP } from './platform.ts';
 import { Sheet } from './Sheet.tsx';
 import { hooks, ls, newId, store, useStore, type Rec } from './store.ts';
 import { samplePromise } from './transport.ts';
-import { Icon, Said, type Say } from './ui.tsx';
+import { calm, Icon, Said, TabIcon, type Say } from './ui.tsx';
 import { where } from './where.ts';
 import { Workspace, type Session, type Tab } from './Workspace.tsx';
 
@@ -24,7 +25,8 @@ const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : locati
 const FAILED: Record<string, string> = { NEED_CODE: '這個帳號還沒加入。第一次請用信箱登入', account_not_linked: '這個信箱已經有帳號了，改用信箱登入', access_denied: '你剛才取消了登入' };
 if (!__ARTIFACT__) hooks.halt = halt;
 const find = (id: string) => store.get(id) ?? examples.find(e => e.id === id);
-const media = matchMedia('(min-width:880px)');
+/** 電腦：對話和行程並排。手機：分頁列在最下面；中間的（平板、手機橫放）跟 iPad 一樣，分頁列在上面 */
+const media = matchMedia('(min-width:880px)'), phone = matchMedia('(max-width:640px)');
 /** 剛才在哪。手機切出去再回來，網頁常常已經被收掉重開了，要回到原本那一頁，打到一半的字也還在。
  *  一般分頁記在 sessionStorage，新開的分頁不受影響；裝在主畫面的 app 重開會換一個 session，記在 localStorage，隔太久就從首頁開始 */
 export interface Spot { id?: string | null; tab?: Tab; draft: string }
@@ -44,7 +46,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   const [open, setOpen] = useState<Open | null>(() => { const r = find(where.get() || resume.id || ''); return r ? opened({ rec: structuredClone(r), ...(r.id === resume.id && { draft: resume.draft, tab: resume.tab }) }) : null; });
   /** artifact 版是頁面自己在寫。人先去看別份的時候，那份留在背後寫完，寫好就收掉 */
   const [behind, setBehind] = useState<(Open & { id: string })[]>([]);
-  const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [acct, setAcct] = useState(false), [wide, setWide] = useState(media.matches), [toast, setToast] = useState<{ n: number; text: string; undo?: () => void } | null>(null);
+  const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [acct, setAcct] = useState(false), [wide, setWide] = useState(media.matches), [small, setSmall] = useState(phone.matches), [toast, setToast] = useState<{ n: number; text: string; undo?: () => void } | null>(null);
   const [conf, setConf] = useState<Conf | null>(null), [down, setDown] = useState(false), [model, setModel] = useState(ls.get('tpw:model') ?? ''), [canWeb, setCanWeb] = useState(false), [web, setWeb] = useState(ls.get('tpw:web') !== '0'), [canSave, setCanSave] = useState(false);
   const { me, ready, conf: met } = useCloud(), { cloud: synced, loaded } = useStore(), [ask, setAsk] = useState<{ why?: string; invite?: string; bad?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
   const session = useRef<Session | null>(null), file = useRef<HTMLInputElement>(null), snap = useRef<Spot>({ draft: '' }), stay = (s: Spot) => { snap.current = s; spot.set(s); };
@@ -52,7 +54,8 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   /** 跟主機打招呼：有哪些模型、我是誰。連不到（多半是 Tailscale 沒開）就先用這台裝置上有的 */
   const greet = useCallback(() => fetch('./api/config').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((c: Conf) => { setAway(false); setConf(c); setDown(!c.models.length); setModel(m => (c.models.includes(m) ? m : c.model)); void hello(c.login ?? null); }, () => { setAway(true); if (!cloud.ready) void hello(undefined); }), []);
   useEffect(() => { if (!away) return; const t = setInterval(() => { if (!document.hidden) void greet(); }, 15_000); return () => clearInterval(t); }, [away]);
-  useEffect(() => { const f = () => setWide(media.matches); media.addEventListener('change', f); return () => media.removeEventListener('change', f); }, []);
+  useEffect(() => { const f = () => { setWide(media.matches); setSmall(phone.matches); }; for (const m of [media, phone]) m.addEventListener('change', f); return () => { for (const m of [media, phone]) m.removeEventListener('change', f); }; }, []);
+  useEffect(chrome, []);
   // 人走開了，剛刪掉的就真的刪，回來也不能再復原
   useEffect(() => { const f = () => { if (document.hidden && store.sweep()) setToast(t => (t?.undo ? null : t)); }; document.addEventListener('visibilitychange', f); addEventListener('pagehide', f); return () => { document.removeEventListener('visibilitychange', f); removeEventListener('pagehide', f); }; }, []);
   useEffect(() => {
@@ -124,24 +127,21 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
     web: canWeb ? { on: web, toggle: () => { ls.set('tpw:web', web ? '0' : '1'); setWeb(!web); } } : null,
     models: conf ? { list: conf.models, value: model, set: (m: string) => { ls.set('tpw:model', m); setModel(m); } } : null,
   };
-  const top = (cls: string, all: ReactNode) => <header className={'top' + cls}>{all}{__ARTIFACT__ && <><claude-people /><claude-comment /><claude-share /></>}</header>;
-  const composer = <Composer value={draft} onChange={setDraft} onSend={start} busy={false} placeholder="例如：台南三天兩夜，想吃小吃" focusKey={focusKey} {...extras} />;
+  const top = (cls: string, l: ReactNode, c: ReactNode, r: ReactNode) => <header className={'top' + cls}><div className="l">{l}</div><div className="c">{c}</div><div className="r">{r}{__ARTIFACT__ && <><claude-people /><claude-comment /><claude-share /></>}</div></header>;
+  const composer = <Composer value={draft} onChange={setDraft} onSend={t => slide('push', () => start(t))} busy={false} placeholder="例如：台南三天兩夜，想吃小吃" focusKey={focusKey} {...extras} />;
   const pick = () => file.current!.click();
 
   return <Said value={toast?.text ?? ''}>
     {[...behind, ...(open ? [open] : [])].map(({ key, ...o }) => <Workspace key={key} tag={key} {...o} hidden={key !== open?.key} onDone={(id, ok) => { if (ok) setBehind(b => b.filter(x => x.key !== key)); say(`「${store.get(id)?.trip?.title ?? '行程'}」${ok ? '寫好了' : '沒寫完'}`); }} wide={wide} model={model} locked={locked} onLogin={why => setAsk({ why })} onGone={() => { store.drop(o.rec.id); home(); say('這份行程已經被刪掉，或你不在共編名單裡了'); }} web={web && canWeb} canSave={canSave} extras={extras} toast={say} session={session} onState={s => { stay(s); if (s.id) where.open(s.id); }}
       bar={b => {
-        const tabs = <Tabs list={(Object.keys(TABS) as Tab[]).filter(t => (t !== 'chat' || !wide) && (t !== 'money' || b.money))} at={wide && b.tab === 'chat' ? 'trip' : b.tab} dot={b.dot} onPick={b.setTab} />, out = __ARTIFACT__ ? '匯出' : '分享';
-        return top('', <>
-          <button className="icon" type="button" aria-label="回首頁" title="回首頁" onClick={home}><Icon n="back" /></button>
-          {wide ? <><h1 tabIndex={-1} title={b.title}>{b.title}</h1>{b.money && tabs}</> : <><h1 className="sr" tabIndex={-1}>{b.title}</h1>{tabs}</>}
-          {b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}
-          {b.share ? wide ? <button className="act out" type="button" aria-haspopup="dialog" onClick={b.share}>{out}</button> : <button className="icon" type="button" aria-label={out} aria-haspopup="dialog" onClick={b.share}><Icon n={__ARTIFACT__ ? 'down' : 'share'} /></button> : !wide && <span className="icon" />}</>);
-      }} />)}
-    {!open && <>{top(' plain', <><p className="logo"><img src={LOGO} alt="" />TripCraft</p>{conf?.login && (me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} aria-haspopup="dialog" onClick={() => setAcct(true)}><Face who={me} /></button> : ready && <button className="act" type="button" aria-haspopup="dialog" onClick={() => setAsk({})}>登入</button>)}</>)}
+        const out = __ARTIFACT__ ? '匯出' : '分享', name = <h1 tabIndex={-1} title={b.title}>{b.title}</h1>, share = b.share && (small ? <button className="icon" type="button" aria-label={out} title={out} aria-haspopup="dialog" onClick={b.share}><Icon n={__ARTIFACT__ ? 'down' : 'share'} /></button> : <button className="act out" type="button" aria-haspopup="dialog" onClick={b.share}>{out}</button>);
+        return top(small ? ' slim' : '', <><button className="icon back" type="button" aria-label="回首頁" title="回首頁" onClick={() => slide('pop', home)}><Icon n="back" /></button>{!small && name}</>, small ? name : <Tabs {...b} wide={wide} />,
+          <>{b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}{share}</>);
+      }} foot={b => small && <Tabs {...b} wide={wide} low />} />)}
+    {!open && <>{top(' plain', <p className="logo"><img src={LOGO} alt="" />TripCraft</p>, null, conf?.login && (me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} aria-haspopup="dialog" onClick={() => setAcct(true)}><Face who={me} /></button> : ready && <button className="act" type="button" aria-haspopup="dialog" onClick={() => setAsk({})}>登入</button>))}
         <main className="app" data-mode="home"><section className="chat" aria-label="開始排行程">
           {offline || away ? <div className="banner">{offline ? '沒有網路' : '連不到主機，看一下 Tailscale 有沒有連上'}。行程照樣能看、能改。</div> : down && <div className="banner">AI 連不上，行程照樣能看、能改。在主機上跑 npm run doctor 看得到原因。</div>}
-          <Home onAsk={start} onOpen={show} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || synced ? '' : conf?.login ? '還沒登入，行程只存在這台' : '行程只存在這台'} composer={wide ? composer : undefined} />
+          <Home onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || synced ? '' : conf?.login ? '還沒登入，行程只存在這台' : '行程只存在這台'} composer={wide ? composer : undefined} />
           {!wide && composer}
         </section></main></>}
     {acct && me && <Sheet title="帳號" corner onClose={() => setAcct(false)}><Account me={me} toast={say} onOut={() => setAcct(false)} /></Sheet>}
@@ -152,11 +152,26 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   </Said>;
 }
 
-/** 分頁。左右鍵也能換 */
-function Tabs(p: { list: Tab[]; at: Tab; dot: ReadonlySet<Tab>; onPick(t: Tab): void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const move = (e: KeyboardEvent, i: number) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); const k = (i + d + p.list.length) % p.list.length; p.onPick(p.list[k]); (box.current!.children[k] as HTMLElement).focus(); };
-  return <div className="seg" role="tablist" aria-label="切換" ref={box} style={{ '--n': p.list.length, '--i': p.list.indexOf(p.at) } as CSSProperties}>{p.list.map((t, i) => <button key={t} type="button" role="tab" aria-selected={p.at === t} aria-controls={'p-' + t} tabIndex={p.at === t ? 0 : -1} onKeyDown={e => move(e, i)} onClick={() => p.onPick(t)}>{TABS[t]}{p.dot.has(t) && <span className="dot"><span className="sr">（有更新）</span></span>}</button>)}</div>;
+/** 切換對話、行程、記帳。low 是手機最下面的分頁列，不然就是上面的分段控制。左右鍵也能換。電腦上對話一直都在，所以不列 */
+function Tabs(p: { tab: Tab; dot: ReadonlySet<Tab>; setTab(t: Tab): void; wide: boolean; low?: boolean }) {
+  const box = useRef<HTMLDivElement>(null), list = (Object.keys(TABS) as Tab[]).filter(t => t !== 'chat' || !p.wide), at = p.wide && p.tab === 'chat' ? 'trip' : p.tab;
+  const move = (e: KeyboardEvent, i: number) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); const k = (i + d + list.length) % list.length; p.setTab(list[k]); (box.current!.children[k] as HTMLElement).focus(); };
+  const all = <div className={p.low ? undefined : 'seg'} role="tablist" aria-label="切換" ref={box} style={{ '--n': list.length, '--i': list.indexOf(at) } as CSSProperties}>{list.map((t, i) => <button key={t} type="button" role="tab" aria-selected={at === t} aria-controls={'p-' + t} tabIndex={at === t ? 0 : -1} onKeyDown={e => move(e, i)} onClick={() => p.setTab(t)}>{p.low && <TabIcon n={t} on={at === t} />}{TABS[t]}{p.dot.has(t) && <span className="dot"><span className="sr">（有更新）</span></span>}</button>)}</div>;
+  return p.low ? <nav className="tabs">{all}</nav> : all;
+}
+
+/** 手機換頁跟系統一樣：打開的從右邊蓋上來，回去的往右邊退出去。按上一頁、從左邊緣滑的時候瀏覽器自己會動，不走這裡 */
+function slide(how: 'push' | 'pop', go: () => void) {
+  if (!document.startViewTransition || !phone.matches || calm()) return go(); const el = document.documentElement; el.dataset.nav = how; const t = document.startViewTransition(() => flushSync(go)); t.ready.catch(() => {}); void t.finished.finally(() => { delete el.dataset.nav; });
+}
+
+/** 跟系統的標題列、分頁列一樣的兩個小動作：內容捲到底下去了才露出那條線；手機打字時鍵盤會跳出來，分頁列收起來。
+    打完晚一點再放回來：按「送出」時輸入框先失去焦點，分頁列馬上出現的話，手指放開會按到它 */
+function chrome() {
+  const el = document.documentElement, /* 面板裡的不算，分頁列本來就被它蓋住 */ typing = (n: EventTarget | null) => n instanceof HTMLElement && n.matches('textarea,input:not([type=checkbox],[type=date],[type=time],[type=file])') && !n.closest('dialog'); let t = 0;
+  const down = (e: Event) => { const n = e.target; if (n instanceof HTMLElement && n.classList.contains('scroll-y')) n.toggleAttribute('data-down', n.scrollTop > 0); }, on = (e: Event) => { if (!typing(e.target) || !matchMedia('(pointer:coarse)').matches) return; clearTimeout(t); el.dataset.typing = ''; }, off = () => { clearTimeout(t); t = window.setTimeout(() => { if (!typing(document.activeElement)) delete el.dataset.typing; }, 180); };
+  document.addEventListener('scroll', down, { capture: true, passive: true }); document.addEventListener('focusin', on); document.addEventListener('focusout', off);
+  return () => { document.removeEventListener('scroll', down, { capture: true }); document.removeEventListener('focusin', on); document.removeEventListener('focusout', off); };
 }
 
 /** 放在最上層，面板開著的時候也看得到。能復原的留久一點。唸給讀螢幕的軟體聽的是畫面上另外一份一直都在的，這裡不要再唸一次 */

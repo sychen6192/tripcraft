@@ -15,17 +15,19 @@ import { Panels, verdict, type Pop } from './Panels.tsx';
 import { newId, store, type Rec, type Run } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
-import type { Say } from './ui.tsx';
+import { calm, Empty, type Say } from './ui.tsx';
 
 export type Session = { /** 是哪一次打開的 */ key: string; id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void };
 export type Tab = 'chat' | 'trip' | 'money';
+/** 畫標題列、分頁列要知道的 */
+export interface Chrome { title: string; tab: Tab; setTab(t: Tab): void; /** 哪些分頁有新東西 */ dot: ReadonlySet<Tab>; people: Person[]; /** 有行程才有得分享 */ share: (() => void) | null }
 // 每種修改對應到行程頁的哪一塊
 const BLOCK: Record<string, string> = { preTrip: '#pretrip', transport: '#transport', hotelAreas: '#hotels', budget: '#budget', reminders: '#todo', tips: '#tips', title: '.hero', destination: '.hero', startDate: '.hero' };
 function blockOf(op: Op): Omit<Focus, 'at'> | null {
   if ('insert' in op || ('set' in op && op.set === 'day')) return { sel: '.day', i: Number(op.n) - 1 };
   return 'set' in op && BLOCK[op.set] ? { sel: BLOCK[op.set], i: 0 } : null;
 }
-export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast: Say; bar(o: { title: string; tab: Tab; setTab(t: Tab): void; /** 哪些分頁有新東西 */ dot: ReadonlySet<Tab>; /** 有行程才有得記帳 */ money: boolean; people: Person[]; /** 有行程才有得分享 */ share: (() => void) | null }): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab }): void }) {
+export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast: Say; bar(o: Chrome): ReactNode; /** 手機最下面的分頁列 */ foot(o: Chrome): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab }): void }) {
   const [trip, setTripState] = useState<Trip | null>(() => (p.rec.trip ? tidy(structuredClone(p.rec.trip)) : null));
   const [chips, setChips] = useState(p.rec.chips), [example, setExample] = useState(!!p.rec.example || !!p.rec.run?.example), [status, setStatus] = useState(''), [lost, setLost] = useState(false), [cut, setCut] = useState(false), [expect, setExpect] = useState(p.rec.run?.expect ?? 0);
   const [tab, setTab] = useState<Tab>(p.tab ?? (p.rec.trip?.days.length && !p.first && !p.draft && !p.rec.run ? 'trip' : 'chat')), [dot, setDot] = useState(false), [coin, setCoin] = useState(false);
@@ -151,8 +153,8 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const back = () => { const t = past.current.pop(); if (!t || busy) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t }); save(chat.messages); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
   const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); };
-  const see = (t: Tab) => { setTab(t); if (t === 'trip') setDot(false); if (t === 'money') setCoin(false); }, money = !!trip?.days.length && !example;
-  useEffect(() => { if (tab === 'money' && !money) setTab('trip'); }, [money]);
+  // 按正在看的那一頁：行程、記帳回到最上面，對話回到最後一句
+  const see = (t: Tab) => { if (t === tab) { const b = document.querySelector(`#p-${t} .scroll-y`); b?.scrollTo({ top: t === 'chat' ? b.scrollHeight : 0, behavior: calm() ? 'auto' : 'smooth' }); } setTab(t); if (t === 'trip') setDot(false); if (t === 'money') setCoin(false); }, money = !!trip?.days.length && !example;
   const has = !!trip?.days.length; useEffect(() => { if (!has) setPop(''); }, [has]);
   const growing = busy && !p.wide && look.current.fresh && trip && expect > 1 ? { trip, total: Math.max(expect, trip.days.length) } : null;
 
@@ -160,8 +162,9 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const idea = pick ? `${/「.+」/.exec(pick)?.[0] ?? pick}想怎麼改？` : !trip?.days.length ? '例如：台南三天兩夜，想吃小吃' : money && trip.days.some(d => d.date === todayISO()) ? '想改哪裡？也能記帳：晚餐 1200' : '想改哪裡？例如第二天少一站';
 
   if (p.hidden) return null;
+  const chrome: Chrome = { title: trip?.title || '新行程', tab, setTab: see, dot: new Set<Tab>([...(dot && tab === 'chat' && !p.wide ? ['trip' as const] : []), ...(coin && tab !== 'money' ? ['money' as const] : [])]), people, share: has ? () => setPop('out') : null };
   return <>
-    {p.bar({ title: trip?.title || 'TripCraft', tab, setTab: see, dot: new Set<Tab>([...(dot && tab === 'chat' && !p.wide ? ['trip' as const] : []), ...(coin && tab !== 'money' ? ['money' as const] : [])]), money, people, share: has ? () => setPop('out') : null })}
+    {p.bar(chrome)}
     {stuck && <div className="banner" role="alert">這台裝置不讓網頁存檔，離開前先匯出。</div>}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
@@ -171,8 +174,9 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey} placeholder={idea} {...p.extras} />
       </section>
       <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onPop={setPop} toast={p.toast} />
-      {money && <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} />}
+      {money ? <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} /> : <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><Empty icon="money" title="還不能記帳">{example ? '這是範例，改成你的行程就能記。' : '行程排好就能在這裡記。'}</Empty></section>}
     </main>
+    {p.foot(chrome)}
     {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={busy} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />}
     {hand > 0 && trip && <DayEditor trip={trip} n={Math.min(hand, trip.days.length)} busy={busy} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;

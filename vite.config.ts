@@ -47,7 +47,7 @@ const packed = (): Plugin => ({
 
 // 自架版可以裝到手機桌面；artifact 只有一個檔，沒有這些
 const installable = (): Plugin => ({
-  name: 'installable', transformIndexHtml: html => html.replace('</head>', '<link rel="manifest" href="./manifest.webmanifest">\n<link rel="apple-touch-icon" href="./apple-touch-icon.png">\n<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">\n<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">\n<meta name="apple-mobile-web-app-capable" content="yes">\n</head>'),
+  name: 'installable', transformIndexHtml: html => html.replace('</head>', '<link rel="manifest" href="./manifest.webmanifest">\n<link rel="apple-touch-icon" href="./apple-touch-icon.png">\n<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">\n<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">\n<meta name="apple-mobile-web-app-capable" content="yes">\n</head>'),
 });
 
 export default defineConfig(({ mode }) => {

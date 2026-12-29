@@ -18,7 +18,7 @@ const EXTRA = `
 .day,.sec,.stop,.map-box{scroll-margin-top:12px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.acts .btn{margin-top:0;background:var(--bg-card)}
 .ed{min-height:44px;padding:4px 15px;border-radius:999px;background:var(--bg-card);color:var(--accent);font-size:15px;font-weight:600;line-height:1.3}.links .ed{background:var(--fill)}
-@media (hover:hover){.ed:hover,.acts .btn:hover{background:var(--border)}}.ed:active,.btn:active{opacity:.55}
+@media (hover:hover){.ed:hover{filter:brightness(.94)}}.ed:active,.btn:active{opacity:.55}
 .day__date{flex-grow:1}.eds{order:1;display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.eds .day__route{padding:4px 15px;border-radius:999px;background:var(--bg-card)}.day__progress{margin-left:0}
 @container trip (min-width:560px){.eds{order:0;margin-top:0}}
 .flash{border-radius:var(--radius);animation:flash 1.8s ease-out}
@@ -68,6 +68,8 @@ export class TripView {
     const box = this.host.parentElement!, top = box.getBoundingClientRect().top + 72; if (!box.clientHeight) return list[0]?.sel ?? ''; if (box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) return list.at(-1)?.sel ?? '';
     return list.findLast(s => { const n = this.q(s.sel); return n && n.getBoundingClientRect().top <= top; })?.sel ?? list[0]?.sel ?? '';
   }
+  /** 這一塊是不是整個捲到上面去了 */
+  passed(sel: string) { const n = this.q(sel), box = this.host.parentElement!; return !!n && !!box.clientHeight && n.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 4; }
   /** 捲到剛改過的地方並標一下，讓人一眼看到 AI 動了哪裡 */
   flash(sel: string, i = 0) {
     const el = this.qa(sel)[i]; if (!el) return;

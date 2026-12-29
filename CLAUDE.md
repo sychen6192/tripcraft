@@ -19,7 +19,7 @@
 - **連線斷了，主機照寫**：一輪對話是 `server/runs.ts` 裡的一份工作，有自己的代號和停止開關，跟 HTTP 連線無關。只有 `DELETE /api/chat/<代號>` 會停。同一個代號送兩次只寫一次。前端每套用一個修改就把進度記在 `Rec.run`，重新打開時整份重收、跳過套用過的。加新的「會改東西」的資料種類，`follow.ts` 的 `ACTS` 要跟著加，不然重開後會套兩次。
 - **沒有密碼**：登入只靠信裡的連結和數字（`server/ticket.ts`），或 Tailscale、Google、LINE。能不能開帳號在寄信之前就要看好。信裡的連結只能指向 `PUBLIC_URL` 或自己家裡的位址，不能用別人送來的網址。
 - 介面和文件用繁體中文、台灣用語、全形標點，講人話。提示能不寫就不寫：按鈕看得懂的，旁邊不要再解釋一次。
-- **畫面照 `DESIGN.md`**：顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
+- **畫面照 `DESIGN.md`**：它是 ui-ux-pro-max 的 Apple Native Experience 對到這個 app 的做法，要加畫面先看那張對照表，用現成的零件（`.rows`、`.fr`、`Pick`、`Toggle`、`Sheet`、`Empty`），不要另外畫一種。顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
 - **AI 寫的字也要過濾**：進行程的都經過 `shared/words.ts`（簡轉繁、台灣用語、標點、空話）。寫作的規矩在 `shared/prompt.ts`，兩邊要一致。
 
 ## 容易踩到的
@@ -36,6 +36,9 @@
 - 沒登入時帳上的自己叫 `me`，第一次上傳換成帳號的代號，登出再換回來（`rename`）。
 - `Tailscale-User-*` 標頭只在聽本機、而且不是從 Cloudflare 進來時才信。改 `auth.ts` 的 `who()` 時不要放寬。
 - 網址只能經過 `web/where.ts` 改。它會記得首頁是不是墊在底下，自己呼叫 `history` 會讓上一頁跳錯地方。
+- 手機換頁有動畫（`App.tsx` 的 `slide`），畫面是下一格才換，不是按下去當場就換。測試送出一句之後要等自己那句出現，`helpers.ts` 的 `ask` 已經會等。
+- 真的 `<select>` 是透明地蓋在整列上（`Pick`），旁邊看到的字是另外寫的。加新的選單用 `Pick`，不要自己放一個 `<select>`。
+- 往左滑的那一列（`swipe.ts`）認的是 `li:has(>.wipe)`，會動的內容要包在 `.slide` 裡。
 - 面板的 `useEffect` 不要直接回傳瀏覽器函式的結果（例如 `scrollIntoView`，新的 Chrome 會回一個 Promise），React 會把它當成收尾的函式來呼叫，整頁就壞了。
 - 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
 - `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。

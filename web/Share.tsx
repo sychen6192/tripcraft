@@ -17,7 +17,7 @@ export function Share(p: { id: string; title: string; saved: boolean; /** 行程
   const run = (x: Promise<Info>) => x.then(i => { setInfo(i); setBad(''); }, e => setBad(e.message));
   useEffect(() => { if (me && p.saved) void run(api(`trips/${p.id}/share`)); }, [me?.id, p.id, p.saved]);
   if (!conf) return null;
-  if (!me) return <section className="lk"><h3>給別人看</h3><button type="button" className="btn main" onClick={() => p.onLogin('登入後就能分享。')}>登入後產生連結</button></section>;
+  if (!me) return <section><h3>給別人看</h3><div className="rows"><button type="button" className="open do" onClick={() => p.onLogin('登入後就能分享。')}><Icon n="link" /><span className="t">登入後產生連結</span></button></div></section>;
   if (!p.saved) return <p className="lead">還在存到雲端，等一下就能分享</p>;
   const send = async (kind: 'view' | 'edit', token: string) => {
     const url = urlOf(kind, token), text = kind === 'view' ? p.title : `一起排「${p.title}」`;
@@ -26,12 +26,12 @@ export function Share(p: { id: string; title: string; saved: boolean; /** 行程
   };
   const make = async (kind: 'view' | 'edit') => { try { const i = await api<Info>(`trips/${p.id}/share`, 'POST', { role: kind }); setInfo(i); setBad(''); await send(kind, i.links[kind]!.token); } catch (e) { setBad((e as Error).message); } };
   const box = (kind: 'view' | 'edit', name: string) => {
-    const l = info?.links[kind], main = kind === 'view' ? 'btn main' : 'btn', note = l && sure === kind ? (kind === 'view' ? '收回後，這個連結就打不開了' : '收回後不能再加入，已經加入的人還在') : kind === 'edit' ? '' : [p.secret && '訂位代號也看得到', l?.seen && `看過 ${l.seen} 次`].filter(Boolean).join('　'); return <section className="lk">
+    const l = info?.links[kind], note = l && sure === kind ? (kind === 'view' ? '收回後，這個連結就打不開了' : '收回後不能再加入，已經加入的人還在') : kind === 'edit' ? '' : [p.secret && '訂位代號也看得到', l?.seen && `看過 ${l.seen} 次`].filter(Boolean).join('　'); return <section>
       <h3>{name}</h3>
-      {l ? <><input readOnly aria-label={name + '的連結'} value={urlOf(kind, l.token)} onFocus={e => e.target.select()} />
-        <div className="two"><button type="button" className={main} onClick={() => void send(kind, l.token)}>{done === kind ? <><Icon n="check" />複製好了</> : '傳出去'}</button>
-          <button type="button" className={sure === kind ? 'btn no' : 'btn'} onClick={() => (sure === kind ? (setSure(''), void run(api(`trips/${p.id}/share/${kind}`, 'DELETE'))) : setSure(kind))}>{sure === kind ? '確定收回' : '收回連結'}</button></div></>
-        : <button type="button" className={main} disabled={!info && !bad} onClick={() => void make(kind)}>{kind === 'view' ? '產生連結' : '產生邀請連結'}</button>}
+      <ul className="rows">{l ? <><li><input className="url" readOnly aria-label={name + '的連結'} value={urlOf(kind, l.token)} onFocus={e => e.target.select()} /></li>
+        <li><button type="button" className="open do" onClick={() => void send(kind, l.token)}><Icon n={done === kind ? 'check' : 'share'} /><span className="t">{done === kind ? '複製好了' : '傳出去'}</span></button></li>
+        <li><button type="button" className="open no" onClick={() => (sure === kind ? (setSure(''), void run(api(`trips/${p.id}/share/${kind}`, 'DELETE'))) : setSure(kind))}><Icon n="x" /><span className="t">{sure === kind ? '確定收回' : '收回連結'}</span></button></li></>
+        : <li><button type="button" className="open do" disabled={!info && !bad} onClick={() => void make(kind)}><Icon n={kind === 'view' ? 'link' : 'people'} /><span className="t">{kind === 'view' ? '產生連結' : '產生邀請連結'}</span></button></li>}</ul>
       {note && <p className="hint">{note}</p>}
     </section>;
   };
@@ -39,7 +39,7 @@ export function Share(p: { id: string; title: string; saved: boolean; /** 行程
   return <>
     {box('view', '給別人看')}
     {box('edit', '一起編輯')}
-    {info && info.people.length > 1 && <ul className="rows folk">{info.people.map(x => <li key={x.id}><Face who={x} /><span className="t">{x.name}{x.id === me.id ? '（你）' : ''}{x.role === 'owner' && <small>建立的人</small>}</span>
+    {info && info.people.length > 1 && <ul className="rows folk">{info.people.map(x => <li key={x.id}><Face who={x} bare /><span className="t">{x.name}{x.id === me.id ? '（你）' : ''}{x.role === 'owner' && <small>建立的人</small>}</span>
       {info.role === 'owner' && x.role !== 'owner' && <button type="button" className="sure" onClick={() => (sure === x.id ? (setSure(''), void run(api(`trips/${p.id}/people/${x.id}`, 'DELETE'))) : setSure(x.id))}>{sure === x.id ? '確定移除' : '移除'}</button>}</li>)}</ul>}
     {local && <p className="hint">這個網址只有這台電腦打得開，先用 Tailscale 的網址打開再分享</p>}
     {bad && <p className="bad" role="alert">{bad}</p>}<p className="sr" role="status">{done && '連結複製好了'}</p>

@@ -1,24 +1,25 @@
 import { useCallback, useContext, useLayoutEffect, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { calm, Icon, Said } from './ui.tsx';
+import { calm, Said } from './ui.tsx';
 
 /** 面板。手機從底下滑上來，往下拉就關；電腦上預設在正中間，corner 的貼在右上角，像從按鈕長出來的。
-    go：手機鍵盤會蓋住表單最下面的按鈕，標題旁邊再放一顆。side：標題旁邊其他要一直按得到的東西。dirty：填到一半，關掉之前先問 */
-export function Sheet(p: { title: string; onClose(): void; children: ReactNode; wide?: boolean; corner?: boolean; go?: { form: string; label: string }; side?: ReactNode; dirty?: boolean }) {
+    上面那排跟系統一樣：要填的表單左邊取消、右邊送出（go），改了就算數的右邊是完成，左邊可以放別的（side）。step 是一步一步走的，只有取消。
+    dirty：填到一半，關掉之前先問 */
+export function Sheet(p: { title: string; onClose(): void; children: ReactNode; corner?: boolean; go?: { form: string; label: string }; step?: boolean; side?: ReactNode; dirty?: boolean }) {
   const d = useRef<HTMLDialogElement>(null), said = useContext(Said), [ask, setAsk] = useState(false), latest = useRef(p); latest.current = p;
   // 先離開正在打的那一格：有些欄位是離開時才存
   const shut = useCallback(() => { (document.activeElement as HTMLElement | null)?.blur(); latest.current.onClose(); }, []), want = useCallback(() => (latest.current.dirty ? setAsk(true) : shut()), []);
   // 收掉的時候一定要經過 close()，焦點才會回到打開它的那顆按鈕
   useLayoutEffect(() => { const el = d.current!; el.showModal(); (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector('h2'))?.focus(); return () => { away(el); el.close(); }; }, []);
   usePull(d, want);
-  return <dialog className={`sheet${p.wide ? ' wide' : ''}${p.corner ? ' corner' : ''}`} ref={d} aria-label={p.title} onCancel={e => { if (e.target === d.current) { e.preventDefault(); want(); } }} onClose={e => e.target === d.current && p.onClose()} onClick={e => e.target === d.current && want()}><div className="in">
-    <header><h2 tabIndex={-1}>{p.title}</h2>{p.side}{p.go && <button className="link quick" type="submit" form={p.go.form}>{p.go.label}</button>}<button className="close" type="button" aria-label="關閉" onClick={want}><Icon n="x" /></button></header>{p.children}
+  return <dialog className={`sheet${p.corner ? ' corner' : ''}`} ref={d} aria-label={p.title} onCancel={e => { if (e.target === d.current) { e.preventDefault(); want(); } }} onClose={e => e.target === d.current && p.onClose()} onClick={e => e.target === d.current && want()}><div className="in">
+    <header><span className="l">{p.go || p.step ? <button type="button" onClick={want}>取消</button> : p.side}</span><h2 tabIndex={-1}>{p.title}</h2><span className="r">{p.go ? <button type="submit" form={p.go.form}>{p.go.label}</button> : !p.step && <button type="button" onClick={want}>完成</button>}</span></header>{p.children}
   </div><p className="sr" role="status">{said}</p>{ask && <Drop onNo={() => setAsk(false)} onYes={shut} />}</dialog>;
 }
 
 function Drop(p: { onNo(): void; onYes(): void }) {
   const d = useRef<HTMLDialogElement>(null); useLayoutEffect(() => { const el = d.current!; el.showModal(); return () => el.close(); }, []);
   return <dialog className="drop" ref={d} role="alertdialog" aria-labelledby="drop" onCancel={e => { e.preventDefault(); p.onNo(); }}><p id="drop">還沒存，要丟掉嗎？</p>
-    <div className="two"><button className="btn no" type="button" onClick={p.onYes}>丟掉</button><button className="btn main" type="button" autoFocus onClick={p.onNo}>繼續填</button></div></dialog>;
+    <div><button className="no" type="button" onClick={p.onYes}>丟掉</button><button type="button" autoFocus onClick={p.onNo}>繼續填</button></div></dialog>;
 }
 
 /** 滑出去。面板一關 React 就把它收走了，所以留一份影子來滑；畫面上的事馬上就算數，不用等它滑完。
