@@ -77,8 +77,9 @@ search() {
   if [ -n "$(get_env TAVILY_API_KEY)" ] || { [ -n "$now" ] && [ "$now" != "$SEARXNG" ]; }; then echo '  上網查證你已經設過了，沿用'; return; fi
   if ! has docker; then note '沒有 Docker，先不裝 SearXNG，營業時間就不會上網核對'; return; fi
   echo '  正在下載 SearXNG'
+  docker_ pull -q searxng/searxng:latest >/dev/null || true
   docker_ rm -f tripcraft-searxng >/dev/null 2>&1 || true
-  if docker_ run -d --quiet --pull always --name tripcraft-searxng --restart unless-stopped -p "127.0.0.1:${SEARXNG##*:}:8080" \
+  if docker_ run -d --name tripcraft-searxng --restart unless-stopped -p "127.0.0.1:${SEARXNG##*:}:8080" \
     -e SEARXNG_SECRET="$(node -p 'require("crypto").randomBytes(32).toString("hex")')" \
     -v "$DIR/searxng/settings.yml:/etc/searxng/settings.yml:ro" searxng/searxng:latest >/dev/null && wait_up "$SEARXNG" 60
   then set_env SEARXNG_URL "$SEARXNG"; echo '  SearXNG 跑起來了，會上網核對營業時間'
