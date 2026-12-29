@@ -27,7 +27,7 @@ export const config = {
   polish: env.LLM_POLISH !== 'off',
   searxng: url(env.SEARXNG_URL),
   tavily: env.TAVILY_API_KEY || undefined,
-  nominatim: url(env.NOMINATIM_URL) ?? 'https://nominatim.openstreetmap.org',
+  nominatim: env.NOMINATIM_URL === 'off' ? undefined : url(env.NOMINATIM_URL) ?? 'https://nominatim.openstreetmap.org',
   contact: env.GEOCODER_CONTACT || 'https://github.com/sychen6192/tripcraft',
   basicAuth: env.BASIC_AUTH || undefined, // 帳號:密碼
 

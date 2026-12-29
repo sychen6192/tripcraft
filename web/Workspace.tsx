@@ -186,12 +186,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
         {other && <div className="banner">{other}正在請 AI 改行程，等他改完再動</div>}
         <Log messages={chat.messages} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={() => { begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
+          doubt={trip?.doubt ?? []} onSwap={a => send(`${a.map(x => `「${x}」`).join('')}查不到，換成查得到的地方`)}
           quiz={quiz && !busy ? <AskCard key={quiz.id} qs={askOf(quiz)!} h={form} set={setForm} onGo={() => { if (!p.locked()) go(form, says(form, form.start ?? propose(form, todayISO()))); }} /> : null}
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey}
           placeholder={trip?.days.length ? money && trip.days.some(d => d.date === todayISO()) ? '想改哪裡？也能記帳：晚餐 1200' : '想改哪裡？例如：第二天太趕，少一站' : quiz ? '也可以打字：3/12，兩個人' : '例如：台南三天兩夜，想吃小吃'} {...p.extras} />
       </section>
-      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onPop={setPop} toast={p.toast} />
+      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} onPop={setPop} toast={p.toast} />
       {money && <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} />}
     </main>
     {pop && has && <Panels pop={pop} set={setPop} id={id.current} trip={trip!} busy={busy} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />}

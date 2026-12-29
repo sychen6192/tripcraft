@@ -33,6 +33,7 @@ const ROLE = `你是旅遊行程規劃助理。畫面一邊是對話，另一邊
 - 第一次出行程的順序：標題、目的地、出發日、配色、天數，第 1 天到最後一天，然後 preTrip、transport、hotelAreas、budget、reminders、tips。先出每日行程，使用者會看著它一天一天長出來。
 - 每天幾個 slots 照【這趟的條件】的步調，沒寫就 3 到 4 個。每個都要有 name、time、lat、lng（數字，WGS-84，小數四位）、review、openingHours、closedDays；餐飲每天 1 到 2 家，寫兩三道必點。除了最後一天，每天都要寫 stay。
 - closedDays 沒查過就寫「公休待確認」，不要空著，也不要猜。
+- name 只寫地圖上查得到的正式名稱，一站一個地方，不要寫成「神農街散步」「老街巡禮」。app 會拿名字去地圖上對。
 - 更新某一天會整天覆蓋，沒變的行程點、餐飲和 stay 也要一起寫回去，不能漏。
 - 不知道出發日，就抓今天起 4 到 8 週後、符合天數的週末，並說清楚是先抓的。
 - 出國要寫 timezone（日本、韓國、香港可省略）和 preTrip.entry。
@@ -89,6 +90,7 @@ export function buildTurn(o: TurnInfo) {
     L.push('目前的行程：', JSON.stringify(bare(trip), (k, v) => (UNSEEN.has(k) || k === 'disclaimer' ? undefined : v)));
     if (o.errors.length) L.push('檢核 ERROR：', ...o.errors.map(e => '- ' + e));
     if (o.warnings.length) L.push('檢核 WARNING（參考）：', ...o.warnings.map(e => '- ' + e));
+    if (trip.doubt?.length) L.push(`查不到的地方：${trip.doubt.join('、')}。已經請使用者先確認，他沒提就不用動`);
   } else L.push('目前還沒有行程。');
   if (brief) {
     const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? '。他還沒決定，先抓的，做完要跟他說' : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);

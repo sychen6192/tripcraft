@@ -7,7 +7,7 @@ import { mockLLM, sample, tainanScript, type Mock, type Step } from './mock-llm.
 // config 在 import 時就讀環境變數，所以先開假端點再載入伺服器
 let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, runAgent: typeof import('../server/agent.ts').runAgent, getModel: typeof import('../server/model.ts').getModel;
 before(async () => {
-  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools,leaky'; process.env.OSRM_URL = 'off'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
+  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools,leaky'; process.env.OSRM_URL = process.env.NOMINATIM_URL = 'off'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
   app = await (await import('../server/app.ts')).createApp({ dir: ':memory:', db: (await import('../server/db.ts')).openDB(':memory:') }); ({ runAgent } = await import('../server/agent.ts')); ({ getModel } = await import('../server/model.ts'));
 });
 after(() => llm.close());

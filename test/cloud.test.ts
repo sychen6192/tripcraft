@@ -12,7 +12,7 @@ import { mockLLM, sample, type Mock } from './mock-llm.ts';
 let llm: Mock, box: Mailbox, app: { fetch(r: Request, env?: any): Response | Promise<Response> }, db: import('../server/db.ts').DB;
 before(async () => {
   llm = await mockLLM([], { fallback: () => ({ text: '好。' }) }); box = await mailbox();
-  Object.assign(process.env, { MAIL_USER: 'trip@example.com', MAIL_PASS: 'x', MAIL_HOST: '127.0.0.1:' + box.port, LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
+  Object.assign(process.env, { MAIL_USER: 'trip@example.com', MAIL_PASS: 'x', MAIL_HOST: '127.0.0.1:' + box.port, LLM_BASE_URL: llm.url, OSRM_URL: 'off', NOMINATIM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
   const { openDB } = await import('../server/db.ts'); db = openDB(':memory:');
   app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' });
 });

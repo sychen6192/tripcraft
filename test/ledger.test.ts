@@ -8,7 +8,7 @@ let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, tickets
 const bank = createServer((q, s) => { asked.push(q.url!); if (down) return s.writeHead(503).end('x'); const cur = q.url!.split('/')[3]; if (cur === 'ZZZ') return s.writeHead(422).end('{"status":422}'); s.setHeader('content-type', 'application/json'); s.end(JSON.stringify({ date: day, base: cur, quote: 'TWD', rate: { JPY: 0.2037, KRW: 0.0231 }[cur] ?? 32.5 })); });
 before(async () => {
   await new Promise<void>(r => bank.listen(0, '127.0.0.1', r)); llm = await mockLLM();
-  Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', RATES_URL: `http://127.0.0.1:${(bank.address() as any).port}` });
+  Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', NOMINATIM_URL: 'off', RATES_URL: `http://127.0.0.1:${(bank.address() as any).port}` });
   const db = (await import('../server/db.ts')).openDB(':memory:'); app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' }); tickets = (await import('../server/ticket.ts')).makeTickets(db);
 });
 test.after(async () => { await llm.close(); bank.closeAllConnections(); bank.close(); });

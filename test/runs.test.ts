@@ -6,7 +6,7 @@ import { mockLLM, type Mock } from './mock-llm.ts';
 
 let llm: Mock, url = '', close = () => {};
 before(async () => {
-  llm = await mockLLM([], { delay: 15, fallback: () => ({ text: '慢慢寫。'.repeat(400) }) }); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen'; process.env.OSRM_URL = 'off'; process.env.LLM_POLISH = 'off';
+  llm = await mockLLM([], { delay: 15, fallback: () => ({ text: '慢慢寫。'.repeat(400) }) }); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen'; process.env.OSRM_URL = process.env.NOMINATIM_URL = 'off'; process.env.LLM_POLISH = 'off';
   const app = await (await import('../server/app.ts')).createApp({ dir: ':memory:', db: (await import('../server/db.ts')).openDB(':memory:') });
   const srv = serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch }); await new Promise(r => srv.once('listening', r)); url = `http://127.0.0.1:${(srv.address() as any).port}/api/chat`; close = () => { (srv as any).closeAllConnections(); srv.close(); };
 });

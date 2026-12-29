@@ -32,6 +32,9 @@ test('聽不準的不要亂猜：讀不懂的地名留空字串，第三天不�
   assert.equal(h('第三天鬆一點').days, undefined); assert.equal(h('兩三天就好').days, undefined);
   assert.equal(h('去沖繩，一個人一萬以內').people, undefined); assert.equal(h('10/1 日本七天').start, '2027-10-01'); assert.equal(h('10/1 日本七天').where, '日本');
   assert.equal(h('2/30 出發').start, undefined, '沒有這一天'); assert.equal(h('我朋友推薦台南').who, undefined);
+  // 「一家店」不是一家人，百貨公司不是公司
+  for (const x of ['台南三天，找一家好吃的牛肉湯', '加一家咖啡廳', '去名古屋逛百貨公司', '飯店附近有全家便利商店']) assert.equal(h(x).who, undefined, x);
+  for (const x of ['我們一家去台南', '一家大小去墾丁', '一家四口去沖繩', '全家去宜蘭']) assert.deepEqual(h(x).who, ['家人'], x); assert.deepEqual(h('公司旅遊去花蓮').who, ['同事']);
   // 全形、簡略、沒有標點都要聽得懂
   assert.deepEqual(all('３／１２出發兩個人'), { start: '2027-03-12', people: 2 }); assert.deepEqual(all(''), {});
 });

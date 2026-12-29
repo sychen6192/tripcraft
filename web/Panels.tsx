@@ -12,10 +12,10 @@ import { useStore } from './store.ts';
 import { Icon } from './ui.tsx';
 
 export type Pop = '' | 'check' | 'out' | 'look';
-/** 檢查的結果，分成三種講：互相矛盾的、還缺的、可以再看一下的 */
+/** 檢查的結果，分成四種講：互相矛盾的、還缺的、查不到的、可以再看一下的 */
 export function verdict(t: Trip | null) {
   const c = check(t), say = (missing: boolean) => [...new Set(c.errors.filter(e => lacking(e) === missing).map(plain))];
-  return { clash: say(false), lack: say(true), hints: c.warnings.map(plain) };
+  return { clash: say(false), lack: say(true), doubt: t?.doubt ?? [], hints: c.warnings.map(plain) };
 }
 /** 每種顏色叫什麼、在畫面上是哪個色（跟 shared/look.css 的主色同一組） */
 const COLORS: Record<string, [string, string]> = { ocean: ['藍', 'light-dark(#0066cc,#4aa8ff)'], forest: ['綠', 'light-dark(#1d7a34,#30db5b)'], sunset: ['橘', 'light-dark(#b84a00,#ffb340)'], blossom: ['粉', 'light-dark(#c4215a,#ff7a95)'], night: ['靛', 'light-dark(#5856d6,#a5a3ff)'], tea: ['棕', 'light-dark(#7f6545,#c2a27c)'] };
@@ -25,10 +25,10 @@ export function Panels(p: { pop: Pop; set(x: Pop): void; id: string; trip: Trip;
   const save = async (f: string, d: string) => { const m = await saveFile(f, d); if (m) p.toast(m); };
 
   if (pop === 'check') {
-    const { clash, lack, hints } = verdict(trip), all = [...clash, ...lack, ...hints];
-    return <Sheet title={clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : '沒有衝突'} onClose={shut} corner>
-      {([['互相矛盾', clash], ['還沒補齊', lack], ['可以再看一下', hints]] as const).map(([h, list]) => list.length > 0 && <Fragment key={h}><h3>{h}</h3><ul className="rows says">{list.map((s, i) => <li key={i}>{s}</li>)}</ul></Fragment>)}
-      {all.length ? <button type="button" className="btn main" disabled={p.busy} onClick={() => { shut(); p.onAsk((clash.length ? '幫我把這些衝突修好：\n' : lack.length ? '幫我把這些補好：\n' : '幫我看看這些要不要調整：\n') + all.map(s => '- ' + s).join('\n')); }}>{clash.length ? '請 AI 修' : lack.length ? '請 AI 補' : '請 AI 看看'}</button>
+    const { clash, lack, doubt, hints } = verdict(trip), all = [...clash, ...lack, ...doubt.map(x => `「${x}」查不到`), ...hints];
+    return <Sheet title={clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : doubt.length ? `${doubt.length} 處查不到` : '沒有衝突'} onClose={shut} corner>
+      {([['互相矛盾', clash], ['還沒補齊', lack], ['查不到，去之前先確認', doubt], ['可以再看一下', hints]] as const).map(([h, list]) => list.length > 0 && <Fragment key={h}><h3>{h}</h3><ul className="rows says">{list.map((s, i) => <li key={i}>{s}</li>)}</ul></Fragment>)}
+      {all.length ? <button type="button" className="btn main" disabled={p.busy} onClick={() => { shut(); p.onAsk((clash.length ? '幫我把這些衝突修好：\n' : lack.length ? '幫我把這些補好：\n' : doubt.length ? '幫我把查不到的換成查得到的，其他看看要不要調整：\n' : '幫我看看這些要不要調整：\n') + all.map(s => '- ' + s).join('\n')); }}>{clash.length ? '請 AI 修' : lack.length ? '請 AI 補' : doubt.length ? '請 AI 換掉' : '請 AI 看看'}</button>
         : <p className="lead">公休、營業時間、交通時間都對過了</p>}
     </Sheet>;
   }

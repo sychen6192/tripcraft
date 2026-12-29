@@ -6,7 +6,7 @@ import { todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
 import { ls, PAGE_KEY } from './store.ts';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 const EXTRA = `
@@ -24,6 +24,7 @@ const EXTRA = `
 .flash{border-radius:var(--radius);animation:flash 1.8s ease-out}
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
+.unsure{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}.unsure .badge{margin:0}.unsure .ed{background:none;padding-inline:0}
 .soon{margin-top:20px;padding:16px;border-radius:var(--radius);background:var(--bg-card);color:var(--text-dim);font-weight:600}
 .eg{margin-top:18px;color:var(--text-dim);font-size:15px}
 .broken{padding:24px 16px}`;
@@ -93,6 +94,10 @@ export class TripView {
     this.qa('.day').forEach((d, i) => {
       const name = `第 ${i + 1} 天`;
       const two = make('div', 'eds'); two.append(make('button', 'ed', '請 AI 改', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); const way = d.querySelector('.day__route'); if (way) two.prepend(way); d.querySelector('.day__date')?.after(two);
+      if (t.doubt) d.querySelectorAll<HTMLElement>('.stop__name, .side:not(.side--ride):not(.side--stay) h4').forEach(h => {
+        const it = h.textContent!; if (!t.doubt!.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
+        const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links'));
+      });
       d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '請 AI 改', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
     });
     this.script(t, o);

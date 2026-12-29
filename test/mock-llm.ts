@@ -42,7 +42,7 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     if (/會做什麼/.test(String(body.messages.at(-1)?.content ?? ''))) return { text: '排行程、改行程、記帳。先說要去哪、幾天。' };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
-    return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(String(body.messages[at].content))?.[1])[step] ?? { text: '好了。' };
+    const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };
   } });
 }
 
@@ -56,9 +56,9 @@ function demoMoney(prompt: string): string | null {
 }
 
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
-/** 把範例行程拆成 agent 會做的一連串工具呼叫 */
-export function tainanScript(start?: string): Step[] {
-  const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d);
+/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店 */
+export function tainanScript(start?: string, odd = false): Step[] {
+  const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d); if (odd) days[0].slots[1].name = '沒有這間咖啡館';
   return [
     { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, destination: t.destination, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
     ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),

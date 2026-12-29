@@ -8,7 +8,7 @@ import { neat, tw } from './words.ts';
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
 export type Day = Obj & { date?: string; slots: Slot[] };
-export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief };
+export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[] };
 
 export type Op =
   | { set: string; value: unknown; n?: number }
@@ -57,6 +57,9 @@ export function tidy(raw: Trip): Trip {
     // 上午下午寫錯、漏寫，看時間就知道，不用再問模型
     for (const s of d.slots) { const at = engine.parseStart(s.time), span = SPAN[s.period]; if (at !== null && !(span && at >= span[0] && at < span[1])) s.period = at < 720 ? 'morning' : at < 1050 ? 'noon' : 'evening'; }
   });
+  // 換掉、改名的就不用再提醒
+  const here = new Set(t.days.flatMap(d => [...d.slots.map(s => s.name), ...(d.dining ?? []).map((m: Obj) => m.place)])), doubt = Array.isArray(raw.doubt) ? [...new Set(raw.doubt)].filter(x => typeof x === 'string' && here.has(x)) : [];
+  if (doubt.length) t.doubt = doubt;
   return t;
 }
 
@@ -103,6 +106,8 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     days.splice(n - 1, 1); label = `拿掉第 ${n} 天`;
   } else if ('set' in op && op.set === 'brief') {
     const b = trimBrief(v); if (b) t.brief = b; else delete t.brief;
+  } else if ('set' in op && op.set === 'doubt') {
+    t.doubt = v as string[]; // 對不對由 tidy 看
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     const k = op.set, x = fit(v, engine.TRIP[k]);
     if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate') shift(t, x); t[k] = x; }
@@ -141,7 +146,7 @@ export class Turn {
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
     if ('reset' in raw) return { reset: true };
-    if ('set' in raw && raw.set === 'brief') return { set: '', value: null }; // 條件是使用者說的，模型不能改
+    if ('set' in raw && (raw.set === 'brief' || raw.set === 'doubt')) return { set: '', value: null }; // 條件是使用者說的，查不查得到是伺服器對的，模型都不能改
     // 出發日是他自己挑的，小模型偶爾會寫成別天
     if ('set' in raw && raw.set === 'startDate' && this.told && !this.start!.brief!.guess && this.start!.startDate) return { ...raw, value: this.start!.startDate };
     if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)) : raw.chips };

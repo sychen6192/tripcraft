@@ -4,12 +4,13 @@ import { history, leaked, textOf, unthink, type Msg, type Plain } from '../share
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
-import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
+import { check, tidy, Turn, type Day, type Op, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
 import { canSearch, config } from './config.ts';
 import { quick, reason } from './model.ts';
 import { timed } from './route.ts';
 import { makeTools } from './tools.ts';
+import { checker, type Checker } from './verify.ts';
 
 const ref = (f: string) => readFileSync(new URL('../skill/references/' + f, import.meta.url), 'utf8');
 const RULES = { contract: ref('page-contract.md'), guide: ref('research-guide.md') };
@@ -34,7 +35,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
     execute: async ({ writer }) => {
       const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
       let shown = ''; const status = (data: string) => { if (data && data === shown) return; shown = data || shown; writer.write({ type: 'data-status', data, transient: true }); }; // 空的是心跳，照送
-      let spoke = false, errored = false; // 這輪有沒有說出半個字、有沒有報過錯
+      let spoke = false, errored = false, atlas: Checker | undefined; // 這輪有沒有說出半個字、有沒有報過錯；地圖上對過什麼
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
       /** 聽懂了就交給畫面去寫 */
@@ -46,7 +47,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
       const withTools = async (): Promise<Turn | null> => {
         const turn = new Turn(trip, today.slice(0, 10)); turn.heard = [...past.filter(m => m.role === 'user').map(m => m.content), text].join('\n');
-        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
+        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }, (atlas = checker(turn))), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
           const content = buildTurn({ today, web: canSearch, trip: turn.trip, ...check(turn.trip), text: t, mode: 'tools' });
@@ -114,10 +115,14 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           if (mode === 'tools' && !textOnly.has(id)) { textOnly.add(id); console.warn(`[agent] ${id} 用不了 tool calling，改走文字模式`); }
           turn = await withText();
         }
-        // 文字模式寫的時候沒辦法查路線，寫完再一起對。用工具寫的當場就對過了
-        if (wrote && !signal?.aborted) for (const l of [...turn.touched]) { const n = Number(/第 (\d+) 天/.exec(l)?.[1]), d = n && turn.trip?.days[n - 1], fix = d ? await timed(d, signal) : null; if (fix) { const o = { set: 'day', n, value: fix.day }; if (turn.apply(o)) op(o); } }
+        // 文字模式寫的時候沒辦法查地點和路線，寫完再一起對。用工具寫的當場就對過了
+        if (wrote && !signal?.aborted) {
+          atlas = checker(turn); const days = [...turn.touched].map(l => Number(/第 (\d+) 天/.exec(l)?.[1])).filter(n => turn!.trip?.days[n - 1]), put = (o: Op | null) => { if (o && turn!.apply(o)) op(o); }; if (days.length) status('正在對地點和路線');
+          for (const n of days) for (const fix of [(d: Day) => atlas!.day(d, signal), (d: Day) => timed(d, signal)]) { const got = await fix(turn.trip!.days[n - 1]); if (got?.day) put({ set: 'day', n, value: got.day }); }
+          put(atlas.mark());
+        }
         if (config.polish) await polish(turn, prompt => quick(model, [{ role: 'user', content: prompt }], signal), { op, status }, () => !!signal?.aborted);
-        if (turn.did) writer.write({ type: 'data-did', data: turn.did });
+        if (turn.did) writer.write({ type: 'data-did', data: turn.did }); const lost = atlas?.lost(); if (lost?.length) writer.write({ type: 'data-doubt', data: lost });
         const bad = !spoke && !turn.touched.size && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。' : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });

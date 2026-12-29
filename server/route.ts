@@ -8,7 +8,7 @@ export type Pt = { lat: number; lng: number };
 export type Leg = { min: number; km: number } | null;
 type Profile = 'foot' | 'car';
 let rest = 0; // 連不上就先休息五分鐘，免得每寫一天都要乾等逾時
-const cache = new Map<string, Leg>(), turn = spaced(), at = (p: Pt) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`;
+const cache = new Map<string, Leg>(), turn = spaced(config.osrm), at = (p: Pt) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`;
 /** 路線服務算的是一路順暢。開車加上等車、紅燈和找路的時間；二十分鐘以上取到五分 */
 const real = (sec: number, how: Profile) => { const m = Math.max(1, Math.ceil(how === 'car' ? (sec / 60) * 1.25 + 2 : sec / 60)); return m >= 20 ? Math.round(m / 5) * 5 : m; };
 

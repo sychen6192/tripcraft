@@ -37,6 +37,7 @@ if (!done || !days.length) { console.log('沒有排出行程'); process.exit(1);
 for (const [i, d] of days.entries()) console.log(`第 ${i + 1} 天 ${d.date ?? ''}  ${d.slots.map(s => `${s.time ?? ''} ${s.name}`).join('｜')}`);
 const { errors, warnings } = check(done);
 console.log(errors.length ? `\n檢核還有 ${errors.length} 個衝突：\n` + errors.map(e => '- ' + plain(e)).join('\n') : `\n檢核通過${warnings.length ? `，${warnings.length} 個提醒` : ''}`);
+if (done.doubt?.length) console.log('查不到的地方：' + done.doubt.join('、'));
 const dull = hollow(done); if (dull.length) console.log(`還有 ${dull.length} 句寫得太空：\n` + dull.map(s => '- ' + s).join('\n'));
 writeFileSync('trip.html', engine.buildHTML(TEMPLATE, done, SCRIPT, VERSION));
 console.log('已存成 trip.html');
