@@ -53,6 +53,12 @@ test('出錯可以重試、可以停止、惡意內容不會執行', async ({ pa
   await script(page, { text: '<b onclick=1>hi</b> [x](javascript:alert(1))' + ops({ set: 'title', value: '</script><img src=x onerror=window.pwned=1>' }, { set: 'day', n: 1, value: evil }) }); await ask(page, 'z'); await idle(page); await page.waitForTimeout(200);
   expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
 });
+test('自己加一站：這裡查不到座標，說的是「要補」不是「衝突」，按一下就請 AI 補', async ({ page }) => {
+  await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('檢核通過'); await page.getByRole('button', { name: '自己排' }).first().click();
+  await page.getByLabel('加一站').fill('神農街'); await page.getByRole('button', { name: '加進來' }).click(); await expect(page.locator('li.row')).toHaveCount(4); await page.getByRole('button', { name: '關閉' }).click();
+  await page.getByRole('button', { name: '1 處要補' }).click(); await expect(page.locator('.pop li')).toHaveText(['第 1 天「神農街」還沒有座標']);
+  await script(page, { text: '補好了。' }); await page.getByRole('button', { name: '請 AI 補' }).click(); await idle(page); expect((await calls(page))[0].last).toContain('「神農街」還沒有座標');
+});
 test('匯出的行程 artifact：配色不被 Claude 的深色蓋掉，沒有外部資源，行事曆能存', async ({ page, context }) => {
   await page.locator('.home .open').first().click(); await tab(page, '行程'); await page.getByRole('button', { name: '匯出' }).click(); await page.getByRole('button', { name: '發布成 artifact' }).click(); await page.getByRole('button', { name: '下載 artifact 版' }).click();
   const f = await page.evaluate(() => (window as any).saved.at(-1)); expect(f.filename).toBe('台南 3 天 2 夜-artifact.html');

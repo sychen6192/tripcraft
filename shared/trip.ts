@@ -103,6 +103,8 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
 }
 
 export const check = (t: Trip | null, today = todayISO()) => (t?.days.length ? engine.validateTrip(t, { today }) : { errors: [], warnings: [] });
+/** 檢核說的是「少了資料」，不是「互相矛盾」。自己加的站常常還沒有座標，不要當成衝突嚇人 */
+export const lacking = (e: string) => e.startsWith('缺 ');
 
 const FIELD: Record<string, string> = { lat: '座標', lng: '座標', name: '名稱', period: '時段', openingHours: '營業時間', closedDays: '公休日', leadDays: '提前天數', timezone: '時區', kind: '種類' };
 const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結只能釘座標', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { engine } from '../shared/engine.ts';
-import { check, plain, validISO, type Op, type Trip } from '../shared/trip.ts';
+import { check, lacking, plain, validISO, type Op, type Trip } from '../shared/trip.ts';
 import { fileName, tripArtifact, tripPage } from './export.ts';
 import { saveFile } from './platform.ts';
 import { Share } from './Share.tsx';
@@ -15,7 +15,7 @@ export type Focus = { sel: string; i: number; at: number };
 export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; onPick(s: string): void; onHand(day: number): void; onLogin(why: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast(s: string): void }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), [pop, setPop] = useState<'' | 'check' | 'out' | 'artifact'>(''), [sections, setSections] = useState<Section[]>([]);
   const latest = useRef(p); latest.current = p;
-  const c = useMemo(() => check(trip), [trip]), bad = c.errors.length, saved = useStore().list.find(r => r.id === p.id)?.rev;
+  const c = useMemo(() => check(trip), [trip]), [clash, lack] = useMemo(() => { const say = (missing: boolean) => [...new Set(c.errors.filter(e => lacking(e) === missing).map(plain))]; return [say(false), say(true)]; }, [c]), hints = c.warnings.map(plain), saved = useStore().list.find(r => r.id === p.id)?.rev;
   const ics = () => { const t = latest.current.trip, s = t && engine.buildICS(t); if (s) void save(fileName(t) + '.ics', s); else p.toast('行程裡還沒有時間可以匯出'); };
   // 用 http 連內網 IP 時瀏覽器不給剪貼簿，這裡會直接丟錯
   const copy = async () => { try { await navigator.clipboard.writeText(PROMPT); p.toast('複製好了'); } catch { p.toast('這個連線不能自動複製，請手動選取下面那句'); } };
@@ -35,13 +35,12 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   return <section className="trip" aria-label="行程">
     <div className="bar">
       <nav className="jump" aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" onClick={() => { setPop(''); view.current?.go(s.sel); }}>{s.label}</button>)}</nav>
-      {has && !p.busy && <button type="button" className={'act ' + (bad ? 'err' : 'ok')} aria-expanded={pop === 'check'} onClick={() => toggle('check')}><Icon n={bad ? 'warn' : 'check'} /><span className="t">{bad ? `${bad} 處衝突` : '檢核通過'}</span></button>}
+      {has && !p.busy && <button type="button" className={'act ' + (clash.length ? 'err' : lack.length ? '' : 'ok')} aria-expanded={pop === 'check'} onClick={() => toggle('check')}><Icon n={clash.length + lack.length ? 'warn' : 'check'} /><span className="t">{clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : '檢核通過'}</span></button>}
       {has && <button type="button" className="act main" aria-expanded={pop === 'out' || pop === 'artifact'} onClick={() => toggle('out')}>{__ARTIFACT__ ? <><Icon n="down" />匯出</> : <><Icon n="share" />分享</>}</button>}
     </div>
     {has && pop === 'check' && <div className="pop">
-      {bad > 0 && <><h3>互相衝突，要修</h3><ul>{c.errors.map(e => <li key={e}>{plain(e)}</li>)}</ul></>}
-      {c.warnings.length > 0 && <><h3>可以再看一下</h3><ul>{c.warnings.map(e => <li key={e}>{plain(e)}</li>)}</ul></>}
-      {bad || c.warnings.length ? <button type="button" className="btn red" onClick={() => { setPop(''); p.onAsk('幫我把檢核抓到的問題修好：\n' + [...c.errors, ...c.warnings].map(e => '- ' + plain(e)).join('\n')); }}>請 AI 修</button>
+      {([['互相衝突，要修', clash], ['還沒補齊', lack], ['可以再看一下', hints]] as const).map(([h, list]) => list.length > 0 && <Fragment key={h}><h3>{h}</h3><ul>{list.map((s, i) => <li key={i}>{s}</li>)}</ul></Fragment>)}
+      {clash.length + lack.length + hints.length ? <button type="button" className="btn red" onClick={() => { setPop(''); p.onAsk((clash.length ? '幫我把檢核抓到的問題修好：\n' : '幫我把這些補好：\n') + [...clash, ...lack, ...hints].map(s => '- ' + s).join('\n')); }}>請 AI {clash.length ? '修' : '補'}</button>
         : <p style={{ margin: 0 }}>公休日、營業時間、時間順序和交通時間都對過了，沒有互相矛盾。店家的實際營業狀況仍以官方公告為準。</p>}
     </div>}
     {has && pop === 'out' && <div className="pop">

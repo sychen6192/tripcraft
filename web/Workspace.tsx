@@ -1,7 +1,7 @@
 import { useChat } from '@ai-sdk/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { didOf, type Msg } from '../shared/chat.ts';
-import { applyOp, check, tidy, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, check, lacking, tidy, type Op, type Trip } from '../shared/trip.ts';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
@@ -93,7 +93,7 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
   const edit = (op: Op) => {
     const r = live.current && !busy ? applyOp(live.current, op) : null; if (!r) return;
     setTrip(r.trip); setExample(false); state.current.example = false; link.current?.push(op); save(chat.messages);
-    if ('set' in op && op.set === 'startDate') { const n = check(r.trip).errors.length; p.toast(n ? `改好了，但有 ${n} 處互相衝突` : '出發日改好了'); }
+    if ('set' in op && op.set === 'startDate') { const n = check(r.trip).errors.filter(e => !lacking(e)).length; p.toast(n ? `改好了，但有 ${n} 處互相衝突` : '出發日改好了'); }
   };
   /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原 */
   const [hand, setHand] = useState(0);
