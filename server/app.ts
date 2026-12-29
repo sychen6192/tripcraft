@@ -5,6 +5,7 @@ import { basicAuth } from 'hono/basic-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { textOf, type Msg } from '../shared/chat.ts';
 import { fit } from '../shared/fit.ts';
 import { aboutMoney, readScene } from '../shared/money-talk.ts';
@@ -18,7 +19,7 @@ import { makeGate, makeLimit, spend } from './gate.ts';
 import { privacyPage, termsPage } from './legal.ts';
 import { canMail, sendLogin, whyNot } from './mail.ts';
 import { getModel, listModels, pickModel } from './model.ts';
-import { CSP, etag, GONE, tripPage } from './page.ts';
+import { CSP, etag, GONE, homePage, tripPage } from './page.ts';
 import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
@@ -157,6 +158,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.get('/api/chat/:run', async c => { const r = await theirs(c); return r ? runs.listen(r, Math.max(0, Number(c.req.query('from')) || 0)) : lost(c); });
   app.get('/api/chat/:run/state', async c => { const r = await theirs(c); return r ? c.json({ done: r.done }) : lost(c); });
   app.delete('/api/chat/:run', async c => { const r = await theirs(c); r?.stop.abort(); return c.json({ ok: !!r }); });
+  const { publicUrl } = config, index = './dist/index.html'; if (publicUrl && existsSync(index)) app.get('/', c => c.html(homePage(readFileSync(index, 'utf8'), publicUrl), 200, { 'cache-control': 'no-cache' }));
   // 檔名有雜湊的可以一直快取；首頁和 sw.js 不行，不然更新後會去抓已經不存在的檔案
   app.use('*', serveStatic({ root: './dist', precompressed: true, onFound: (path, c) => { c.header('cache-control', path.includes('assets') ? 'public, max-age=31536000, immutable' : 'no-cache'); } }));
   return app;

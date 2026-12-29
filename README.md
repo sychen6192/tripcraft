@@ -149,7 +149,7 @@ MAIL_PASS=xxxx xxxx xxxx xxxx
 LOGIN=required            # 登入才能請 AI 排
 SIGNUP_CODE=自己想一個     # 第一次登入要填，拿邀請連結來的人不用
 DAILY_LIMIT=30            # 每人每天請 AI 幾次
-PUBLIC_URL=https://你的網址
+PUBLIC_URL=https://你的網址 # 首頁和邀請連結貼到 LINE 也才有圖
 # MAIL_USER、MAIL_PASS 也要填，朋友才收得到登入信
 ```
 
