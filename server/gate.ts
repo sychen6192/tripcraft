@@ -25,11 +25,17 @@ export function spend(db: DB, who: string, limit: number, day = new Date().toISO
   const had = Number(db.prepare('select n from used where who=? and day=?').get(who, day)?.n ?? 0); if (limit && had >= limit) return false;
   db.prepare('insert into used (who, day, n) values (?,?,1) on conflict do update set n=n+1').run(who, day); return true;
 }
-/** 一段時間（秒）內最多幾次。還可以就回 0 並記一次，超過就回還要等幾秒 */
-export function makeLimit() {
+/** 一戶的 IPv6 是一整段，換個尾巴又是一個新的，所以只看前半段；IPv4 照原樣 */
+export function netOf(ip: string): string {
+  const v4 = /(?:^|:)(\d+(?:\.\d+){3})$/.exec(ip)?.[1]; if (v4 || !ip.includes(':')) return v4 ?? ip;
+  const [a, b] = ip.split('%')[0].split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : [], gap = b === undefined ? 0 : 8 - head.length - tail.length;
+  return [...head, ...Array<string>(Math.max(0, gap)).fill('0'), ...tail].slice(0, 4).map(x => (parseInt(x, 16) || 0).toString(16)).join(':') + '::';
+}
+/** 一段時間（秒）內最多幾次。還可以就回 0 並記一次，超過就回還要等幾秒。記太多了就忘掉最久沒來的，不能整批忘掉 */
+export function makeLimit(room = 20_000) {
   const all = new Map<string, number[]>();
   return Object.assign((key: string, max: number, per: number): number => {
-    const now = Date.now(), had = (all.get(key) ?? []).filter(t => now - t < per * 1000); if (all.size > 5000) all.clear();
-    if (had.length >= max) return Math.ceil((had[0] + per * 1000 - now) / 1000); all.set(key, [...had, now]); return 0;
+    const now = Date.now(), had = (all.get(key) ?? []).filter(t => now - t < per * 1000), over = had.length >= max; all.delete(key); all.set(key, over ? had : [...had, now]); if (all.size > room) all.delete(all.keys().next().value!);
+    return over ? Math.ceil((had[0] + per * 1000 - now) / 1000) : 0;
   }, { /** 沒做成，最近這一次不算 */ undo: (key: string) => void all.get(key)?.pop() });
 }

@@ -12,8 +12,8 @@ const turn = spaced(config.nominatim);
 
 // 小模型常把「營業時間」「必吃」一起丟進來，地點資料庫裡當然找不到
 const NOISE = /營業時間|開賣時間|公休日?|菜單|門票|票價|必吃|推薦|美食|小吃|20\d\d年?/g;
-/** near 有給就只找那附近（三十幾公里內），名字後面不用再加城市 */
-export async function locate(raw: string, signal?: AbortSignal, near?: Pt): Promise<Spot[]> {
+/** near 有給就只找那附近（三十幾公里內），名字後面不用再加城市。later 是可以排在後面的 */
+export async function locate(raw: string, signal?: AbortSignal, near?: Pt, later = false): Promise<Spot[]> {
   if (!config.nominatim) return [];
   const q = raw.replace(NOISE, ' ').replace(/\s+/g, ' ').trim() || raw.trim(), at = near && [near.lat, near.lng].map(x => Math.round(x * 10) / 10), key = q.toLowerCase() + (at ? '@' + at : ''), hit = cache.get(key);
   if (hit) return hit;
@@ -31,8 +31,9 @@ export async function locate(raw: string, signal?: AbortSignal, near?: Pt): Prom
     if (cache.size > 2000) cache.clear();
     cache.set(key, out);
     return out;
-  });
+  }, signal, later);
 }
 /** 給模型和畫面看的，不用帶那兩樣 */
 export const lean = ({ also, box, ...p }: Spot): Place => p;
-export const searchPlace = async (raw: string, signal?: AbortSignal) => (await locate(raw, signal)).map(lean);
+/** 使用者在畫面上自己查的 */
+export const searchPlace = async (raw: string, signal?: AbortSignal) => (await locate(raw, signal, undefined, true)).map(lean);

@@ -30,7 +30,7 @@ const count = (sql: string, ...x: string[]) => Number(db.prepare(sql).get(...x)!
 test('隱私權、條款：不用登入；照實際接的服務寫，自架的不列，填的字不會變成程式；公開網址只看得到分享頁', async () => {
   const p = await call(null, 'GET', '/privacy'), t = await call(null, 'GET', '/terms');
   for (const x of [p, t]) { assert.equal(x.status, 200); assert.match(x.text, /小島&#60;b&#62;旅遊經營/); assert.match(x.text, /href="mailto:hi@example\.com"/); assert.doesNotMatch(x.text, /undefined|null|false|NaN|\[object/); }
-  for (const s of ['nominatim.openstreetmap.org', 'open-meteo.com', 'Tavily', 'tiles.example.com', '模型是自己架的', '下載我的資料', '刪除帳號', '備份裡最多再留 14 天']) assert.ok(p.text.includes(s), s); assert.doesNotMatch(p.text, /127\.0\.0\.1|查匯率|查走路/, '自架的沒有送出去，關掉的沒有在用');
+  for (const s of ['nominatim.openstreetmap.org', 'open-meteo.com', 'Tavily', 'tiles.example.com', '模型是自己架的', '下載我的資料', '刪除帳號', '只留最近 14 份']) assert.ok(p.text.includes(s), s); assert.doesNotMatch(p.text, /127\.0\.0\.1|查匯率|查走路/, '自架的沒有送出去，關掉的沒有在用');
   assert.match(t.text, /AI 會寫錯/); for (const x of ['/privacy', '/terms']) assert.equal((await call(null, 'GET', x, undefined, { 'x-forwarded-host': 'share.example', 'x-forwarded-proto': 'https' })).status, 404, x);
 });
 test('安全標頭：自己的頁面只跑自己的程式、不能被框進別的網站；帳號的資料不留在快取', async () => {
@@ -59,12 +59,27 @@ test('刪帳號：自己的都不見；一起編的留給最早加入的人，�
   assert.equal((await call(null, 'GET', '/t/' + token)).status, 200, '分享出去的連結跟著行程走'); assert.equal((await call(wang, 'GET', '/api/trips/bye-wang/share')).json.people.length, 1); assert.equal((await call(wang, 'GET', '/api/trips/bye-co')).json.role, 'edit');
   const back = await signUp('小明', ming.email); assert.notEqual(back.id, ming.id); assert.deepEqual((await call(back, 'POST', '/api/trips/sync', {})).json.list, []);
 });
-test('一個人不能把大家卡住：最多同時寫三份、一分鐘查六十次，別人不受影響；刪了帳號，寫到一半的也停', async () => {
+test('一個人不能把大家卡住：最多同時寫三份、一分鐘查三十次，別人不受影響；刪了帳號，寫到一半的也停', async () => {
   const ming = await signUp('小明'), mei = await signUp('小美'), ask = (me: Me, i: number) => app.fetch(new Request(at + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json', origin: at, cookie: me.cookie }, body: JSON.stringify({ run: `pub-run-${me.id.slice(0, 8)}-${i}-0123456789`, messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() }) }));
   const got = []; for (let i = 0; i < 4; i++) got.push(await ask(ming, i)); assert.deepEqual(got.map(r => r.status), [200, 200, 200, 429]); assert.match((await got[3].json()).error, /等寫好一份再送/); const other = await ask(mei, 0); assert.equal(other.status, 200);
   const cut = llm.cut; assert.equal((await call(ming, 'DELETE', '/api/me')).status, 200); for (let i = 0; i < 40 && llm.cut === cut; i++) await new Promise(r => setTimeout(r, 25)); assert.equal(llm.cut, cut + 1); assert.match(await other.text(), /慢慢寫。/, '排在後面的人接著輪到');
-  for (let i = 0; i < 60; i++) assert.equal((await call(mei, 'GET', '/api/places?q=')).status, 200); for (const [m, p, b] of [['GET', '/api/places?q=', undefined], ['GET', '/api/rate/JPY', undefined], ['POST', '/api/route', { day: { slots: [] } }]] as const) assert.equal((await call(mei, m, p, b)).status, 429, p);
+  for (let i = 0; i < 30; i++) assert.equal((await call(mei, 'GET', '/api/places?q=')).status, 200); for (const [m, p, b] of [['GET', '/api/places?q=', undefined], ['GET', '/api/rate/JPY', undefined], ['POST', '/api/route', { day: { slots: [] } }]] as const) assert.equal((await call(mei, m, p, b)).status, 429, p);
   assert.equal((await call(await signUp('老王'), 'GET', '/api/places?q=')).status, 200);
+});
+test('查地點排隊：AI 要查的先走，等到一半不要的就離開，不佔時間', async () => {
+  const { spaced } = await import('../server/polite.ts'), turn = spaced('http://map.lan'), did: string[] = [], job = (n: string) => async () => void did.push(n), quit = new AbortController(); let go = () => {};
+  const first = turn(() => new Promise<void>(ok => { go = ok; })), a = turn(job('畫面 1'), undefined, true), gone = turn(job('走掉的'), quit.signal, true), b = turn(job('畫面 2'), undefined, true), ai = turn(job('AI')), bad = turn(async () => { throw new Error('壞了'); }); await Promise.resolve();
+  quit.abort(); await assert.rejects(gone); await assert.rejects(turn(job('一來就不要的'), quit.signal)); go(); await assert.rejects(bad, /壞了/); await Promise.all([first, a, b, ai]); assert.deepEqual(did, ['AI', '畫面 1', '畫面 2']);
+  // 公用站隔一秒：已經走掉的不用等
+  const slow = spaced('https://nominatim.openstreetmap.org'), t = performance.now(); await Promise.allSettled(Array.from({ length: 5 }, () => slow(job('x'), quit.signal))); await slow(job('y')); assert.ok(performance.now() - t < 500);
+});
+test('算次數：IPv6 換尾巴還是同一戶；擠進很多人時，正在超量的那個不會被忘掉；反向代理在別的容器要自己說', async () => {
+  const { makeLimit, netOf } = await import('../server/gate.ts'), { config } = await import('../server/config.ts');
+  for (const [ip, want] of [['203.0.113.5', '203.0.113.5'], ['::ffff:203.0.113.5', '203.0.113.5'], ['2001:db8:1:2::1', '2001:db8:1:2::'], ['2001:0db8:1:2:aaaa:bbbb:cccc:dddd', '2001:db8:1:2::'], ['2001:db8::5', '2001:db8:0:0::'], ['fe80::1%eth0', 'fe80:0:0:0::'], ['::1', '0:0:0:0::'], ['', '']]) assert.equal(netOf(ip), want, ip);
+  const often = makeLimit(3); assert.equal(often('a', 1, 60), 0); for (const k of ['b', 'c', 'd', 'e', 'f']) { assert.ok(often('a', 1, 60) > 0, k); assert.equal(often(k, 1, 60), 0); } assert.equal(often('b', 1, 60), 0, '太久沒來的就忘了');
+  const from = async (peer: string, ip: string) => (await (app as any).fetch(new Request(at + '/api/places?q=', { headers: { 'x-forwarded-for': ip } }), { incoming: { socket: { remoteAddress: peer } } })).status, spin = async (peer: string, ip: (i: number) => string) => { let s = 0; for (let i = 0; i < 31; i++) s = await from(peer, ip(i)); return s; };
+  assert.equal(await spin('127.0.0.1', i => `2001:db8:7:7::${i}`), 429); assert.equal(await spin('127.0.0.1', i => `198.51.100.${i}`), 200); assert.equal(await spin('172.18.0.1', i => `198.51.100.${i}`), 429, '沒說的話，外面轉達的不信'); config.trustProxy = true;
+  try { assert.equal(await spin('::ffff:172.18.0.1', i => `198.51.101.${i}`), 200); assert.equal(await spin('203.0.113.9', i => `198.51.102.${i}`), 429, '不是內網來的還是不信'); } finally { config.trustProxy = false; }
 });
 test('沒登入的人只記 IP，過了那天就刪掉；登入的人次數留著；過期的登入信不留信箱', async () => {
   const { fade, spend } = await import('../server/gate.ts'); spend(db, 'ip:203.0.113.5', 0, '2027-01-01'); spend(db, 'someone', 0, '2027-01-01'); fade(db, '2027-01-01'); assert.equal(count("select count(*) n from used where who='ip:203.0.113.5'"), 1); fade(db, '2027-01-02'); assert.equal(count("select count(*) n from used where who='ip:203.0.113.5'"), 0); assert.equal(count("select count(*) n from used where who='someone'"), 1);

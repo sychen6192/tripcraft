@@ -15,7 +15,7 @@ import { DOWN, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
 import { canSearch, config, isHome } from './config.ts';
 import { openDB, type DB } from './db.ts';
-import { makeGate, makeLimit, spend } from './gate.ts';
+import { makeGate, makeLimit, netOf, spend } from './gate.ts';
 import { privacyPage, termsPage } from './legal.ts';
 import { canMail, sendLogin, whyNot } from './mail.ts';
 import { getModel, listModels, pickModel } from './model.ts';
@@ -32,8 +32,8 @@ const originOf = (c: Context) => config.publicUrl ?? seenAt(c);
 /** 登入信裡的連結要開在哪。沒設 PUBLIC_URL 時，網址是連進來的人說的，亂填的話連結會把人帶去別的網站，所以只信家裡的 */
 const linkable = (c: Context) => config.publicUrl ?? (isHome(new URL(seenAt(c)).hostname) ? seenAt(c) : '');
 const OPEN = /^\/api\/auth\/(mail-in|sign-in\/social|callback\/\w+|sign-out|error)$/;
-/** 誰連進來的，算次數用。轉達的位址只信同一台上的反向代理，而且只看它自己加的最後一個，前面的都可能是假的 */
-const ipOf = (c: Context) => { const peer: string = c.env?.incoming?.socket?.remoteAddress ?? '::1'; return (/^(::1$|(::ffff:)?127\.)/.test(peer) && c.req.header('x-forwarded-for')?.split(',').at(-1)!.trim()) || peer; };
+/** 誰連進來的，算次數用。轉達的位址只信同一台上的反向代理（TRUST_PROXY 開了，內網來的也信），而且只看它自己加的最後一個，前面的都可能是假的 */
+const ipOf = (c: Context) => { const peer: string = c.env?.incoming?.socket?.remoteAddress ?? '::1', near = /^(::1$|(::ffff:)?127\.)/.test(peer) || (config.trustProxy && isHome(peer.replace(/^::ffff:/, ''))); return netOf((near && c.req.header('x-forwarded-for')?.split(',').at(-1)!.trim()) || peer); };
 
 /** app 自己的頁面：程式只跑自己的，不能被別的網站框進去。圖磚、大頭貼、照片從各處來，所以圖片放寬 */
 const OWN = ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' https: data: blob:${config.tiles ? ' ' + new URL(config.tiles.url.replace(/\{\w+\}/g, 'x')).origin : ''}`, "font-src 'self' data:", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
@@ -121,7 +121,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   /** 次數算在誰頭上 */
   const tag = (me: User | null, c: Context) => me?.id ?? 'ip:' + ipOf(c);
   /** 查詢服務大家排同一條隊，一個人狂按，別人的行程就卡住 */
-  const refuse = async (c: Context) => { const ok = await allowed(c); return !ok ? login(c) : often('look:' + tag(ok.me, c), 60, 60) ? c.json({ error: '查太快了，等一分鐘再來' }, 429) : null; };
+  const refuse = async (c: Context) => { const ok = await allowed(c); return !ok ? login(c) : often('look:' + tag(ok.me, c), 30, 60) ? c.json({ error: '查太快了，等一分鐘再來' }, 429) : null; };
   app.get('/api/places', async c => {
     const no = await refuse(c); if (no) return no; const q = (c.req.query('q') ?? '').trim().slice(0, 80); if (!q) return c.json([]);
     try { return c.json(await searchPlace(q, c.req.raw.signal)); } catch { return c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502); }

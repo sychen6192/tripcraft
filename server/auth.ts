@@ -64,7 +64,7 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
   const pick = (u: any): User => ({ id: u.id, name: u.name, email: u.email, image: u.image });
 
   async function fromTailscale(login: string, name: string, image: string | null): Promise<User> {
-    const had = seen.get(login); if (had) return had;
+    const had = seen.get(login); if (had && db.prepare('select 1 from "user" where id=?').get(had.id)) return had; // 可能在終端機被刪了，那是另一個程式，這邊不會知道
     const old = (await inner.findUserByEmail(login.toLowerCase()))?.user;
     if (old && !old.emailVerified) await prove(inner, old.id);
     const u = pick(old ?? (await inner.createUser({ email: login.toLowerCase(), name: name || login.split('@')[0], image, emailVerified: true }, { method: 'tailscale' } as any)));
