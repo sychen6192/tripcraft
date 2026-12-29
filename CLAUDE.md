@@ -24,7 +24,7 @@
 - **沒有密碼**：登入只靠信裡的連結和數字（`server/ticket.ts`），或 Tailscale、Google、LINE。能不能開帳號在寄信之前就要看好。信裡的連結只能指向 `PUBLIC_URL` 或自己家裡的位址，不能用別人送來的網址。放不了連結的時候，畫面、紀錄和 `doctor` 都要講出來，不要悄悄只寄數字。
 - 介面和文件用繁體中文、台灣用語、全形標點，講人話。提示能不寫就不寫：按鈕看得懂的，旁邊不要再解釋一次。
 - **畫面照 `DESIGN.md`**：它是 ui-ux-pro-max 的 Apple Native Experience 對到這個 app 的做法，要加畫面先看那張對照表，用現成的零件（`.rows`、`.fr`、`Pick`、`PickWhen`、`Toggle`、`Sheet`、`Drop`、`Empty`），不要另外畫一種。顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
-- **AI 寫的字也要過濾**：進行程的都經過 `shared/words.ts`（簡轉繁、台灣用語、標點、空話）。寫作的規矩在 `shared/prompt.ts`，兩邊要一致。
+- **AI 寫的字也要過濾**：進行程的都經過 `shared/words.ts`（簡轉繁、台灣用語、標點、空話），對話開頭和收尾的客套話也在那裡拿掉。寫作的規矩在 `shared/prompt.ts`，兩邊要一致：不准寫的空話只列在 `CLICHE`，兩份提示詞共用，多加一個就要讓 `EMPTY` 抓得到，測試會對。模型改不出來的時候，寧可留著空話，也不要把同一句裡的事實一起刪掉。
 
 ## 容易踩到的
 

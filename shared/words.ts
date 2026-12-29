@@ -19,8 +19,8 @@ const CONTEXT: [RegExp, string][] = [
 /** 中國用語 → 台灣用語。只收換了一定對的；「水平」「支持」「通過」這種要看上下文的，交給提示詞去管 */
 const TERMS: [RegExp, string][] = [
   [/(?<=[什怎這那多])么/g, '麼'], [/短視頻/g, '短影片'], [/視頻通話/g, '視訊通話'], [/視頻/g, '影片'], [/高質量/g, '高品質'], [/質量/g, '品質'], [/信息/g, '資訊'], [/網絡/g, '網路'], [/軟件/g, '軟體'], [/硬件/g, '硬體'], [/屏幕/g, '螢幕'], [/默認/g, '預設'], [/人工智能/g, '人工智慧'], [/智能手機/g, '智慧型手機'],
-  [/性價比/g, 'CP 值'], [/打車(?![窗門身])/g, '叫車'], [/出租車/g, '計程車'], [/公交車?站/g, '公車站'], [/公交車?/g, '公車'], [/堵車/g, '塞車'], [/早高峰/g, '早上尖峰'], [/晚高峰/g, '傍晚尖峰'], [/高峰期/g, '尖峰時段'], [/自駕遊(?![玩客])/g, '自駕'], [/大巴車?(?!黎)/g, '遊覽車'],
-  [/充電寶/g, '行動電源'], [/二維碼/g, 'QR code'], [/短信/g, '簡訊'], [/移動支付/g, '行動支付'], [/方便面|方便麵/g, '泡麵'], [/三文魚/g, '鮭魚'], [/西紅柿/g, '番茄'], [/菠蘿(?!麵?包|油)/g, '鳳梨'], [/酸奶/g, '優格'], [/外賣/g, '外送'], [/衛生間/g, '洗手間'], [/(?<!風)景區/g, '景點'],
+  [/性價比/g, 'CP 值'], [/(?<!滴滴)打車(?![窗門身])/g, '叫車'], [/出租車/g, '計程車'], [/公交車?站/g, '公車站'], [/公交車?/g, '公車'], [/堵車/g, '塞車'], [/早高峰/g, '早上尖峰'], [/晚高峰/g, '傍晚尖峰'], [/高峰期/g, '尖峰時段'], [/自駕遊(?![玩客])/g, '自駕'], [/大巴車?(?!黎)/g, '遊覽車'],
+  [/充電寶/g, '行動電源'], [/二維碼/g, 'QR code'], [/短信/g, '簡訊'], [/移動支付/g, '行動支付'], [/方便面|方便麵/g, '泡麵'], [/三文魚/g, '鮭魚'], [/西紅柿/g, '番茄'], [/菠蘿(?!麵?包|油)/g, '鳳梨'], [/酸奶/g, '優格'], [/(?<!美團)外賣/g, '外送'], [/衛生間/g, '洗手間'], [/(?<!風)景區/g, '景點'],
   [/立馬/g, '馬上'], [/靠譜/g, '可靠'], [/接地氣/g, '親切'], [/小夥伴們?/g, '朋友'], [/(入住|回到?|返回|訂|住|這[間家]|[一哪][間家])酒店/g, '$1飯店'], [/周(?=[一二三四五六日末])/g, '週'],
 ];
 const re = (s: string) => new RegExp(s.replaceAll('@', '\\u3400-\\u9fff'), 'g');
@@ -38,14 +38,23 @@ export function trad(s: string): string {
 }
 /** 一段給人看的文字：台灣用字、全形標點、不要表情符號。網址原封不動 */
 export function tw(s: string): string {
-  const bare = s.replace(EMOJI, ''), clean = bare === s ? s : bare.replace(/([^\S\n])[^\S\n]+/g, '$1').replace(/^[^\S\n]+(?=\S)(?![-*])|[^\S\n]+$/gm, '');
+  const bare = s.replace(/[^\S\n]*➡\ufe0f?[^\S\n]*/g, ' → ').replace(EMOJI, ''), clean = bare === s ? s : bare.replace(/([^\S\n])[^\S\n]+/g, '$1').replace(/^[^\S\n]+(?=\S)(?![-*])|[^\S\n]+$/gm, '');
   return clean.split(/(https?:\/\/[^\s）」]+)/).map((x, i) => (i % 2 ? x : [...TERMS, ...MARKS].reduce((t, [a, b]) => t.replace(a, b), trad(x)))).join('');
 }
+/** 對話開頭的客套話：答應一聲、稱讚、預告。「沒問題」「當然可以」有時就是答案，後面接著說他做了什麼才拿掉；預告裡有講到內容的也留著 */
+const HI = new RegExp('^(?:\\s*(?:' + [
+  '(?:好的|收到|了解)[，！。～~]+', '(?:沒問題|當然可以|當然)[，！。～~]+(?=\\s*(?:我(?:已經|已|就|會|先|來|把|幫|替|馬上)|以下|這就|馬上|已經(?:幫|把|為|替|改|排|換|加|調)))',
+  '太[棒好讚]了[，！。～~]+(?:[^，。！？\\n]{0,16}是(?:一?個)?(?:很|非常|超)?(?:棒|好|不錯|完美|理想)的?(?:選擇|主意|想法|目的地|地方|決定)[，！。～~]+)?', '(?:這是(?:一?個)?)?(?:很)?好問題[，！。]+',
+  '(?:以下|這)(?:就)?是我?(?:[為幫替][你您]|[你您]的)[^，。！？：\\n]{0,24}(?:行程|規劃|安排|計畫|旅程|版本|建議|重點|內容)(?:表|如下)?(?:[！。：～~]+|，(?=希望|祝))',
+  '[根依照按][據照]?[你您](?:的|提供的|給的)(?:需求|條件|要求|喜好|想法|偏好)，?我?(?:已經|已)?[為幫替][你您](?:安排|規劃|設計|整理|準備|排)(?:了|好了?|出)?(?:(?:以下|下面|這|一)[^，。！？：\\n]{0,20}|[^，。！？：\\n]{0,12}天[^，。！？：\\n]{0,8})(?:行程|規劃|安排|計畫|旅程|版本)(?:表|如下)?[！。：～~]+',
+].join('|') + '))+\\s*');
 /** 對話收尾的客套話，整句拿掉 */
-const BYE = /(?<=^|[。！？!?\n])[^\S\n]*(?:祝(?:你|您|大家|兩位)?[^。！？!?\n]{0,24}(?:愉快|順利|開心|平安|回憶)|希望(?:這|能|對|你|您)[^。！？!?\n]{0,30}(?:幫助|喜歡|愉快|開心|回憶)|(?:如果)?(?:你|您)?(?:還)?有(?:任何|其他|什麼)[^。！？!?\n]{0,16}(?:問題|需要|需求|想法|想調整)[^。！？!?\n]{0,24}(?:說|我|問|提出|詢問)|(?:隨時)[^。！？!?\n]{0,12}(?:告訴我|跟我說|問我|找我))[^。！？!?\n]{0,6}[。！？!?～~]*/g;
-export const chat = (s: string) => { const t = tw(s); return t.replace(BYE, '').replace(/\n{3,}/g, '\n\n').trim() || t.trim(); };
+const BYE = /(?<=^|[。！？!?\n])[^\S\n]*(?:祝(?:你|您|大家|兩位)?[^。！？!?\n]{0,24}(?:愉快|順利|開心|平安|回憶)|希望(?:這|能|對|你|您)[^。！？!?\n]{0,30}(?:幫助|喜歡|愉快|開心|回憶)|期待(?:你|您)[^。！？!?\n]{0,24}(?:旅程|旅行|旅途|之旅)|(?:如果)?(?:你|您)?(?:還)?有(?:任何|其他|什麼)[^。！？!?\n]{0,16}(?:問題|需要|需求|想法|想調整)[^。！？!?\n]{0,24}(?:說|我|問|提出|詢問)|(?:隨時)[^。！？!?\n]{0,12}(?:告訴我|跟我說|問我|找我))[^。！？!?\n]{0,6}[。！？!?～~]*/g;
+export const chat = (s: string) => { const t = tw(s); return t.replace(HI, '').replace(BYE, '').replace(/\n{3,}/g, '\n\n').trim() || t.trim(); };
 
 // —— 空話 ——
+/** 跟模型說不准寫的。排行程和重寫的提示詞都用這一串，下面的 EMPTY 要抓得到裡面每一個 */
+export const CLICHE = '必訪、不容錯過、流連忘返、充滿⋯⋯氣息、感受⋯⋯魅力、完美結合、絕佳去處、不僅⋯⋯更⋯⋯、⋯⋯之旅、歷史悠久、令人難忘、值得一提的是、這意味著、深受⋯⋯喜愛、廣受好評、展現了⋯⋯、體現了⋯⋯、一探究竟、盡收眼底、一覽無遺、心曠神怡、古色古香、大快朵頤、細細品味、別有一番風味、新舊交融、為⋯⋯揭開序幕、增添色彩、靈魂所在、打卡聖地';
 /** 換到哪個景點都說得通的話。有這種句子就請模型重寫 */
 const EMPTY: RegExp[] = [
   /必[訪遊去逛]|不[容可]錯過|不能錯過|千萬別錯過|絕對值得|值得一[遊去訪看]|流連忘返|美不勝收|目不暇給|應有盡有|名不虛傳|歷久不衰|遠近馳名|聞名遐邇|享譽(?:全球|國際|盛名)|首屈一指|當之無愧/g,
@@ -54,20 +63,27 @@ const EMPTY: RegExp[] = [
   /(?:獨特|濃厚|濃濃|深厚|獨一無二|無與倫比|令人(?:難忘|驚豔|讚嘆|陶醉|心動)|難以忘懷|難忘)的?(?:的)?[^，。；！？\n]{0,6}(?:氣息|氛圍|風情|魅力|韻味|體驗|回憶|風景|美景|時光|旅程|底蘊|文化|感受)/g,
   /完美(?:的)?(?:結合|融合|體驗|詮釋|呈現|句點|收尾|結束|選擇|組合)|(?:絕佳|最佳|理想|不二)(?:的)?(?:選擇|去處|地點|之選|景點|體驗|場所)|好去處|不二之選/g,
   /不[僅只](?:僅|是)?[^。！？\n]{1,30}[，,]?(?:更|還能|也能|同時)|無論[^。！？\n]{1,24}都(?:能|可以|適合|會)|既[^，。！？\n]{1,14}又[^，。！？\n]{1,14}/g,
-  /(?:文化|歷史|美食|味蕾|視覺|心靈|知性|感官|時光)(?:的)?(?:之旅|饗宴|盛宴|洗禮|旅程)|時光(?:隧道|倒流|機)|穿越時[空光]|彷彿(?:置身|回到|穿越)|(?:畫|劃)下(?:完美|圓滿|美好)?(?:的)?句點|放鬆身心|洗滌心靈|身心靈/g,
-  /(?:知名|著名|熱門|人氣)(?:的)?(?:景點|地標|打卡(?:點|地|景點|勝地))|歷史悠久|底蘊深厚|人文薈萃|別具(?:一格|特色|風味)|獨具(?:特色|匠心)|各具特色|豐富多[彩元樣]|多元(?:豐富|文化)|生態豐富/g,
-  /讓(?:你|您|人|旅客|遊客)[^，。；！？\n]{0,10}(?:難忘|驚豔|驚艷|放鬆|陶醉|感動|忘卻|回味|著迷)|留下(?:美好|深刻|難忘)|一(?:次|站)滿足|(?:盡情|好好)享受|享受[^，。；！？\n]{0,8}(?:時光|氛圍|寧靜|悠閒)/g,
+  /(?:文化|歷史|美食|味蕾|視覺|心靈|知性|感官|時光|深度)(?:的)?(?:之旅|饗宴|盛宴|洗禮|旅程)|時光(?:隧道|倒流|機)|穿越時[空光]|彷彿(?:置身|回到|穿越)|(?:畫|劃)下(?:完美|圓滿|美好)?(?:的)?句點|放鬆身心|洗滌心靈|身心靈/g,
+  /(?:知名|著名|熱門|人氣)(?:的)?(?:景點|地標|打卡(?:點|地|景點|勝地))|打卡[聖勝]地|歷史悠久|底蘊深厚|人文薈萃|別具(?:一格|特色|風味)|獨具(?:特色|匠心)|各具特色|豐富多[彩元樣]|多元(?:豐富|文化)|生態豐富/g,
+  /讓(?:你|您|人|旅客|遊客)[^，。；！？\n]{0,10}(?:難忘|驚豔|驚艷|放鬆|陶醉|感動|忘卻|回味|著迷)|留下(?:美好|深刻|難忘)|一(?:次|站)滿足|(?:盡情|好好)享受|享受[^，。；！？\n]{0,8}(?:時光|氛圍|寧靜|悠閒)|令人(?:難忘|驚豔|讚嘆|陶醉|心動)/g,
+  /值得一提的是|這(?:也|就)?意味著|[深廣備]受[^，。；！？\n]{0,14}(?:喜愛|歡迎|青睞|好評)|(?:展現|體現)(?:了|出)(?![^，。；！？\n]*\d)|增添了?[^，。；！？\n]{0,8}色彩|靈魂所在|(?<!因)為(?!期)[^，。；！？\n\d]{1,16}揭開序幕/g,
+  /一探究竟|盡收眼底|一覽無[遺餘]|心曠神怡|古色古香|大快朵頤|細細品味|別有一番(?:風味|滋味|風情|韻味)|新舊(?:交融|融合|交織)/g,
 ];
+/** 拿掉之後，後面那句還是好好的 */
+const LEAD = /(?:值得一提的是|這(?:也|就)?意味著)[，：]?/g;
 /** 句子裡有哪些空話 */
 export const empty = (s: string): string[] => [...new Set(EMPTY.flatMap(r => s.match(r) ?? []))];
 
 // —— 潤稿 ——
 /** 行程裡寫給人看的欄位。名字、時間、價格、營業時間不在這裡 */
-const PROSE = new Set(['review', 'theme', 'summary', 'note', 'tips', 'reason', 'alerts', 'entry', 'payment', 'ticketTip', 'seasonal', 'packing']);
+const PROSE = new Set(['review', 'theme', 'summary', 'note', 'tips', 'reason', 'alerts', 'entry', 'payment', 'ticketTip', 'seasonal', 'packing', 'item', 'label', 'apps']);
+/** 必填的，太空也不能整格拿掉 */
+const KEEP = new Set(['theme', 'item', 'label']);
 const RAW = new Set(['url', 'photo', 'photoCredit', 'code', 'phone', 'kind', 'period', 'date', 'timezone']);
 /** 模型寫的一塊行程：句子照上面的規則整理，名字和營業時間只換簡體字 */
 export function neat(v: unknown, key = ''): unknown {
-  if (typeof v === 'string') return RAW.has(key) ? v : PROSE.has(key) ? tw(v) : trad(v).replace(/周(?=[一二三四五六日末])/g, '週');
+  // 車票的「台北—台南」是起訖，不是破折號
+  if (typeof v === 'string') return RAW.has(key) ? v : PROSE.has(key) && !(key === 'label' && /^[^—]+—[^—]+$/.test(v)) ? tw(v) : trad(v).replace(/周(?=[一二三四五六日末])/g, '週');
   if (Array.isArray(v)) return v.map(x => neat(x, key));
   return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, neat(x, k)])) : v;
 }
@@ -82,11 +98,13 @@ function lines(t: Trip | null): Line[] {
     else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(block, x, [...path, k], k, v.name ?? v.place ?? v.area ?? v.label ?? about);
   };
   t?.days.forEach((d, i) => walk(i + 1, d, [], '', `第 ${i + 1} 天`));
-  for (const k of ['preTrip', 'transport', 'hotelAreas', 'budget', 'tips']) if (t?.[k]) walk(k, t[k], [], k, '');
+  for (const k of ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips']) if (t?.[k]) walk(k, t[k], [], k, '');
   return out;
 }
 /** 整份行程裡還有哪些句子是空話 */
-export const hollow = (t: Trip | null) => lines(t).filter(l => empty(l.text).length).map(l => l.text);
+export const hollow = (t: Trip | null) => [t?.title ?? '', ...lines(t).map(l => l.text)].filter(s => empty(s).length);
+/** 最樸素的標題：台南 3 天 2 夜 */
+export const titled = (where: string, days?: number) => where + (days ? ` ${days} 天${days > 1 ? ` ${days - 1} 夜` : ''}` : '');
 const nums = (s: string): string[] => s.match(/\d+(?:[.,:]\d+)*/g) ?? [], han = (s: string) => [...s].filter(c => /[\u3400-\u9fff]/.test(c)), bare = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '');
 /** 重寫的句子能不能用。數字一個不能少也不能多，引號裡的要在，不能越寫越長，講的要是同一件事，也不能換成另一句空話 */
 function fair(l: Line, raw: string): string | null {
@@ -95,16 +113,19 @@ function fair(l: Line, raw: string): string | null {
   if (a.some(x => !b.includes(x)) || b.some(x => !a.includes(x)) || (l.text.match(/「[^」]+」/g) ?? []).some(q => !now.includes(q))) return null;
   return cs.filter(c => had.has(c)).length >= cs.length * 0.35 ? now : null;
 }
-/** 模型沒改好時的退路：空話那幾小句拿掉，剩下的留著。整句都是空話就回空字串，還有事實又拆不開就回 null（不動） */
+/** 空話拿掉之後還講到別的事：有數字、講得到什麼風景，或還剩好幾個字 */
+const solid = (s: string) => nums(s).length > 0 || /盡收眼底|一覽無/.test(s) || han(EMPTY.reduce((x, r) => x.replace(r, ''), s)).filter(c => !'的是在了讓人你您這裡此處地方景點一個可以能'.includes(c)).length >= 7;
+/** 模型沒改好時的退路：空話那幾小句拿掉，剩下的留著。整句都是空話就回空字串；空話跟事實寫在同一小句、拆不開，就回 null（不動） */
 export function drop(s: string): string | null {
-  const t = s.split(/(?<=[，。；！？])/).filter(p => !empty(p).length).join('').replace(/[，；]$/, '').replace(/^(?:不僅|不只|而且|更|也|還)/, '');
-  if (t !== s && han(t).length >= 6 && !empty(t).length) return t;
-  return !nums(s).length && han(EMPTY.reduce((x, r) => x.replace(r, ''), s)).filter(c => !'的是在了讓人你您這裡此處地方景點一個可以能'.includes(c)).length < 7 ? '' : null;
+  const now = s.replace(LEAD, ''), parts = now.split(/(?<=[，。；！？])/), dull = parts.filter(p => empty(p).length), same = now === s ? null : now;
+  if (!dull.length || dull.some(solid)) return same;
+  const t = parts.filter(p => !dull.includes(p)).join('').replace(/[，；]$/, '').replace(/^(?:不僅|不只|而且|更|也|還)/, '');
+  return han(t).length >= 6 ? t : solid(now) ? same : han(t).length >= 3 ? t : '';
 }
 export const polishPrompt = (list: { about: string; text: string }[]) => `下面是旅遊行程裡的句子，寫得太空。把每一句改成懂玩的朋友會跟你說的話。
 
 - 店名、地名、數字、時間、價格照抄，一個字都不要改。原句沒有的事不要加。
-- 拿掉空話：必訪、不容錯過、充滿⋯⋯氣息、感受⋯⋯魅力、完美結合、絕佳去處、流連忘返、不僅⋯⋯更⋯⋯、⋯⋯之旅。剩下的事實站得住就好，句子變短沒關係。
+- 拿掉空話：${CLICHE}。剩下的事實站得住就好，句子變短沒關係。
 - 講看得到、吃得到、會遇到的事。整句都是空話、改不出東西，就只回「略」。
 - 台灣用語、全形標點，不用破折號、驚嘆號、表情符號。
 
@@ -112,15 +133,18 @@ export const polishPrompt = (list: { about: string; text: string }[]) => `下面
 
 ${list.map((l, i) => `${i + 1}. ${l.about ? `（${l.about}）` : ''}${l.text}`).join('\n')}`;
 
-/** 這一輪新寫的句子裡有空話，就請模型只重寫那幾句，查過沒改壞才換上去。他自己打的字、原本就在行程裡的不碰。回傳改了幾句 */
+/** 這一輪新寫的句子裡有空話，就請模型只重寫那幾句，查過沒改壞才換上去；標題只有幾個字，直接換成地點和天數。他自己打的字、原本就在行程裡的不碰。回傳改了幾句 */
 export async function polish(turn: Turn, ask: (prompt: string) => Promise<string>, out: { op(op: Op): void; status(s: string): void }, aborted = () => false): Promise<number> {
-  const was = new Set(lines(turn.start).map(l => l.text)), said = bare(turn.heard);
-  const bad = lines(turn.trip).filter(l => empty(l.text).length && !was.has(l.text) && !said.includes(bare(l.text))).slice(0, 30); if (!bad.length || aborted()) return 0;
+  const was = new Set(lines(turn.start).map(l => l.text)), said = bare(turn.heard), t = turn.trip, title = t?.title ?? ''; let n = 0;
+  if (!t || aborted()) return 0;
+  // 他有講到標題的話，就照他要的
+  if (t.destination && t.days.length && title !== turn.start?.title && empty(title).length && !said.includes(bare(title)) && !/標題|名稱|取名/.test(turn.heard)) { const op: Op = { set: 'title', value: titled(t.destination, Math.max(turn.expect, t.days.length)) }; if (turn.apply(op)) { out.op(op); n++; } }
+  const bad = lines(turn.trip).filter(l => empty(l.text).length && !was.has(l.text) && !said.includes(bare(l.text))).slice(0, 30); if (!bad.length) return n;
   out.status(`有 ${bad.length} 句寫得太空，正在重寫`);
   const got = new Map<number, string>(); try { for (const m of (await ask(polishPrompt(bad))).matchAll(/^\s*(\d{1,2})\s*[.．、)）:：]\s*(\S.*?)\s*$/gm)) got.set(+m[1] - 1, m[2]); } catch { /* 模型這時候斷線，就用拿掉空話的退路 */ }
-  if (aborted()) return 0;
-  const todo = new Map<Line['block'], [Line, string][]>(); let n = 0;
-  bad.forEach((l, i) => { const raw = got.get(i), now = (raw && raw !== '略' && fair(l, raw)) || drop(l.text); if (now === null || (!now && l.key === 'theme')) return; n++; todo.set(l.block, [...(todo.get(l.block) ?? []), [l, now]]); });
+  if (aborted()) return n;
+  const todo = new Map<Line['block'], [Line, string][]>();
+  bad.forEach((l, i) => { const raw = got.get(i), now = (raw && raw !== '略' && fair(l, raw)) || drop(l.text); if (now === null || (!now && KEEP.has(l.key))) return; n++; todo.set(l.block, [...(todo.get(l.block) ?? []), [l, now]]); });
   for (const [block, list] of todo) {
     const { date, ...v } = structuredClone(typeof block === 'number' ? turn.trip!.days[block - 1] : { value: turn.trip![block] }) as any, root = typeof block === 'number' ? v : v.value;
     // 整句拿掉的，陣列裡從後面拿，前面的位置才不會跑掉

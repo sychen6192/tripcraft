@@ -103,7 +103,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     set_trip: tool({
       description: '設定行程的基本資料。只寫要改的欄位。',
       inputSchema: lenient(z.object({
-        title: z.string().optional(), destination: z.string().optional().describe('只寫地名，例如 台南'), startDate: date.optional(), dayCount: n.optional().describe('總天數，變小會砍掉後面的天'),
+        title: z.string().optional().describe('地點和天數就好，例如 台南 3 天 2 夜'), destination: z.string().optional().describe('只寫地名，例如 台南'), startDate: date.optional(), dayCount: n.optional().describe('總天數，變小會砍掉後面的天'),
         timezone: z.string().optional().describe('出國才寫，IANA 名稱，例如 Europe/Paris。日本、韓國、香港可以省略'), theme: z.enum(engine.THEMES as [string, ...string[]]).optional(),
         startOver: z.boolean().optional().describe('換成完全不同的旅程時設 true，會清掉現有行程'),
       })),
@@ -147,7 +147,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     }) }),
     suggest_replies: tool({
       description: '給使用者可以一鍵送出的下一句話。', inputSchema: lenient(z.object({ replies: z.array(z.string()).min(1).max(4).describe('每個 12 字內') })),
-      execute: ({ replies }) => { emit.op({ chips: replies }); return { ok: true }; },
+      execute: ({ replies }) => { emit.op(turn.guard({ chips: replies })); return { ok: true }; },
     }),
     ...(canSearch && {
       web_search: tool({

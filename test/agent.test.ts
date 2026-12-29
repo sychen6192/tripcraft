@@ -204,6 +204,9 @@ test('記帳：還沒有帳本就沒有這個工具；文字模式也轉得過�
   for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('飲料那個也算進去')] as any, trip: sample(), mode: 'text', money: scene }) as any) got.push(c);
   assert.equal(got.find(c => c.type === 'data-money').data.add[0].name, '飲料'); assert.equal(llm.seen.length, 2); assert.ok(!got.some(c => c.type === 'error')); assert.doesNotMatch(got.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), /ledger/);
 });
+test('建議的下一句：工具模式也整理用字，空話不拿出來給人按', async () => {
+  const r = await chat({ messages: [user('第二天鬆一點')], trip: sample() }, [{ calls: [{ name: 'suggest_replies', args: { replies: ['换成雨天备案', '開啟美食之旅!'] } }] }, { text: '想少哪一站？' }]); assert.deepEqual(r.ops.filter(o => o.chips), [{ chips: ['換成雨天備案'] }]);
+});
 test('寫得太空的句子：排完後只把那幾句送去重寫，不帶行程和規則', async () => {
   const script = tainanScript(), day = (script[1].calls![0].args as any).day, name = day.slots[0].name, was = day.slots[0].review; day.slots[0].review = '1653 年蓋的，充滿濃厚的歷史氣息，絕對不容錯過!'; script.at(-1)!.text += '\n\n祝你旅途愉快！';
   const r = await chat({ messages: [user('台南三天兩夜，想吃小吃')], trip: null }, [...script, { text: '1. 1653 年蓋的，歷史比旁邊的廟都久' }]), t = applied(null, r.ops), ask = llm.seen.at(-1)!;

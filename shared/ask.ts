@@ -4,6 +4,7 @@ import { facts, trimBrief, WHO, type Brief } from './brief.ts';
 import { engine } from './engine.ts';
 import { aboutMoney } from './money-talk.ts';
 import type { Op } from './trip.ts';
+import { titled } from './words.ts';
 
 /** 還沒排的時候多了去哪、哪天走。start 是挑好的那天；when 是只說了大概（3 月、過年）。where 是空字串代表講了，但認不出地名 */
 export interface Heard extends Brief { where?: string; start?: string; when?: string }
@@ -250,7 +251,7 @@ export const gist = (h: Heard) => about(h);
 /** 填完那張卡，替他說出來的那句話。day 是最後要用的出發日 */
 export const says = (h: Heard, day: string) => [h.where === undefined && '地點你推薦', ...about(h, day)].filter(Boolean).join('，') + '。' + (h.days && h.people && h.pace ? '' : '其他你決定。');
 /** 開始排之前先記進行程的：名稱、條件和出發日。沒挑日子就先抓一天。名稱先照他說的地方和天數取，還沒排好的時候才不會是「未命名行程」，模型之後可以改 */
-export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [...(where ? [{ set: 'title', value: where + (h.days ? ` ${h.days} 天${h.days > 1 ? ` ${h.days - 1} 夜` : ''}` : '') }] : []), { set: 'brief', value: { ...b, ...(!start && { guess: true, ...(when && { when }) }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
+export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [...(where ? [{ set: 'title', value: titled(where, h.days) }] : []), { set: 'brief', value: { ...b, ...(!start && { guess: true, ...(when && { when }) }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
 /** 後來說的蓋過前面說的 */
 export function merge(a: Heard, b: Heard): Heard {
   const x: Heard = { ...a, ...b }, both = (k: 'like' | 'care') => { if (a[k] && b[k]) x[k] = uniq([...a[k], ...b[k]]); }; both('like'); both('care');

@@ -64,6 +64,6 @@ export function tainanScript(start?: string, odd = false): Step[] {
     ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
     { calls: ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(section => ({ name: 'set_section', args: { section, value: t[section] } })) },
     { calls: [{ name: 'suggest_replies', args: { replies: ['第二天鬆一點', '加一間咖啡廳'] } }] },
-    { text: `${short(t.startDate)}出發。\n- **第 1 天**：赤崁樓、林百貨、大東夜市\n- **第 2 天**：安平、花園夜市\n- **第 3 天**：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，${+engine.addDays(t.startDate, -28).slice(5, 7)}/${+engine.addDays(t.startDate, -28).slice(8)} 零點開賣。` },
+    { text: `${short(t.startDate)}出發。\n- 第 1 天：赤崁樓、林百貨、大東夜市\n- 第 2 天：安平、花園夜市\n- 第 3 天：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，${+engine.addDays(t.startDate, -28).slice(5, 7)}/${+engine.addDays(t.startDate, -28).slice(8)} 零點開賣。` },
   ];
 }
