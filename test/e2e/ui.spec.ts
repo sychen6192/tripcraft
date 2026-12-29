@@ -37,7 +37,7 @@ test('記一筆填錯：講在那一格底下、游標也過去；填到一半�
   await page.getByRole('button', { name: /^你花了/ }).click(); await page.getByRole('button', { name: '存起來' }).click(); await expect(page.locator('.sheet .bad')).toHaveText('先填預算');
 });
 test('不用拖的也能換順序：選第幾站', async ({ page }) => {
-  await plan(page); await page.getByRole('button', { name: '自己排' }).first().click(); const names = page.locator('.stops .what b'), was = await names.allTextContents(); await page.locator('.what').first().click();
+  await plan(page); await page.getByRole('button', { name: '自己排' }).first().click(); const names = page.locator('.stops .what b'); await expect(names).toHaveCount(3); const was = await names.allTextContents(); await page.locator('.what').first().click();
   // 說明有幾行就露出幾行
   expect(await page.getByLabel('說明').evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
   await page.getByLabel('第幾站').selectOption('2'); await expect(names).toHaveText([was[1], was[2], was[0]]); await expect(page.getByLabel('第幾站')).toBeFocused(); await expect(page.getByLabel('第幾站')).toHaveValue('2');
