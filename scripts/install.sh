@@ -127,7 +127,11 @@ main() {
   echo "  帳號 $ME"
 
   step "下載到 $DIR"
-  if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only --quiet || die "更新不了，原因在上面。多半是 $DIR 裡有你自己的修改，先處理完再跑一次。"
+  if [ -d "$DIR/.git" ]; then
+    now="$(git -C "$DIR" rev-parse HEAD)"
+    git -C "$DIR" pull --ff-only --quiet || die "更新不了，原因在上面。多半是 $DIR 裡有你自己的修改，先處理完再跑一次。"
+    # 有新版的話，後面的步驟要照新版的腳本做
+    if [ -z "${TRIPCRAFT_UPDATED:-}" ] && [ "$now" != "$(git -C "$DIR" rev-parse HEAD)" ]; then echo '  有新版，換新版的安裝腳本接著跑'; TRIPCRAFT_UPDATED=1 exec bash "$DIR/scripts/install.sh" "$@"; fi
   elif [ -e "$DIR" ]; then die "$DIR 已經有別的東西。換個地方裝：前面加 TRIPCRAFT_DIR=~/別的資料夾"
   else git clone --quiet "$REPO" "$DIR" || die '下載不了，原因在上面。'; fi
   cd "$DIR"; DIR="$PWD"; echo "  版本 $(git log -1 --format='%h %s')"

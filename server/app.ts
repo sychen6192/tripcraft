@@ -20,6 +20,8 @@ import { makeTrips } from './trips.ts';
 /** 使用者在瀏覽器上看到的網址。經過 Tailscale、Cloudflare 時要看它們轉達的，不是自己聽的那個埠 */
 const seenAt = (c: Context) => `${c.req.header('x-forwarded-proto')?.split(',')[0] ?? new URL(c.req.url).protocol.slice(0, -1)}://${c.req.header('x-forwarded-host') ?? c.req.header('host') ?? new URL(c.req.url).host}`;
 const originOf = (c: Context) => config.publicUrl ?? seenAt(c);
+/** 誰連進來的，算次數用。轉達的位址只信同一台上的反向代理，而且只看它自己加的最後一個，前面的都可能是假的 */
+const ipOf = (c: Context) => { const peer: string = c.env?.incoming?.socket?.remoteAddress ?? '::1'; return (/^(::1$|(::ffff:)?127\.)/.test(peer) && c.req.header('x-forwarded-for')?.split(',').at(-1)!.trim()) || peer; };
 
 export async function createApp({ resolve = getModel, db = openDB(config.dataDir), dir = config.dataDir }: { resolve?: (id: string) => LanguageModel; db?: DB; dir?: string } = {}) {
   const app = new Hono(), on = config.login !== 'off';
@@ -55,7 +57,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', code: !!config.signupCode, google: !!config.google, line: !!config.line, url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null }));
 
   if (auth && trips) {
-    app.on(['GET', 'POST'], '/api/auth/*', c => { const u = new URL(c.req.url); return auth.handler(new Request(seenAt(c) + u.pathname + u.search, c.req.raw)); });
+    app.on(['GET', 'POST'], '/api/auth/*', c => { const u = new URL(c.req.url), r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); return auth.handler(r); });
     app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ? { user: w.user, auto: w.auto, password: await auth.hasPassword(w.user.id) } : { user: null }); });
     app.post('/api/me/password', bodyLimit({ maxSize: 4096 }), async c => {
       const me = await who(c), b = (await c.req.json().catch(() => ({}))) as { next?: string; old?: string }; if (!me) return c.json({ error: '先登入' }, 401);
@@ -87,7 +89,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     if (!b || !Array.isArray(b.messages) || !b.messages.length || !b.messages.every(m => Array.isArray(m?.parts))) return c.json({ error: '格式不對' }, 400);
     const id = await pickModel(b.model);
     if (!id) return c.json({ error: `連不到模型端點 ${config.baseURL}，也沒有設定 LLM_MODEL。` }, 503);
-    if (!spend(db, ok.me?.id ?? 'ip:' + (c.req.header('x-forwarded-for')?.split(',').at(-1)!.trim() ?? ''), config.dailyLimit)) return c.json({ error: `今天的 ${config.dailyLimit} 次用完了，明天再來。` }, 429);
+    if (!spend(db, ok.me?.id ?? 'ip:' + ipOf(c), config.dailyLimit)) return c.json({ error: `今天的 ${config.dailyLimit} 次用完了，明天再來。` }, 429);
     const trip = isObj(b.trip) && Array.isArray(b.trip.days) ? b.trip : null;
     // 一起編輯的人要看得到「誰正在請 AI 改」，免得同時改同一天
     const room = ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };

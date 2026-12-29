@@ -6,7 +6,7 @@ import test, { before } from 'node:test';
 import { applyOp, type Op } from '../shared/trip.ts';
 import { mockLLM, sample, type Mock } from './mock-llm.ts';
 
-let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, db: import('../server/db.ts').DB;
+let llm: Mock, app: { fetch(r: Request, env?: any): Response | Promise<Response> }, db: import('../server/db.ts').DB;
 before(async () => {
   llm = await mockLLM([], { fallback: () => ({ text: '好。' }) });
   Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example' });
@@ -95,6 +95,10 @@ test('Tailscale：自動登入，中文名字解得開；從 Cloudflare 進來�
 test('每天的次數上限、還有共編時看得到誰在用 AI', async () => {
   const ming = await signUp('小明'), ask = { messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() };
   for (let i = 0; i < 3; i++) assert.equal((await call(ming, 'POST', '/api/chat', ask)).status, 200); const r = await call(ming, 'POST', '/api/chat', ask); assert.equal(r.status, 429); assert.match(r.json.error, /3 次用完/);
+  // 沒登入的看位址。自己寫的 x-forwarded-for 不能拿來換身分
+  const guest = async (peer: string, said: string) => { const r = await app.fetch(new Request(at + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': said }, body: JSON.stringify(ask) }), { incoming: { socket: { remoteAddress: peer } } }); await r.text(); return r.status; };
+  for (const [peer, said] of [['203.0.113.9', (i: number) => '10.9.9.' + i], ['::ffff:127.0.0.1', (i: number) => `10.8.8.${i}, 198.51.100.7`]] as const) { const got: number[] = []; for (let i = 0; i < 4; i++) got.push(await guest(peer, said(i))); assert.deepEqual(got, [200, 200, 200, 429], peer); }
+  assert.equal(await guest('127.0.0.1', '198.51.100.8'), 200, '換一個人就重算');
   assert.equal((await call(await signUp('小美'), 'POST', '/api/chat', ask)).status, 200, '每個人分開算');
 });
 test('排隊：一次一個，後面的知道前面有幾個，取消會讓出位置', async () => {
