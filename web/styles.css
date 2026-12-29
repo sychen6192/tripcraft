@@ -36,7 +36,7 @@ h1,h2,h3,p,dl,dd{margin:0}h1,h2,h3{text-wrap:balance}h1:focus,h2:focus{outline:0
 button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit}
 /* manipulation：連點兩下不要變成放大畫面 */
 button,a,label,select,input,textarea,summary{touch-action:manipulation}
-button{cursor:pointer;background:none;border:0;padding:0;-webkit-tap-highlight-color:transparent}
+button{cursor:pointer;background:none;border:0;padding:0}button,label,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 button:active:not(:disabled){opacity:.5}
 a{color:var(--link)}
 small{font-size:var(--t-foot);line-height:1.4;font-weight:400}
@@ -101,7 +101,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .open>.i{color:var(--dim)}.open>.i:last-child{width:15px;height:15px;stroke-width:2.6;color:var(--faint)}
 .open.do,.open.do>.i,.open.do>.i:last-child{color:var(--link)}.open.do>.i:last-child{width:20px;height:20px;stroke-width:1.8}.open>.dot-plus.i{color:light-dark(#1d7a34,#2b8a43)}
 .open.del{justify-content:center;color:var(--red)}.open.no,.open.no>.i{color:var(--red)}.open:disabled{color:var(--dim);cursor:default}.open:disabled>.i{color:inherit}
-button.open:active:not(:disabled){opacity:1;background:var(--fill)}
+button.open:active:not(:disabled),.what:active{opacity:1!important;background:var(--fill)}
 /* 往左滑露出來的刪除，做法在 swipe.ts */
 .slide{position:relative;z-index:1;flex:1;width:100%;background:var(--card);transform:translateX(var(--x,0));transition:transform var(--quick) var(--glide)}.drag>.slide,.drag>.wipe{transition:none}
 .wipe{position:absolute;inset:0 0 0 auto;width:calc(-1*var(--x,0px));overflow:hidden;background:light-dark(#d70015,#d22d25);color:#fff;white-space:nowrap;transition:width var(--quick) var(--glide)}.rows>li:has(>.wipe)::before{z-index:2}
@@ -119,6 +119,8 @@ button.open:active:not(:disabled){opacity:1;background:var(--fill)}
 }
 
 /* 換頁：打開的從右邊蓋上來，回去的往右邊退出去，底下那頁只挪一點 */
+/* none：動畫蓋在上面的那 0.3 秒，系統還是要找得到真的那條標題列，不然最上面會閃一下毛玻璃 */
+html::view-transition{pointer-events:none}
 html[data-nav]::view-transition-old(root),html[data-nav]::view-transition-new(root){animation:none;mix-blend-mode:normal}
 html[data-nav=push]::view-transition-new(root),html[data-nav=pop]::view-transition-old(root){z-index:1;box-shadow:0 0 32px #00000033}
 html[data-nav=push]::view-transition-new(root){animation:push-in var(--in) var(--glide)}html[data-nav=push]::view-transition-old(root){animation:push-out var(--in) var(--glide) forwards}
@@ -231,6 +233,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .fr ::placeholder,.search ::placeholder,.amt ::placeholder{color:var(--dim);opacity:1}.search ::placeholder,.search .i{color:var(--dim2)}
 /* 真的 select 透明地蓋在整列上面，按哪裡都打得開 */
 .fr select,.cur select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.fr:has(>select):active,.fr:has(.ck:active){background:var(--fill)}
 /* 日期和時間：系統那種灰底的小方塊 */
 .fr>input:is([type=date],[type=time]){-webkit-appearance:none;appearance:none;flex:0 1 auto;width:auto;min-width:5.5em;margin-left:auto;min-height:34px;padding:0 11px;border-radius:8px;background:var(--fill);text-align:center;font-variant-numeric:tabular-nums}.fr>input:is([type=date],[type=time]):focus-visible{outline:2px solid var(--link);outline-offset:0}
 .fr>input::-webkit-date-and-time-value{text-align:center;min-height:1.3em}
@@ -243,7 +246,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 /* 電腦上打字的那一格也要看得到框，跟 Mac 一樣。手機上有游標就夠了 */
 @media(pointer:fine){.fr:has(>input:not([type=checkbox],[type=date],[type=time]):focus-visible,textarea:focus-visible),.amt:has(input:focus-visible),.rows:has(>.digits:focus-visible){outline:2px solid var(--link);outline-offset:-3px;border-radius:14px}}
 /* 開關。Safari 有系統自己的（:root[data-switch]），這是給其他瀏覽器的 */
-.sw{flex:none;margin:0 0 0 auto;accent-color:#248a3d}
+.sw{flex:none;margin:0 0 0 auto}
 :root:not([data-switch]) .sw{appearance:none;position:relative;width:51px;height:31px;border-radius:16px;background:light-dark(#78788052,#78788066);cursor:pointer;transition:background-color var(--quick)}:root:not([data-switch]) .sw::before{content:"";position:absolute;inset:2px auto auto 2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px #00000026,0 1px 1px #00000029;transition:transform var(--quick) var(--glide)}
 :root:not([data-switch]) .sw:checked{background:#248a3d}:root:not([data-switch]) .sw:checked::before{transform:translateX(20px)}
 .rows .digits{display:block;width:100%;min-height:64px;border:0;background:none;outline:0;font-size:var(--t-1);font-weight:600;letter-spacing:.3em;text-indent:.3em;text-align:center;font-variant-numeric:tabular-nums;caret-color:var(--link)}.rows:has(.digits[aria-invalid=true]),.amt:has([aria-invalid=true]){box-shadow:inset 0 0 0 1.5px var(--red)}
