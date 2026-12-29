@@ -29,8 +29,8 @@ export const useBook = (id: string) => useSyncExternalStore(f => (subs.add(f), (
 export function put(id: string, ...rows: (Row | Gone)[]) {
   const b = open(id), me = myId(); if (!rows.length) return;
   if (!b.cards.has(me) && rows.some(r => !isGone(r) && (r.k === 'cost' || r.k === 'who'))) rows = [{ k: 'who', id: me, name: cloud.me?.name ?? '我' }, ...rows];
-  // 只在這台裝置上的，刪掉就是刪掉；雲端有的要留個空殼，告訴別台裝置
-  for (const r of rows) { const m = Math.max(Date.now(), (b.cards.get(r.id)?.m ?? 0) + 1); if (isGone(r) && !__ARTIFACT__ && !inCloud(id)) { b.cards.delete(r.id); b.dirty.delete(r.id); } else { b.cards.set(r.id, { ...r, m }); b.dirty.add(r.id); } }
+  // 刪掉的留個空殼，另一個分頁、別台裝置才知道要拿掉
+  for (const r of rows) { const m = Math.max(Date.now(), (b.cards.get(r.id)?.m ?? 0) + 1); b.cards.set(r.id, { ...r, m }); b.dirty.add(r.id); }
   keep(id); send(id);
 }
 export const newCard = (k = 'c') => k + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -67,6 +67,11 @@ books.hello = (id, n) => { const b = open(id); if (b.dirty.size || n > b.n) void
 books.created = async id => { const b = open(id), me = cloud.me; if (!me || !b.cards.size) return; const mine = rename(b.list, 'me', me.id).map(r => (!isGone(r) && r.k === 'who' && r.id === me.id ? { ...r, name: me.name } : r)); b.dirty = new Set(b.cards.keys()); if (mine.length) put(id, ...mine); await flush(id); };
 books.sync = async () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id) && open(r.id).dirty.size) await flush(r.id); };
 books.left = me => { for (const r of store.all()) if (ls.get(MONEY_KEY + r.id)) { const b = open(r.id); b.n = 0; for (const x of rename(b.list, me, 'me')) if (isGone(x)) b.cards.delete(x.id); else b.cards.set(x.id, x.k === 'who' && x.id === 'me' ? { ...x, name: '我' } : x); keep(r.id); } };
+// 同一台裝置開兩個分頁：另一個分頁記的，這邊也要有，不然之後存檔會把它蓋掉
+if (!__ARTIFACT__) addEventListener('storage', e => {
+  const b = e.key?.startsWith(MONEY_KEY) && all.get(e.key.slice(MONEY_KEY.length)); if (!b || !e.newValue) return; let raw: any = null; try { raw = JSON.parse(e.newValue); } catch { return; }
+  fill(b, raw?.cards); for (const x of Array.isArray(raw?.dirty) ? raw.dirty : []) if (b.cards.has(x)) b.dirty.add(x); subs.forEach(f => f());
+});
 hooks.shut = id => { all.delete(id); clearTimeout(timers.get(id)); };
 // artifact：帳本是另外一份文件。兩邊逐張比，留改得晚的；這台比較新的再寫回去
 hooks.book = docs => {

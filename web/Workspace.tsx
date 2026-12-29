@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { didOf, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
-import { applyOp, check, lacking, tidy, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, check, lacking, tidy, todayISO, type Op, type Trip } from '../shared/trip.ts';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
@@ -142,7 +142,7 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
         <Log messages={chat.messages} busy={busy} status={status} error={chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才寫到一半。按「再試一次」接著排。')} wide={p.wide} undoable={new Set(undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={() => { begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
           intro={!p.rec.trip ? undefined : example ? '這是範例行程。想改什麼直接說，例如「第二天鬆一點」；也可以在行程裡按「改這站」，指定要動哪裡。你一改，就會另存成自己的行程。' : '行程讀進來了。想改什麼直接說，或在行程裡按「改這站」指定要動哪裡。'} />
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={() => void chat.stop()} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey}
-          placeholder={trip?.days.length ? '想改哪裡？例如：第二天太趕，少一站' : '例如：台南三天兩夜，想吃小吃'} {...p.extras} />
+          placeholder={trip?.days.length ? money && trip.days.some(d => d.date === todayISO()) ? '想改哪裡？也能記帳：晚餐 1200 我付' : '想改哪裡？例如：第二天太趕，少一站' : '例如：台南三天兩夜，想吃小吃'} {...p.extras} />
       </section>
       <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} onPick={pickAt} onHand={setHand} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />
       {money && <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} />}

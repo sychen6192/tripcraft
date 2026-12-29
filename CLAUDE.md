@@ -11,6 +11,9 @@
 - **兩種部署的差別集中在三個檔**：`web/transport.ts`、`web/platform.ts`，還有只給自架版的 `web/cloud.ts`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
 - **同步就是重播 Op**：畫面先套用，`cloud.ts` 的 `Live` 再把 Op 整批送上去；伺服器照到達順序套用、`rev` 加一、廣播。所以 `applyOp` 在兩邊的結果一定要一樣，不能看時間、亂數或瀏覽器狀態。
 - **`/t/<token>` 有連結就能看，其他都不行**：分享頁放在密碼和登入前面，從 `SHARE_URL` 進來的只給這一種頁面。別在 `/t/` 底下放別的東西。
+- **帳跟行程分開**：帳本是一堆各自獨立的小卡片（`shared/money.ts` 的 `Row`），同一張兩邊都改過就留 `m` 大的。不走 `Op`、不進行程的復原、不進 `/t/`、不塞進排行程的提示詞。
+- **「自己的」由伺服器擋**：`mine` 的卡片只有本人拿得到，過濾在 `server/money.ts` 的 `pull`。即時廣播也要經過它，別把別人的卡片送到前端再藏起來。
+- **AI 不算錢**：`shared/money-talk.ts` 只讓模型把人話變成 JSON，金額還會跟原話對一次。加總、換匯、分帳、回答「花了多少」都在 `money.ts`。改了提示詞就拿真的模型跑 `npm run hear`。
 - **模型的輸出一律當成壞的**：`shared/fit.ts` 照 skill 的欄位表（`schema.js`）收斂型別、改正拼錯的欄位名。工具參數也從同一張表產生，所以契約加欄位不用在這邊補；`trip.ts` 的 `UNSEEN` 是不讓模型寫的欄位。
 - **外部來的字串都是文字**：React 節點或 `textContent`，不進 `innerHTML`；連結只放行 http(s)。行程頁的 HTML 由引擎跳脫。
 - 介面和文件用繁體中文、台灣用語、全形標點，講人話。
@@ -24,6 +27,8 @@
 - 伺服器的 `.ts` 由 Node 直接執行，只能用可抹除的型別語法（沒有 enum、參數屬性）。
 - 改資料表：在 `server/db.ts` 的 `STEPS` 後面加一步，不要改舊的。帳號那幾張表是 Better Auth 自己管的。
 - 同一批 Op 可能會送來兩次（回應掉在路上），靠 `key` 認出來。新增送修改的地方要帶 `key`。
+- `web/money.ts` 靠 `cloud.ts` 的 `books` 和 `store.ts` 的 `hooks` 掛進同步，只能由它去 import 那兩個，反過來會繞成一圈。
+- 沒登入時帳上的自己叫 `me`，第一次上傳換成帳號的代號，登出再換回來（`rename`）。
 - `Tailscale-User-*` 標頭只在聽本機、而且不是從 Cloudflare 進來時才信。改 `auth.ts` 的 `who()` 時不要放寬。
 - 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
 - `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。

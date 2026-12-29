@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // 不想下載 Chromium 就用系統的 Chrome：PW_CHANNEL=chrome npm run test:e2e
 export default defineConfig({
   testDir: 'test/e2e', timeout: 60_000, reporter: 'list', fullyParallel: false, workers: 1,
-  use: { channel: process.env.PW_CHANNEL, viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true,
+  use: { channel: process.env.PW_CHANNEL, viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, timezoneId: 'Asia/Taipei', // 「現在在哪一站」看的是手機的時間
     // 系統沒設語系時，Chrome 會把中文檔名換成 download
     launchOptions: { env: { ...process.env as Record<string, string>, LC_ALL: 'C.UTF-8' } } },
   webServer: [

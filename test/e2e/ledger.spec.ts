@@ -29,6 +29,12 @@ test('用講的記：秀出記了什麼，能復原；問花了多少，答案�
   // 記了帳之後，第一次排的行程就不能整份復原，免得帳跟著不見
   await tab(page, '對話'); await ask(page, '飲料 65'); await idle(page); await page.locator('.did:not(.cost)').getByRole('button', { name: '復原' }).click(); await expect(page.locator('.toast')).toContainText('已經記了帳'); await page.reload(); await page.locator('.home .open', { hasText: '台南' }).first().click(); await expect(page.locator('.did.cost').last()).toContainText('飲料 NT$65'); expect(errors).toEqual([]);
 });
+test('同一台開兩個分頁：兩邊記的都在，刪掉的不會又跑回來', async ({ browser }) => {
+  const { p, c } = await device(browser, HOME, PHONE, NOON); await open(p); await add(p); await amount(p, 500); await item(p, '冰'); await save(p);
+  const q = await c.newPage(); await q.goto(HOME); await q.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(q, '記帳'); await expect(rows(q)).toHaveCount(1); await add(q); await amount(q, 800); await item(q, '茶'); await save(q); await expect(rows(p)).toHaveCount(2);
+  await row(p, '冰').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await p.getByRole('button', { name: '再按一次就刪掉' }).click(); await expect(rows(q)).toHaveCount(1); await add(q); await amount(q, 90); await item(q, '糖'); await save(q); await expect(rows(p)).toHaveCount(2);
+  await p.reload(); await p.getByRole('button', { name: '我的行程' }).or(p.locator('.home .open', { hasText: '沖繩' })).first().waitFor(); await p.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(p, '記帳'); await expect(rows(p)).toHaveCount(2); await expect(row(p, '冰')).toHaveCount(0); await c.close();
+});
 test('一起記：看得到對方記的，看不到對方自己的；沒網路先記著；分享頁沒有帳', async ({ browser }) => {
   const a = await device(browser, HOME, { width: 1280, height: 800 }, NOON); await a.p.locator('#file').setInputFiles(OKINAWA); await tab(a.p, '記帳'); await add(a.p); await amount(a.p, 900); await item(a.p, '偷偷買的禮物'); await save(a.p); await signUpLate(a.p, '小明'); await expect(row(a.p, '偷偷買')).toBeVisible(); await sent(a.p);
   await a.p.getByRole('tab', { name: '行程' }).click(); await a.p.getByRole('button', { name: '分享', exact: true }).click(); await a.p.getByRole('button', { name: '產生邀請連結' }).click(); const inv = await a.p.getByLabel('一起編輯的連結').inputValue(); await a.p.getByRole('button', { name: '產生連結' }).click(); const view = await a.p.getByLabel('給別人看的連結').inputValue(); await a.p.keyboard.press('Escape'); await tab(a.p, '記帳');

@@ -7,7 +7,7 @@ export const canSave: Promise<boolean> = downloads ? downloads.then(d => !!d) : 
 
 export async function saveFile(filename: string, data: string): Promise<string> {
   if (!downloads) {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: filename.endsWith('.ics') ? 'text/calendar' : 'text/html' }));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: { ics: 'text/calendar', csv: 'text/csv' }[filename.split('.').pop()!] ?? 'text/html' }));
     a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000); return '已下載';
   }
   try { await (await downloads)!.save({ filename, data }); return '已存檔'; }

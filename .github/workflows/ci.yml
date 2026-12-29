@@ -40,14 +40,16 @@ jobs:
           curl -sf localhost:8787/ | grep -q TripCraft
           curl -sf localhost:8787/api/config
           docker logs app
-      - name: 帳號和行程在容器重建後還在
+      - name: 帳號、行程、記的帳在容器重建後還在
         run: |
           api() { curl -sf -b jar -c jar -H 'content-type: application/json' "$@"; }
           api localhost:8787/api/auth/sign-up/email -d '{"name":"小明","email":"ming@example.com","password":"correct horse"}' >/dev/null
           api -X PUT localhost:8787/api/trips/docker1 -d '{"trip":{"days":[{"title":"第一天在台南","slots":[]}]}}'
+          api localhost:8787/api/trips/docker1/money -d '{"rows":[{"k":"cost","id":"c_ci","name":"牛肉湯","amt":180,"cur":"TWD","date":"2027-03-05","by":"p_1","to":["p_1"],"m":1}]}' >/dev/null
           docker rm -f app && docker run -d --name app -p 8787:8787 -v data:/data -e LLM_BASE_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none tripcraft
           for i in $(seq 20); do curl -sf localhost:8787/healthz && break; sleep 1; done
           api localhost:8787/api/trips/docker1 | grep 第一天在台南
+          api localhost:8787/api/trips/docker1/money | grep 牛肉湯
           docker exec app ls -la /data /data/backup
 
   # 一行安裝：在真的 systemd 上裝一次、更新一次，確認排得出行程、分享得出去，最後移除
@@ -90,7 +92,9 @@ jobs:
           ./me -X PUT http://127.0.0.1:8787/api/trips/citrip1 -d '{"trip":{"title":"CI","days":[{"title":"第一天在台南","slots":[]}]}}'
           ./me http://127.0.0.1:8787/api/trips/citrip1/share -d '{"role":"view"}' | node -p 'JSON.parse(require("fs").readFileSync(0)).links.view.token' >token
           curl -sf "http://127.0.0.1:8787/t/$(cat token)" | grep -q 第一天在台南
-      - name: 出新版本後重跑，順便公開分享頁；自己改過的 .env 和行程都要留著
+          ./me http://127.0.0.1:8787/api/trips/citrip1/money -d '{"rows":[{"k":"cost","id":"c_ci","name":"牛肉湯","amt":180,"cur":"TWD","date":"2027-03-05","by":"p_1","to":["p_1"],"m":1}]}' | grep -q 牛肉湯
+          if curl -sf "http://127.0.0.1:8787/t/$(cat token)" | grep 牛肉湯; then echo 分享頁看得到帳; exit 1; fi
+      - name: 出新版本後重跑，順便公開分享頁；自己改過的 .env、行程和帳都要留著
         run: |
           git -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty -m 新版本
           echo 'MY_NOTE=keep' >>~/tripcraft/.env
@@ -98,6 +102,7 @@ jobs:
           grep -x LLM_BASE_URL=http://127.0.0.1:8080/v1 ~/tripcraft/.env
           grep MY_NOTE=keep ~/tripcraft/.env && test "$(git -C ~/tripcraft log -1 --format=%s)" = 新版本
           ./me http://127.0.0.1:8787/api/trips/citrip1 | grep -q 第一天在台南
+          ./me http://127.0.0.1:8787/api/trips/citrip1/money | grep -q 牛肉湯
           grep -x SHARE_URL=https://box.example.ts.net:10000 ~/tripcraft/.env
           tailscale serve status --json | tee /dev/stderr | node -e '
             const c = JSON.parse(require("fs").readFileSync(0)), at = p => c.Web["box.example.ts.net:" + p].Handlers;

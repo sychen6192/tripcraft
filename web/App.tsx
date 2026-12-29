@@ -5,6 +5,7 @@ import { Account, Face, Login } from './Account.tsx';
 import { api, cloud, hello, pull, useCloud, type LoginConf } from './cloud.ts';
 import { Composer } from './Composer.tsx';
 import { Home, PASTE, when } from './Home.tsx';
+import { rowsOf } from './money.ts';
 import { canSave as canSaveP } from './platform.ts';
 import { ls, newId, store, useStore, type Rec } from './store.ts';
 import { samplePromise } from './transport.ts';
@@ -110,7 +111,7 @@ function Drawer(p: { current?: string; onClose(): void; onNew(): void; onOpen(r:
     <button className="btn" type="button" onClick={p.onImport}><Icon n="up" />匯入行程檔</button><br />
     <ul className="rows" id="list">{list.length ? list.map(r => <li key={r.id}>
       <button className="open" type="button" onClick={() => p.onOpen(r)}><b>{r.trip?.title || '還沒取名的行程'}</b><span>{when(r.trip)}{r.by ? `　${r.by}的行程` : r.others ? `　${r.others + 1} 人一起編` : ''}</span></button>
-      {sure === r.id ? <button className="sure" type="button" onClick={() => { store.remove(r.id); if (r.id === p.current) p.onNew(); }}>{r.by ? '確定退出' : '確定刪除'}</button> : <button className="icon" type="button" aria-label={(r.by ? '退出' : '刪除') + (r.trip?.title ?? '')} onClick={() => setSure(r.id)}><Icon n="trash" /></button>}
+      {sure === r.id ? <button className="sure" type="button" onClick={() => { store.remove(r.id); if (r.id === p.current) p.onNew(); }}>{r.by ? '確定退出' : rowsOf(r.id).some(x => x.k === 'cost') ? '連帳一起刪' : '確定刪除'}</button> : <button className="icon" type="button" aria-label={(r.by ? '退出' : '刪除') + (r.trip?.title ?? '')} onClick={() => setSure(r.id)}><Icon n="trash" /></button>}
     </li>) : <li><p>還沒有存過的行程。</p></li>}</ul>
     <p className="where">{cloud || me ? '行程存在你自己的帳號底下，換裝置也在。' : '行程只存在這個瀏覽器裡，重要的記得匯出。'}</p>
     {!__ARTIFACT__ && <Account onLogin={p.onLogin} toast={p.toast} />}
