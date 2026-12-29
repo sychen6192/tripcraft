@@ -23,6 +23,9 @@ const originOf = (c: Context) => config.publicUrl ?? seenAt(c);
 /** 誰連進來的，算次數用。轉達的位址只信同一台上的反向代理，而且只看它自己加的最後一個，前面的都可能是假的 */
 const ipOf = (c: Context) => { const peer: string = c.env?.incoming?.socket?.remoteAddress ?? '::1'; return (/^(::1$|(::ffff:)?127\.)/.test(peer) && c.req.header('x-forwarded-for')?.split(',').at(-1)!.trim()) || peer; };
 
+/** 分享頁會用到的檔案。公開的網址只開 /t，所以也要從這裡拿得到 */
+const FILES = new Set(['sw.js', 'cover.png', 'icon-192.png', 'apple-touch-icon.png']);
+
 export async function createApp({ resolve = getModel, db = openDB(config.dataDir), dir = config.dataDir }: { resolve?: (id: string) => LanguageModel; db?: DB; dir?: string } = {}) {
   const app = new Hono(), on = config.login !== 'off';
   let trips: ReturnType<typeof makeTrips> | undefined;
@@ -37,7 +40,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   // —— 分享出去的頁面：放在密碼前面，有連結就能看 ——
   if (trips) {
     app.on(['GET', 'HEAD'], '/t/:token', c => {
-      const token = c.req.param('token'); if (token === 'sw.js' || token === 'cover.png') return serveStatic({ path: './dist/' + token })(c, async () => {}) as Promise<Response>;
+      const token = c.req.param('token'); if (FILES.has(token)) return serveStatic({ path: './dist/' + token })(c, async () => {}) as Promise<Response>;
       const r = trips!.link(token, 'view'); if (!r) return c.html(GONE, 404);
       const tag = etag(r.rev), at = config.shareUrl ?? originOf(c);
       const h = { etag: tag, 'cache-control': 'no-cache', 'content-security-policy': CSP, 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' };

@@ -28,6 +28,7 @@ test('分享連結：不用登入就能看、是最新的、可以複製成自�
   const a = await device(browser); await signUp(a.p, '小明'); await ask(a.p, '台南'); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生連結' }).click();
   const url = await a.p.getByLabel('給別人看的連結').inputValue(); expect(url).toMatch(/^http:\/\/127\.0\.0\.1:8899\/t\/[\w-]{24}$/);
   const g = await device(browser, url); await expect(cards(g.p)).toHaveCount(9); await expect(g.p.locator('.leaflet-marker-icon').first()).toBeAttached().catch(() => {}); await expect(g.p.locator('meta[property="og:title"]')).toHaveAttribute('content', /台南/);
+  await expect(g.p.locator('link[rel=icon]')).toHaveCount(1); for (const f of ['icon-192.png', 'apple-touch-icon.png', 'cover.png', 'sw.js']) expect((await g.p.request.get(HOME + 't/' + f)).status(), f).toBe(200);
   await a.p.locator('input[type=date]').fill('2027-04-02'); await stored(a.p); await g.p.reload(); await expect(g.p.locator('.hero')).toContainText('4/2');
   await g.p.getByRole('link', { name: '複製一份來改' }).click(); await expect(g.p.locator('.toast')).toContainText('這份是你自己的'); await expect(cards(g.p)).toHaveCount(9); expect(new URL(g.p.url()).search).toBe('');
   await a.p.getByRole('button', { name: '收回' }).click(); await a.p.getByRole('button', { name: '確定收回' }).click(); await expect(a.p.getByRole('button', { name: '產生連結' })).toBeVisible(); await g.p.goto(url); await expect(g.p.getByRole('heading')).toHaveText('這個連結不能用了'); expect(a.errors).toEqual([]);
