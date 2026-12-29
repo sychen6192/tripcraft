@@ -6,7 +6,7 @@ import { engine } from '../shared/engine.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
 import { sha1 } from '../shared/sha1.ts';
-import { applyOp, check, plain, tidy, Turn, type Op } from '../shared/trip.ts';
+import { applyOp, asTrip, check, plain, tidy, Turn, type Op } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
 
 const day = (name = '赤崁樓', extra = {}) => ({ slots: [{ name, period: 'morning', time: '09:00–10:00', lat: 22.9975, lng: 120.2025, ...extra }] });
@@ -38,6 +38,10 @@ test('照 skill 的欄位表收斂：拼錯的欄位改正、只給一句話也�
   assert.deepEqual(applyOp(null, { set: 'day', n: 1, value: { slots: ['赤崁樓'] } })!.trip.days[0].slots, [{ name: '赤崁樓' }]);
   assert.deepEqual(applyOp(null, { set: 'startDate', value: '2027/3/5' })!.trip.startDate, '2027-03-05');
   assert.deepEqual(tidy(sample()), sample(), '本來就對的資料一個字都不能動');
+});
+test('匯入的檔案：不是行程、一天都沒有的不收；壞掉的欄位整理過才進來，再存一次也一樣', () => {
+  for (const x of [null, 5, 'x', [], {}, { days: null }, { days: {} }, { days: [] }, { days: [null, 1, 'x'] }]) assert.equal(asTrip(x), null, JSON.stringify(x));
+  assert.deepEqual(asTrip(sample()), sample()); const t = asTrip({ ...sample(), startDate: 20270312, title: { zh: '台南' }, theme: ['x'], days: [null, ...sample().days] })!; assert.equal(t.days.length, sample().days.length); assert.equal(typeof (t.title ?? ''), 'string'); assert.deepEqual(asTrip(JSON.parse(JSON.stringify(t))), t); engine.pageBody(t); check(t);
 });
 test('照片和連結：模型寫的不收，匯入的行程原本就有的留著', () => {
   const t = tidy({ ...sample(), days: [{ slots: [{ name: '赤崁樓', period: 'morning', lat: 22.9975, lng: 120.2025, photo: 'File:Chihkan Tower.jpg', photoCredit: '某人／CC BY 4.0', officialUrl: 'https://a.tw/' }] }] });

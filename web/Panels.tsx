@@ -1,5 +1,5 @@
 // 從按鈕打開的面板：檢查結果、分享和下載、日期人數步調和顏色。放在分頁外面，在對話、記帳時也打得開。
-import { Fragment, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { facts, type Brief } from '../shared/brief.ts';
 import { engine } from '../shared/engine.ts';
 import { dated } from '../shared/ask.ts';
@@ -47,8 +47,11 @@ export function Panels(p: { pop: Pop; set(x: Pop): void; id: string; trip: Trip;
 /** 改了日期，後面的天跟著挪就好；人數和步調變了要重新排，所以多給一顆按鈕 */
 function Look(p: Parameters<typeof Panels>[0]) {
   const { trip } = p, theme = trip.theme || engine.pickTheme(trip.title), now: Brief = trip.brief ?? {}, key = ({ people, who, pace }: Brief) => JSON.stringify([people, who, pace]), [was] = useState(() => key(now)), said = facts({ people: now.people, who: now.who, pace: now.pace }), set = (value: Brief) => p.onEdit({ set: 'brief', value });
+  // 電腦上一個字一個字打的時候，年份會先經過 0002、0202。打的等他停下來、離開這一格才存，用選的馬上存
+  const [day, setDay] = useState(trip.startDate ?? ''), typing = useRef(false), timer = useRef(0), keep = (v: string) => { clearTimeout(timer.current); if (validISO(v) && v >= '2000') { if (v !== trip.startDate) p.onEdit({ set: 'startDate', value: v }); } else setDay(trip.startDate ?? ''); };
+  useEffect(() => { setDay(trip.startDate ?? ''); }, [trip.startDate]);
   return <Sheet title="日期、人數、步調" onClose={() => p.set('')} corner><div className="form">
-    <fieldset disabled={p.busy}><div className="rows"><PickWhen label="出發日" text={trip.startDate ? dated(trip.startDate, todayISO()) : '挑日期'} value={trip.startDate ?? ''} onChange={e => { if (validISO(e.target.value)) p.onEdit({ set: 'startDate', value: e.target.value }); }} />
+    <fieldset disabled={p.busy}><div className="rows"><PickWhen label="出發日" text={trip.startDate ? dated(trip.startDate, todayISO()) : '挑日期'} value={day} onKeyDown={() => { typing.current = true; }} onChange={e => { const v = e.target.value; setDay(v); clearTimeout(timer.current); if (typing.current) timer.current = window.setTimeout(keep, 1200, v); else keep(v); }} onBlur={() => { keep(day); typing.current = false; }} />
       <Folk b={now} set={set} /><Pace b={now} set={set} /></div>
       {said.length > 0 && key(now) !== was && <button type="button" className="btn main" onClick={() => { p.set(''); p.onAsk(`改成${said.join('，')}，整趟照這樣調一下`); }}>請 AI 照這樣調</button>}</fieldset>
     <div><h3>行程頁的顏色</h3><div className="dots" role="group" aria-label="行程頁的顏色">{Object.entries(COLORS).map(([k, [n, c]]) => <button key={k} type="button" aria-label={n} aria-pressed={k === theme} disabled={p.busy} style={{ '--k': c } as CSSProperties} onClick={() => p.onEdit({ set: 'theme', value: k })} />)}</div></div>

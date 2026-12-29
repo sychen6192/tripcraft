@@ -63,5 +63,13 @@ export async function signIn(p: Page, email: string, name = '') {
   await p.context().addCookies([{ name: key, value, url: HOME }]); await p.reload(); await expect(p.getByRole('button', { name: '登入', exact: true })).toHaveCount(0);
 }
 export async function signUp(p: Page, name: string) { const email = `u${Date.now()}${++n}@example.com`; await post('login', { email }); await signIn(p, email, name); return email; }
+/** 登入了、排好一份、也存上雲端了，正在看行程 */
+export const ready = async (b: Browser, at?: { width: number; height: number }) => { const a = await device(b, HOME, at), email = await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); return { ...a, email }; };
+/** 自己排：第一天拿掉這幾站 */
+export const edit = async (p: Page, ...gone: string[]) => { await p.getByRole('button', { name: '自己排' }).first().click(); for (const x of gone) await p.getByRole('button', { name: `拿掉「${x}」` }).click(); await p.getByRole('button', { name: '完成' }).click(); };
+/** 雲端現在那一份 */
+export const cloud = (p: Page) => p.evaluate(async () => { const id = Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!.slice(9); return (await (await fetch('./api/trips/' + id)).json()).trip as { title: string; startDate: string; days: { slots: { name: string }[] }[] }; });
+/** 帳真的送上雲端了 */
+export const sent = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:money:')).every(k => { const b = JSON.parse(localStorage[k]); return b.n > 0 && !b.dirty.length; }))).toBe(true);
 /** 等這份行程真的存上雲端 */
 export const stored = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).every(k => { const r = JSON.parse(localStorage[k]); return r.rev && !r.pending?.length; }))).toBe(true);

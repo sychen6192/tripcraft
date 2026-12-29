@@ -4,11 +4,12 @@ import { App } from './App.tsx';
 import { store } from './store.ts';
 import './styles.css';
 
-/** 萬一哪裡壞了，給一條路回來，不要整頁空白。行程每輪都有存，重新整理就在 */
+/** 萬一哪裡壞了，給一條路回來，不要整頁空白。行程每輪都有存。回首頁，不要回到剛才那一頁：壞的要是那一份，打開又是一樣 */
+const back = () => { for (const s of ['sessionStorage', 'localStorage'] as const) try { window[s].removeItem('tpw:at'); } catch { /* 瀏覽器不給用 */ } if (!__ARTIFACT__) history.replaceState(null, '', location.pathname); location.reload(); };
 class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
   state = { broken: false };
   static getDerivedStateFromError() { return { broken: true }; }
-  render() { return this.state.broken ? <main className="broken"><h1>畫面出錯了</h1><p>行程都有存著，重新整理就能接著用。</p><button className="btn main" type="button" onClick={() => location.reload()}>重新整理</button></main> : this.props.children; }
+  render() { return this.state.broken ? <main className="broken"><h1>畫面出錯了</h1><p>行程都有存著，回首頁再打開就好。</p><button className="btn main" type="button" onClick={back}>回首頁</button></main> : this.props.children; }
 }
 function boot(resume: any) { void store.load().catch(e => console.error('cloud', e?.code ?? e)); createRoot(document.getElementById('root')!).render(<Guard><App resume={resume ?? {}} /></Guard>); }
 // 裝成 app、離線也打得開。要 https（或 localhost）瀏覽器才給用

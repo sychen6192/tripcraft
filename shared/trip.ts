@@ -49,6 +49,8 @@ const SPAN: Record<string, [number, number]> = { morning: [0, 780], noon: [630, 
 /** 一天的欄位表 */
 export const DAY = (engine.TRIP.days as [{ [key: string]: Spec }])[0];
 
+/** 外面拿來的檔案：整理過才能用。不是行程、一天都沒有的回 null */
+export const asTrip = (x: unknown): Trip | null => { const t = isObj(x) && Array.isArray(x.days) ? tidy(x as Trip) : null; return t?.days.length ? t : null; };
 /** 整理成引擎吃得下的樣子，補上推得出來的欄位 */
 export function tidy(raw: Trip): Trip {
   const t: Trip = { days: [], ...(fit(bare(raw), engine.TRIP) as Obj | undefined) }, brief = trimBrief(raw.brief); if (brief) t.brief = brief;

@@ -5,6 +5,7 @@ import { buildRules, todayLabel } from '../shared/prompt.ts';
 import { textTurn } from '../shared/text-turn.ts';
 import type { Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
+import { cloud, hello } from './cloud.ts';
 import { contract, guide } from './files.ts';
 import { follow } from './follow.ts';
 
@@ -67,7 +68,7 @@ class HostTransport implements ChatTransport<Msg> {
   async sendMessages({ messages, abortSignal: signal }: Parameters<ChatTransport<Msg>['sendMessages']>[0]) {
     const { id, trip, model, money, run } = this.live(); this.sent(messages);
     const body = JSON.stringify({ messages: slim(messages, 17), id, trip, model, money, run: run!.id });
-    return follow(run!.id, { signal, send: signal => fetch('./api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal }) });
+    return follow(run!.id, { signal, send: signal => fetch('./api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal }).then(r => { if (r.status === 401) void hello(cloud.conf); return r; }) });
   }
   async reconnectToStream({ abortSignal: signal }: Parameters<ChatTransport<Msg>['reconnectToStream']>[0]) { const run = this.left(); return run && follow(run.id, { signal, skip: run.n }); }
 }

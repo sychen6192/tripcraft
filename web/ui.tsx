@@ -46,6 +46,10 @@ export function Bad({ id, say }: { id: string; say?: string | null | false }) {
 }
 /** 有錯的那一格要加的屬性 */
 export const wrong = (id: string, say?: string | null | false) => (say ? { 'aria-invalid': true, 'aria-describedby': id } as const : {});
+/** 剛按的那顆做完就不見了，焦點會掉到最外面，用鍵盤和讀螢幕的人就不知道自己在哪。畫好之後放到 f 指的那一個；焦點還在別的地方就不動 */
+export const land = (f: () => HTMLElement | null | undefined) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) f()?.focus({ preventScroll: true }); });
+/** 換了一頁、或問答卡收起來之後：電腦上留在輸入框可以接著打，手機上不要把鍵盤叫出來，放在標題 */
+export const main = () => document.querySelector<HTMLElement>(matchMedia('(pointer:fine)').matches ? '#msg' : 'h1');
 /** 鍵盤蓋住畫面多高，沒有就是 0。放大來看的時候不算；差一點點的是網址列在收放 */
 export const covered = () => { const v = window.visualViewport, h = v && v.scale < 1.05 ? innerHeight - v.height : 0; return h > 120 ? h : 0; };
 /** 系統設了減少動態 */

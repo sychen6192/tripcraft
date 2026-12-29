@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { short } from '../shared/ask.ts';
 import { engine } from '../shared/engine.ts';
 
-export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean; /** 串流到一半才報錯 */ broken?: string; /** 收了不回，模擬卡住 */ hang?: boolean; /** 寫到一半斷線 */ drop?: boolean; /** 用掉幾個 token：讀、寫。對方有問才報 */ usage?: [number, number] }
+export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean; /** 串流到一半才報錯 */ broken?: string; /** 收了不回，模擬卡住 */ hang?: boolean; /** 先停這麼久才開始回 */ wait?: number; /** 寫到一半斷線 */ drop?: boolean; /** 用掉幾個 token：讀、寫。對方有問才報 */ usage?: [number, number] }
 export interface Mock { server: Server; url: string; seen: any[]; script: Step[]; /** 回到一半被對方切斷的次數 */ cut: number; close(): Promise<void> }
 
 export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: number; fallback?: (body: any) => Step } = {}): Promise<Mock> {
@@ -16,7 +16,7 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
     const body = JSON.parse(raw); seen.push(body);
     const step = m.script.shift() ?? o.fallback?.(body) ?? { text: '（劇本用完了）' };
     if (step.status) { s.writeHead(step.status, { 'content-type': 'application/json' }); return s.end(JSON.stringify(step.flat ? { object: 'error', message: step.text, code: step.status } : { error: { message: step.text } })); }
-    if (step.hang) return;
+    if (step.hang) return; if (step.wait) await new Promise(r => setTimeout(r, step.wait));
     s.writeHead(200, { 'content-type': 'text/event-stream' });
     let done = false; s.on('close', () => { if (!done) m.cut++; });
     const send = async (delta: object, finish: string | null = null) => { if (s.destroyed) return; s.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`); if (o.delay) await new Promise(r => setTimeout(r, o.delay)); };
@@ -44,6 +44,7 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     const book = demoMoney(String(body.messages.at(-1)?.content ?? '')); if (book) return { text: book };
     if (/會做什麼/.test(String(body.messages.at(-1)?.content ?? ''))) return { text: '排行程、改行程、記帳。先說要去哪、幾天。' };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
+    if (/【使用者說】\n再加一天\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
     const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };
   } });

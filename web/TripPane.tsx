@@ -8,16 +8,22 @@ import { TripView, type Section } from './trip-view.ts';
 import { calm, Empty, Icon, type Say } from './ui.tsx';
 
 export type Focus = { sel: string; i: number; at: number };
-export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; onPop(x: Pop): void; toast: Say }) {
+export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 「自己排」的面板蓋在上面 */ under: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; onPop(x: Pop): void; toast: Say }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), nav = useRef<HTMLElement>(null), [sections, setSections] = useState<Section[]>([]), [at, setAt] = useState(''), /** 大標題還看得到，標題列就先不寫名稱，跟系統的大標題一樣 */ [big, setBig] = useState(true);
   const latest = useRef(p); latest.current = p;
   const { clash, lack, doubt } = useMemo(() => verdict(trip), [trip]), has = !!trip?.days.length;
   const ics = async () => { const t = latest.current.trip, s = t && engine.buildICS(t), m = s ? await saveFile(fileName(t) + '.ics', s) : '行程裡還沒有時間'; if (m) p.toast(m); };
   useEffect(() => { view.current = new TripView(host.current!); }, []);
+  const drawn = useRef<unknown[]>([]), was = useRef(false);
   useEffect(() => {
+    // 面板開著的時候後面先不重畫，天數多的話每按一下都會卡住。手機整頁被蓋住了，關掉再畫；關的時候等面板開始滑出去
+    const now = [trip, p.busy, p.expect, p.example, p.id, p.canSave], wait = p.under ? (matchMedia('(max-width:640px)').matches ? -1 : 300) : was.current ? 30 : 0; was.current = p.under;
+    if (now.every((x, i) => x === drawn.current[i]) || wait < 0) return; const go = () => { drawn.current = now; draw(); }; if (!wait) return go(); const t = setTimeout(go, wait); return () => clearTimeout(t);
+  }, [trip, p.busy, p.expect, p.example, p.id, p.canSave, p.under]);
+  const draw = () => {
     if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onIcs: p.canSave ? () => void ics() : null });
     const list = trip?.days.length ? view.current!.sections() : []; setSections(list); setAt(view.current!.at(list)); setBig(!view.current!.passed('.hero__title'));
-  }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
+  };
   // 藏著的時候量不到位置，切過來再對一次現在讀到哪
   useEffect(() => { if (p.visible && sections.length) { setAt(view.current!.at(sections)); setBig(!view.current!.passed('.hero__title')); } }, [p.visible]);
   // 要排在上面那個 render 後面；分頁還藏著就先不動，等切過來再捲

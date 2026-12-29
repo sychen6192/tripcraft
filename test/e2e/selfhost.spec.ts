@@ -72,7 +72,7 @@ test('第一次打開要載的東西是壓過的', async ({ page, request }) => 
   for (const f of [js!, css!]) for (const how of ['br', 'gzip']) expect((await request.get(HOME + f, { headers: { 'accept-encoding': how } })).headers()['content-encoding'], f + ' ' + how).toBe(how);
 });
 /** 存在這台、還沒收完的那一輪 */
-const left = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:') && JSON.parse(localStorage[k]).run).length);
+const left = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:run:')).length);
 const whole = async (page: Page) => { await idle(page); await expect(page.locator('.did')).toHaveText(/排好了，3 天、9 站/); await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.day')).toHaveCount(3); expect(await left(page)).toBe(0); };
 test('排到一半重新整理：回到同一份，接著寫完，還可以復原', async ({ page }) => {
   await plan(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); expect(await left(page)).toBe(1);

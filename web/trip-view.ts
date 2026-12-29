@@ -4,7 +4,7 @@ import { engine, type Point } from '../shared/engine.ts';
 import { bigger, withFallback } from '../shared/look.ts';
 import { todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
-import { ls, PAGE_KEY } from './store.ts';
+import { ls, PAGE_KEY, stow } from './store.ts';
 
 export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
@@ -52,7 +52,7 @@ export class TripView {
     // 頁內連結要自己捲：瀏覽器找不到 shadow root 裡的錨點
     this.root.addEventListener('click', e => {
       const a = (e.target as Element).closest('a'), to = a?.getAttribute('href') ?? '';
-      if (to[0] === '#') { e.preventDefault(); this.root.getElementById(to.slice(1))?.scrollIntoView({ block: 'start' }); }
+      if (to[0] === '#') { e.preventDefault(); const n = this.root.getElementById(to.slice(1)); if (!n) return; n.scrollIntoView({ block: 'start' }); if (n.tabIndex < 0) n.tabIndex = -1; n.focus({ preventScroll: true }); }
       else if (a?.classList.contains('btn--hero')) { e.preventDefault(); this.onIcs?.(); }
     });
   }
@@ -128,7 +128,7 @@ export class TripView {
       addEventListener: (k: string, f: () => void) => document.addEventListener(k, f, { signal }),
     };
     const win = { console, IntersectionObserver: Watch, matchMedia: () => ({ get matches() { return cq.clientWidth >= WIDE; } }), addEventListener: (k: string, f: () => void) => window.addEventListener(k, f, { signal }) };
-    runPage(doc, win, { getItem: () => ls.get(key), setItem: (_: string, v: string) => ls.set(key, v) }, Watch,
+    runPage(doc, win, { getItem: () => ls.get(key), setItem: (_: string, v: string) => stow(key, v) }, Watch,
       (f: () => void, ms: number) => { const id = setInterval(f, ms); undo.push(() => clearInterval(id)); }, engine.collectPoints,
       (_: string, p: Point[], opt: object) => { const m = engine.initTravelMap(this.q('#map')!, p, { ...opt, layers: [...engine.pickBaseLayers(p), OSM] }); undo.push(() => { try { m.map.remove(); } catch { /* 載不到圖磚時它自己收掉了 */ } }); return m; });
   }

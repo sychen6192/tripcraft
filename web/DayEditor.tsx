@@ -4,13 +4,20 @@ import { LONG, SHORT } from '../shared/fit.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Icon, Pick, PickWhen, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Icon, land, Pick, PickWhen, wrong, type Say } from './ui.tsx';
 
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
 const long = (m: number) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`);
 const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 interface Found { name: string; address: string; lat: number; lng: number; openingHours?: string }
 
+/** 每一站一個固定的代號。改了名字、換了順序都還是同一列：離開名稱那一格就會存，那一列要是跟著重畫，手指正要按的那顆就不見了，等於沒按到 */
+function useIds(names: string[], day: number): number[] {
+  const was = useRef({ day, list: [] as { name: string; id: number }[], n: 0 }), w = was.current, old: ({ name: string; id: number } | undefined)[] = w.day === day ? [...w.list] : [], ids: number[] = [];
+  const take = (i: number, k: number) => { const o = old[k]; if (ids[i] !== undefined || !o) return; ids[i] = o.id; old[k] = undefined; };
+  names.forEach((x, i) => { if (old[i]?.name === x) take(i, i); }); names.forEach((x, i) => take(i, old.findIndex(o => o?.name === x))); names.forEach((_, i) => { take(i, i); ids[i] ??= ++w.n; });
+  w.day = day; w.list = names.map((name, i) => ({ name, id: ids[i] })); return ids;
+}
 /** 拖著一列走，其他列讓位；放手才算數 */
 function useSort(done: (from: number, to: number) => void) {
   const ul = useRef<HTMLUListElement>(null);
@@ -32,7 +39,7 @@ function useSort(done: (from: number, to: number) => void) {
 }
 
 export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; onOps(ops: Op[]): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
-  const { trip, n } = p, day = trip.days[n - 1], [open, setOpen] = useState<string | null>(null), [say, setSay] = useState(''), latest = useRef(trip); latest.current = trip;
+  const { trip, n } = p, day = trip.days[n - 1], ids = useIds((day?.slots ?? []).map(s => s.name ?? ''), n), [open, setOpen] = useState<number | null>(null), strip = useRef<HTMLDivElement>(null), [say, setSay] = useState(''), latest = useRef(trip); latest.current = trip;
   // 先照直線距離估好，馬上看得到；真的路線查回來再換掉
   const real = async (t: Trip | null, days: number[]) => {
     if (__ARTIFACT__ || !t) return;
@@ -45,18 +52,20 @@ export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: bo
   const act = (ops: Op[], days = [n]) => { if (!ops.length) return; const t = p.onOps(ops); if (t) latest.current = t; void real(t, days); };
   const move = (i: number, to: number) => { if (to < 0 || to >= day.slots.length) return; act(moveSlot(trip, n, i, to)); setSay(`「${day.slots[i].name}」移到第 ${to + 1} 站`); };
   const { ul, grab } = useSort(move);
+  // 天數多的時候，選到的那天可能在右邊看不到的地方。只動這一排，面板不要跟著捲
+  useLayoutEffect(() => { const b = strip.current, x = b?.querySelector('[aria-pressed=true]'); if (!b || !x) return; const a = x.getBoundingClientRect(), r = b.getBoundingClientRect(); if (a.left < r.left || a.right > r.right) b.scrollLeft += a.left - r.left - (r.width - a.width) / 2; }, [n]);
   if (!day) return null;
   return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} side={<button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo}>復原</button>}>
-    <div className="days" role="group" aria-label="換一天">{trip.days.map((_, i) => <button key={i} type="button" aria-pressed={i + 1 === n} onClick={() => { setOpen(null); p.onDay(i + 1); }}>第 {i + 1} 天</button>)}</div>
+    <div className="days" ref={strip} role="group" aria-label="換一天">{trip.days.map((_, i) => <button key={i} type="button" aria-pressed={i + 1 === n} onClick={() => { setOpen(null); p.onDay(i + 1); }}>第 {i + 1} 天</button>)}</div>
     {p.busy && <p className="lead">AI 正在改，等它寫完</p>}
-    <ul className="stops" ref={ul} inert={p.busy}>{day.slots.map((s, i) => { const t = span(s), k = s.name + '|' + i; return <li key={k} className="row">
+    <ul className="stops" ref={ul} inert={p.busy}>{day.slots.map((s, i) => { const t = span(s), k = ids[i]; return <li key={k} className="row">
       {i > 0 && s.transport?.mode && <p className="leg">{s.transport.mode}{s.transport.duration ? `，${s.transport.duration}` : ''}</p>}
       <div className="card">
-        <button type="button" className="icon" aria-label={`拿掉「${s.name}」`} onClick={() => { act(removeSlot(trip, n, i)); setOpen(null); p.toast(`拿掉「${s.name}」了`); }}><Dot n="minus" /></button>
+        <button type="button" className="icon" aria-label={`拿掉「${s.name}」`} onClick={() => { act(removeSlot(trip, n, i)); setOpen(null); p.toast(`拿掉「${s.name}」了`); land(() => { const all = ul.current?.querySelectorAll<HTMLElement>('.card>.icon'); return all?.[i] ?? all?.[i - 1] ?? strip.current?.querySelector<HTMLElement>('[aria-pressed=true]'); }); }}><Dot n="minus" /></button>
         <button type="button" className="what" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}><span className="t"><b>{s.name}</b><small>{t ? timeText(t.from, t.to, t.open) : s.time || '還沒有時間'}</small></span><Icon n="more" /></button>
         <button type="button" className="grip" aria-label={`移動「${s.name}」，可以拖拉，或用上下鍵`} onPointerDown={e => grab(e, i)} onKeyDown={e => { const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (d) { e.preventDefault(); move(i, i + d); requestAnimationFrame(() => ul.current?.querySelectorAll<HTMLElement>('.grip')[i + d]?.focus()); } }}><Icon n="grip" /></button>
       </div>
-      {open === k && <Fields s={s} trip={trip} n={n} at={i} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onMove={to => { move(i, to); setOpen(s.name + '|' + to); requestAnimationFrame(() => ul.current?.querySelector<HTMLElement>('[data-nth]')?.focus()); }} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
+      {open === k && <Fields s={s} trip={trip} n={n} at={i} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onMove={to => { move(i, to); requestAnimationFrame(() => ul.current?.querySelector<HTMLElement>('[data-nth]')?.focus()); }} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
     </li>; })}</ul>
     {!p.busy && <Add near={trip.destination ?? ''} onAdd={s => { act(addSlot(trip, n, s)); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
     <p className="sr" role="status">{say}</p>
@@ -71,7 +80,7 @@ function Grow(p: { value: string; onChange(s: string): void; onBlur(): void }) {
 /** 一站的細項。at 是這天的第幾站（從 0 算）。順序除了拖拉、上下鍵，這裡也能選：不是每個人都拖得動 */
 function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Partial<Slot>): void; onMove(to: number): void; onDay(d: number): void }) {
   const { s, trip } = p, t = span(s), from = t?.from ?? 600, stay = t ? t.to - t.from : 60, count = trip.days[p.n - 1].slots.length, [name, setName] = useState(s.name ?? ''), [note, setNote] = useState(s.review ?? ''), [at, setAt] = useState(t ? hm(t.from) : '');
-  useEffect(() => { setAt(t ? hm(t.from) : ''); }, [s.time]);
+  useEffect(() => { setAt(t ? hm(t.from) : ''); }, [s.time]); useEffect(() => { setName(s.name ?? ''); }, [s.name]); useEffect(() => { setNote(s.review ?? ''); }, [s.review]);
   const start = () => { const m = /^(\d\d):(\d\d)$/.exec(at); if (m && at !== (t ? hm(t.from) : '')) { const a = +m[1] * 60 + +m[2]; p.onPatch({ time: timeText(a, a + stay, t?.open) }); } };
   return <div className="fields">
     <PickWhen type="time" label="幾點開始" text={at || '挑時間'} value={at} onChange={e => setAt(e.target.value)} onBlur={start} onKeyDown={e => e.key === 'Enter' && start()} />

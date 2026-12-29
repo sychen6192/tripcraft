@@ -1,14 +1,10 @@
 // 修改不會不見：雲端存不下、回應掉在路上、離線改了很多、登入在別台被登出
 import { expect, test, type Page } from '@playwright/test';
-import { again, cards, days, device, fresh, HOME, idle, mail, plan, signUp, stored, tab } from './helpers.ts';
+import { again, cards, cloud, days, device, edit, fresh, mail, ready, stored, tab } from './helpers.ts';
 
-const edit = async (p: Page, ...gone: string[]) => { await p.getByRole('button', { name: '自己排' }).first().click(); for (const x of gone) await p.getByRole('button', { name: `拿掉「${x}」` }).click(); await p.getByRole('button', { name: '完成' }).click(); };
 const online = (p: Page) => p.evaluate(() => dispatchEvent(new Event('online')));
-/** 雲端現在那一份 */
-const cloud = (p: Page) => p.evaluate(async () => { const id = Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!.slice(9); return (await (await fetch('./api/trips/' + id)).json()).trip as { title: string; days: { slots: { name: string }[] }[] }; });
 /** 直接改這台存著的那份，假裝是上次關掉時的樣子 */
 const patch = (p: Page, f: (r: any, x: any) => any, x?: unknown) => p.evaluate(([src, x]) => { const k = Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!; localStorage[k] = JSON.stringify(new Function('return ' + src)()(JSON.parse(localStorage[k]), x)); }, [String(f), x] as const);
-const ready = async (b: Parameters<typeof device>[0]) => { const a = await device(b), email = await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); return { ...a, email }; };
 
 test('雲端存滿了：原因一直掛著，修改留在這台；有空間了自己補上去', async ({ browser }) => {
   const { c, p, errors } = await ready(browser), say = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。'; await p.route('**/api/trips/*/ops', r => r.fulfill({ status: 413, json: { error: say } }));

@@ -20,6 +20,9 @@ export const hold = (run: string) => new Promise<(() => void) | null>(ok => {
   void navigator.locks.request('tpw-run-' + run, { ifAvailable: true }, l => { if (!l) return void ok(null); return new Promise<void>(free => ok(free)); });
 });
 
+/** 等收的那個分頁放手：寫完了，或那一頁被關掉。多等一下，它最後存的那筆才傳得到這邊 */
+export async function turn(run: string, signal: AbortSignal) { const nap = (ms: number) => new Promise(ok => setTimeout(ok, ms)); await (navigator.locks ? navigator.locks.request('tpw-run-' + run, { signal }, () => {}).catch(() => {}) : nap(90_000)); await nap(600); }
+
 async function* events(body: ReadableStream<Uint8Array>, cut: AbortSignal) {
   const r = body.getReader(), dec = new TextDecoder(); let buf = ''; cut.addEventListener('abort', () => void r.cancel().catch(() => {}));
   for (;;) { const { done, value } = await r.read(); if (done) return; buf += dec.decode(value, { stream: true }); const all = buf.split('\n\n'); buf = all.pop()!; for (const e of all) if (e.startsWith('data: ')) yield e.slice(6); }
@@ -51,7 +54,7 @@ export function follow(run: string, o: { send?(signal: AbortSignal): Promise<Res
       } catch { /* 下面會重接 */ } finally { clearTimeout(watch); o.signal?.removeEventListener('abort', quit); document.removeEventListener('visibilitychange', seen); removeEventListener('online', quit); }
       if (o.signal?.aborted) break;
       if (send && tries > 3) return end(`連不到主機，看一下網路${tailnet ? '或 Tailscale' : ''}。`);
-      if (tries) { net(true); await new Promise(ok => setTimeout(ok, Math.min(tries * 1000, 8000))); }
+      if (tries || !navigator.onLine) net(true); if (tries) { await new Promise(ok => setTimeout(ok, Math.min(tries * 1000, 8000))); }
       await ready(o.signal);
     }
     end();

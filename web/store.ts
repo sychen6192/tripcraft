@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { slim, type Msg } from '../shared/chat.ts';
 import type { sceneOf } from '../shared/money-talk.ts';
-import type { Op, Trip } from '../shared/trip.ts';
+import { tidy, type Op, type Trip } from '../shared/trip.ts';
 import type { Collection } from './claude.d.ts';
 import { openCloud } from './platform.ts';
 
@@ -14,7 +14,8 @@ export interface Rec {
 }
 /** 一輪寫到哪裡了。頁面被關掉再打開時，靠這個接回去：n 是已經套用過幾個修改，before 是動手之前的樣子 */
 export interface Run { id: string; n: number; before: { trip: Trip | null; example: boolean }; example: boolean; fresh: boolean; expect: number; did: string[]; says: string[]; /** 送出去時的帳本，模型回的編號要照這個對 */ book: ReturnType<typeof sceneOf> | null }
-const KEY = 'tpw:trip:';
+/** 一份行程在這台分三筆存：行程、對話、正在寫的那一輪。兩個分頁開著同一份的時候各寫各動過的，才不會把另一邊剛收完的蓋回去 */
+const KEY = 'tpw:trip:', CHAT = 'tpw:chat:', RUN = 'tpw:run:';
 /** 行程頁上的勾選和打卡，一趟一份 */
 export const PAGE_KEY = 'tpw:page:';
 /** 帳本，一趟一本，見 money.ts */
@@ -27,22 +28,48 @@ export const ls = {
 };
 const parse = (s: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 
-// 第一版 artifact 存的是 chat: [{role,text}]，讀進來時轉成現在的訊息格式
+// 第一版 artifact 存的是 chat: [{role,text}]，讀進來時轉成現在的訊息格式。行程也整理過：欄位壞掉的那一份，不能讓整個首頁打不開
 function upgrade(r: any): Rec | null {
   if (!r?.id || !(r.trip?.days || r.run)) return null;
   const messages: Msg[] = r.messages ?? (r.chat ?? []).filter((m: any) => m.role !== 'note').map((m: any, i: number) => ({
     id: `${r.id}-${i}`, role: m.role, parts: [{ type: 'text', text: (m.pick ? `（針對${m.pick}）` : '') + m.text }, ...(m.did ? [{ type: 'data-did', data: m.did }] : [])],
   }));
-  return { id: r.id, updatedAt: r.updatedAt ?? 0, trip: r.trip, messages, chips: r.chips ?? [], synced: r.synced, ...(r.rev && { rev: r.rev, chatAt: r.chatAt, role: r.role, by: r.by, others: r.others, pending: r.pending, sent: r.sent }), ...(r.run && { run: r.run }) };
+  return { id: r.id, updatedAt: r.updatedAt ?? 0, trip: r.trip && tidy(r.trip), messages: Array.isArray(messages) ? messages : [], chips: Array.isArray(r.chips) ? r.chips : [], synced: r.synced, ...(r.rev && { rev: r.rev, chatAt: r.chatAt, role: r.role, by: r.by, others: r.others, pending: r.pending, sent: r.sent }), ...(r.run && { run: r.run }) };
 }
 
 const all = new Map<string, Rec>();
-let cloud: Collection | null = null, loaded = false, snap = { list: [] as Rec[], cloud: false, /** 有沒有雲端，已經問清楚了 */ loaded };
+let cloud: Collection | null = null, loaded = false, /** 這台存不進去的原因。存得進去就清掉 */ stuck = '', snap = { list: [] as Rec[], cloud: false, /** 有沒有雲端，已經問清楚了 */ loaded, stuck };
 const subs = new Set<() => void>();
 /** 剛刪掉、還能復原的，和它的計時器。畫面上看不到，但什麼都還沒動：雲端的、分享的連結、帳本都還在 */
 const bin = new Map<string, number>();
-const changed = () => { snap = { list: [...all.values()].filter(r => !bin.has(r.id)).sort((a, b) => b.updatedAt - a.updatedAt), cloud: !!cloud, loaded }; subs.forEach(f => f()); };
-const local = (id: string) => ls.set(KEY + id, JSON.stringify(all.get(id)));
+const changed = () => { snap = { list: [...all.values()].filter(r => !bin.has(r.id)).sort((a, b) => b.updatedAt - a.updatedAt), cloud: !!cloud, loaded, stuck }; subs.forEach(f => f()); };
+/** 這台存不下的先留著，有空間了再存一次 */
+const unsaved = new Map<string, string>();
+/** 存在這台。存不進去就一直掛著講，不能說「存好了」。滿了和瀏覽器不給存，要做的事不一樣 */
+export function stow(k: string, v: string) {
+  const ok = ls.set(k, v); if (ok) unsaved.delete(k); else unsaved.set(k, v); if (ok) for (const [a, b] of unsaved) if (ls.set(a, b)) unsaved.delete(a);
+  const why = !unsaved.size || cloud ? '' : ls.set('tpw:try', '1') ? '這台裝置存不下了，新的東西離開就會不見。先匯出，或刪掉用不到的行程。' : '這台裝置不讓網頁存檔，離開前先匯出。'; if (why !== stuck) { stuck = why; changed(); } return ok;
+}
+/** 這個分頁最後看到的對話。沒變就不寫 */
+const told = new Map<string, string>();
+function local(id: string) {
+  const { messages, chips, chatAt, run, ...rest } = all.get(id)!, talk = JSON.stringify({ messages, chips, chatAt }), ok = stow(KEY + id, JSON.stringify(rest));
+  if (talk === told.get(id)) return ok; told.set(id, talk); return stow(CHAT + id, talk) && ok;
+}
+/** 這台存著的那一份 */
+const read = (id: string) => { const r = parse(ls.get(KEY + id)), talk = r && ls.get(CHAT + id); if (talk) told.set(id, talk); return upgrade(r && { ...r, ...parse(talk), run: parse(ls.get(RUN + id)) ?? r.run }); };
+
+const peers = new Set<(id: string, talk: boolean) => void>();
+/** 同一台開兩個分頁：另一個分頁動了哪一份，這邊要跟著換，不然之後存檔會把它蓋掉。talk 是對話也變了 */
+export const heed = (f: (id: string, talk: boolean) => void) => { peers.add(f); return () => { peers.delete(f); }; };
+function other(id: string) {
+  const mine = all.get(id), was = told.get(id), r = read(id);
+  // 上了雲端的，行程由主機廣播，這裡只看對話和寫到哪了。還沒送的修改也不拿，由另一邊自己送，不然會套兩次
+  if (mine?.rev) { if (!r) return; all.set(id, { ...mine, run: r.run, chatAt: r.chatAt, messages: r.messages, chips: r.chips }); }
+  else if (r) all.set(id, { ...r, pending: undefined, sent: undefined }); else { if (!all.delete(id)) return; hooks.shut?.(id); }
+  changed(); peers.forEach(f => f(id, told.get(id) !== was));
+}
+if (!__ARTIFACT__) addEventListener('storage', e => { const k = [KEY, CHAT, RUN].find(k => e.key?.startsWith(k)); if (k) other(e.key!.slice(k.length)); });
 
 // 同一份文件一次只寫一筆；寫的途中又改了，就再寫最新的那份
 const jobs = new Map<string, { again: boolean }>();
@@ -66,23 +93,29 @@ export const store = {
   /** 人要走了，收起來的現在就刪。回傳有沒有刪到 */
   sweep() { const ids = [...bin.keys()]; for (const id of ids) { clearTimeout(bin.get(id)); bin.delete(id); store.remove(id); } return ids.length > 0; },
   all: () => [...all.values()],
+  /** 正在寫的那個分頁被關掉了，換這邊接：它最後存的整份拿來，連還沒送出去的修改 */
+  take(id: string) { const r = read(id); if (r) { all.set(id, r); changed(); } return r; },
   /** 照原樣寫進這台裝置，不送雲端。cloud.ts 用 */
   put(r: Rec) { all.set(r.id, r); local(r.id); changed(); },
-  drop(id: string) { all.delete(id); for (const k of [KEY, PAGE_KEY, MONEY_KEY]) ls.del(k + id); hooks.shut?.(id); changed(); },
+  drop(id: string) { all.delete(id); told.delete(id); for (const k of [KEY, CHAT, RUN, PAGE_KEY, MONEY_KEY]) { ls.del(k + id); unsaved.delete(k + id); } if (stuck) for (const [k, v] of [...unsaved]) stow(k, v); if (!unsaved.size) stuck = ''; hooks.shut?.(id); changed(); },
   /** 登出：雲端有的從這台拿掉，只留還沒上傳的 */
   forget() { for (const r of [...all.values()]) if (r.rev) this.drop(r.id); },
   /** 主機還在寫的時候，每套用一個修改就記一次。只記在這台 */
-  keep(r: Pick<Rec, 'id' | 'trip' | 'chips'> & { run: Run; messages?: Msg[] }) { const old = all.get(r.id); all.set(r.id, { updatedAt: Date.now(), ...old, id: r.id, trip: r.trip, chips: r.chips, run: r.run, messages: r.messages ? slim(r.messages) : old?.messages ?? [] }); local(r.id); changed(); },
-  /** 回傳 false 代表哪裡都沒存成 */
-  save(r: Rec) {
-    if (r.example || !r.trip?.days.length) { if (all.get(r.id)?.run) this.drop(r.id); return true; } // 只是問個問題，沒有排成行程就不留
-    all.set(r.id, { ...all.get(r.id), run: undefined, id: r.id, updatedAt: Date.now(), trip: r.trip, messages: slim(r.messages), chips: r.chips, synced: all.get(r.id)?.synced ?? false });
-    const ok = local(r.id); push(r.id); changed(); return ok || !!cloud;
+  keep(r: Pick<Rec, 'id' | 'trip' | 'chips'> & { run: Run; messages?: Msg[] }) { const old = all.get(r.id); all.set(r.id, { updatedAt: Date.now(), ...old, id: r.id, trip: r.trip, chips: r.chips, run: r.run, messages: r.messages ? slim(r.messages) : old?.messages ?? [] }); local(r.id); stow(RUN + r.id, JSON.stringify(r.run)); changed(); },
+  /** 回傳 false 代表哪裡都沒存成。apart：另一個分頁還在寫，它的進度不要動 */
+  save(r: Rec, apart = false) {
+    const run = apart ? all.get(r.id)?.run : undefined;
+    if (r.example || !r.trip?.days.length) { if (all.get(r.id)?.run && !run) this.drop(r.id); return true; } // 只是問個問題，沒有排成行程就不留
+    all.set(r.id, { ...all.get(r.id), run, id: r.id, updatedAt: Date.now(), trip: r.trip, messages: slim(r.messages), chips: r.chips, synced: all.get(r.id)?.synced ?? false });
+    const ok = local(r.id); if (!run) { ls.del(RUN + r.id); unsaved.delete(RUN + r.id); } push(r.id); changed(); return ok || !!cloud;
   },
   remove(id: string) { const had = all.get(id)?.rev, run = all.get(id)?.run; if (run) hooks.halt?.(run.id); this.drop(id); push(id); if (__ARTIFACT__) writeDoc(MONEY_DOC + id, () => null); if (had) hooks.erase?.(id); },
   load: () => store.open().finally(() => { loaded = true; changed(); }),
   async open() {
-    try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEY)) { const r = upgrade(parse(ls.get(k))); if (r) all.set(r.id, r); } } catch { /* 瀏覽器不給用 */ }
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith(KEY)) { const r = read(k.slice(KEY.length)); if (r) all.set(r.id, r); }
+      for (const k of Object.keys(localStorage)) { const x = [CHAT, RUN].find(x => k.startsWith(x)); if (x && !ls.get(KEY + k.slice(x.length))) ls.del(k); } // 行程已經不在的，對話不要留著
+    } catch { /* 瀏覽器不給用 */ }
     changed();
     const col = await openCloud(); if (!col) return;
     const s = await Promise.race([col.get().catch(() => null), new Promise<null>(r => setTimeout(r, 10_000, null))]); if (!s) return;

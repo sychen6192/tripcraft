@@ -41,6 +41,9 @@ test('行程頁的顏色：六種主色、每天的號碼，深淺色都過 WCAG
   const css = read('shared/look.css'), base = colors(css, 'html[data-theme]');
   for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base); check(c, ['text bg', 'text bg-card', 'text-dim bg', 'text-dim bg-card', 'text fill', 'accent bg', 'accent bg-card', 'accent fill', 'accent-ink accent', 'ok bg', 'warn bg-card', 'warn warn-soft', 'ok ok-soft', ...[1, 2, 3, 4, 5, 6, 7].map(n => `day-ink d${n}`)], 4.5, t + ' '); assert.equal(new Set([1, 2, 3, 4, 5, 6, 7].map(n => c[0]['--d' + n])).size, 7, t + ' 每天的顏色不能重複'); }
 });
+test('去過的那一站不能只是變淡：樣板用半透明，對比只剩 2.4，這裡改成換顏色', () => {
+  assert.match(read('skill/assets/template.html'), /\.is-done \.card \{ opacity: 0\.6; \}/, '樣板改了，look.css 那兩條可能用不到了'); assert.match(read('shared/look.css'), /\.is-done \.card \{ opacity: 1; \}\n\.is-done :is\([^)]+\) \{ color: var\(--text-dim\); \}/);
+});
 test('舊手機看不懂 light-dark() 時，有一份只有淺色的可以用；套不上去要報錯，不能默默變回原樣', () => {
   const css = read('shared/look.css'), all = withFallback(css), old = all.slice(all.indexOf('@supports not')); assert.doesNotMatch(old.slice(60), /light-dark\(/); assert.equal(old.split('{').length, old.split('}').length);
   assert.match(old, /html\[data-theme\] \{ color-scheme: light; --bg: #f2f2f7;/); assert.match(old, /html\[data-theme="tea"\]|--blue: #0062eb/);
