@@ -33,6 +33,16 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
   return Object.assign(m, { server, seen, url: `http://127.0.0.1:${(server.address() as any).port}/v1`, close: () => new Promise<void>(r => { server.closeAllConnections(); server.close(() => r()); }) });
 }
 
+/** 示範用：不管打什麼都演一次台南三天兩夜。不記狀態，看這一輪走了幾步就演第幾步，中途被停止或好幾個人同時開都不會亂 */
+export function demoLLM(o: { port?: number; delay?: number } = {}) {
+  const script = tainanScript();
+  return mockLLM([], { ...o, fallback: body => {
+    const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
+    if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
+    return script[step] ?? { text: '好了。' };
+  } });
+}
+
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
 /** 把範例行程拆成 agent 會做的一連串工具呼叫 */
 export function tainanScript(): Step[] {

@@ -20,6 +20,7 @@
 - 引擎只有檢核訊息是給模型看的，畫面上要經過 `plain()` 換成人話。上游加了新訊息，看一下有沒有露出欄位名稱。
 - `useChat` 的回呼要讀「現在」的行程，用 `Workspace.tsx` 裡的 ref，不要讀 React state。
 - 伺服器的 `.ts` 由 Node 直接執行，只能用可抹除的型別語法（沒有 enum、參數屬性）。
+- `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
 
 ## 改完要跑
 

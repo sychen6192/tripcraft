@@ -24,6 +24,21 @@ npm run demo        # 還沒接模型也能看：用假模型演一次台南三�
 
 打開 http://localhost:8787 。
 
+### 裝成常駐服務（Linux 一行搞定）
+
+在跑模型的那台機器上：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sychen6192/tripcraft/main/scripts/install.sh | bash
+```
+
+會裝到 `~/tripcraft`、自己找這台上的模型、開機自動啟動。有 Tailscale 就再開一個只有你的裝置連得到的 https 網址，手機直接能用。重跑一次就是更新，`.env` 不會被動到。
+
+| 接在最後面 | 會怎樣 |
+| :-- | :-- |
+| `-s -- --search` | 用 Docker 多跑一個 SearXNG，讓它上網核對營業時間 |
+| `-s -- --remove` | 停掉服務、收回網址，資料夾留著 |
+
 ## 接你的模型
 
 端點只要會講 OpenAI Chat Completions 就能接。

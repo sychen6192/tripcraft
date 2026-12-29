@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# 測試安裝腳本用的假 tailscale，只記住 serve 設定。443 一開始就給別的服務用了，安裝腳本不能去動它
+F="${FAKE_TAILSCALE:-/tmp/fake-tailscale.json}"
+[ -f "$F" ] || echo '{"TCP":{"443":{"HTTPS":true}},"Web":{"box.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' >"$F"
+case "$1 ${2:-}" in
+  'status --json') echo '{"Self":{"DNSName":"box.example.ts.net."}}' ;;
+  'serve status') cat "$F" ;;
+  serve*) node -e '
+    const fs = require("fs"), [f, ...a] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f)), p = a.find(x => x.startsWith("--https=")).slice(8), to = a.at(-1), k = "box.example.ts.net:" + p;
+    if (to === "off") { delete c.TCP[p]; delete c.Web[k]; } else { c.TCP[p] = { HTTPS: true }; c.Web[k] = { Handlers: { "/": { Proxy: "http://127.0.0.1:" + to } } }; }
+    fs.writeFileSync(f, JSON.stringify(c));' "$F" "$@" ;;
+esac

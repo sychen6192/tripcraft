@@ -40,3 +40,46 @@ jobs:
           curl -sf localhost:8787/ | grep -q TripCraft
           curl -sf localhost:8787/api/config
           docker logs app
+
+  # 一行安裝：在真的 systemd 上裝一次、更新一次，確認排得出行程，最後移除
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: shellcheck scripts/install.sh test/fake-tailscale
+      - name: 準備假模型和假 Tailscale
+        run: |
+          git switch -C ci && npm ci
+          nohup node -e "import('./test/mock-llm.ts').then(m => m.demoLLM({ port: 8080 }))" >fake.log 2>&1 &
+          mkdir -p ~/bin && install -m 755 test/fake-tailscale ~/bin/tailscale && echo ~/bin >>"$GITHUB_PATH"
+      - name: 安裝（假裝這台的 Node 太舊，要自己抓一份）
+        run: |
+          mkdir old && printf '#!/bin/sh\nexit 1\n' >old/node && chmod +x old/node
+          PATH="$PWD/old:$PATH" TRIPCRAFT_REPO="$PWD" bash -s -- --search <scripts/install.sh
+          grep '/.node/bin/node' ~/.config/systemd/user/tripcraft.service
+      - name: 服務、搜尋、排行程都正常
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          systemctl --user is-active tripcraft && systemctl --user is-enabled tripcraft && ls /var/lib/systemd/linger/"$USER"
+          curl -sf http://127.0.0.1:8787/api/config | tee /dev/stderr | grep -q '"search":true'
+          curl -sfN http://127.0.0.1:8787/api/chat -H 'content-type: application/json' -d '{"messages":[{"id":"1","role":"user","parts":[{"type":"text","text":"台南三天兩夜"}]}],"trip":null}' | grep -c '"data-op"'
+          curl -sf 'http://localhost:8788/search?q=tainan&format=json' | head -c 300
+          tailscale serve status --json | grep ':443".*127.0.0.1:8080.*:8443".*127.0.0.1:8787'
+      - name: 出新版本後重跑，自己改過的 .env 要留著
+        run: |
+          git -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty -m 新版本
+          echo 'MY_NOTE=keep' >>~/tripcraft/.env
+          TRIPCRAFT_REPO="$PWD" bash ~/tripcraft/scripts/install.sh
+          grep MY_NOTE=keep ~/tripcraft/.env && test "$(git -C ~/tripcraft log -1 --format=%s)" = 新版本
+          curl -sf http://127.0.0.1:8787/healthz && test "$(tailscale serve status --json | grep -o 127.0.0.1:8787 | wc -l)" = 1
+      - name: 移除
+        run: |
+          bash ~/tripcraft/scripts/install.sh --remove
+          if curl -sf -m 2 http://127.0.0.1:8787/healthz; then echo 服務還在; exit 1; fi
+          if docker inspect tripcraft-searxng >/dev/null 2>&1; then echo SearXNG 還在; exit 1; fi
+          if tailscale serve status --json | grep 8787; then echo 網址還開著; exit 1; fi
+          tailscale serve status --json | grep ':443".*127.0.0.1:8080'
