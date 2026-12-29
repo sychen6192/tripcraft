@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { extractReasoningMiddleware, wrapLanguageModel } from 'ai';
+import { extractReasoningMiddleware, streamText, wrapLanguageModel, type LanguageModel } from 'ai';
 import { Agent, fetch as undici } from 'undici';
+import { unthink, type Plain } from '../shared/chat.ts';
 import { config } from './config.ts';
 
 // Node 內建的 fetch 等五分鐘沒收到第一個位元組就斷線。模型大、機器慢的時候，光讀完 prompt 就可能超過，
@@ -50,7 +51,9 @@ export function getModel(id: string) {
       // vLLM 這類伺服器會先算「prompt＋輸出上限」放不放得進 context，放不下就整個拒絕。那就不帶上限再問一次，讓它用剩下的空間
       const doStream = async () => {
         try { return await o.doStream(); } catch (e) {
-          if (!o.params.maxOutputTokens || !/max_(completion_)?tokens|context|maximum.*tokens/i.test(reason(e))) throw e;
+          const why = reason(e), { temperature, maxOutputTokens } = o.params;
+          if (temperature !== undefined && /temperature/i.test(why)) return o.model.doStream({ ...o.params, temperature: undefined }); // 有些雲端的思考模型不給調
+          if (!maxOutputTokens || !/max_(completion_)?tokens|context|maximum.*tokens/i.test(why)) throw e;
           return o.model.doStream({ ...o.params, maxOutputTokens: undefined });
         }
       };
@@ -61,4 +64,9 @@ export function getModel(id: string) {
       } })) };
     },
   } });
+}
+/** 另外問模型一件小事，不帶行程和規則：提示很短，小模型也聽得懂，回得也快。聽帳、改句子要照規矩做，溫度調到 0，同一句每次答得一樣 */
+export async function quick(model: LanguageModel, messages: Plain[], signal?: AbortSignal): Promise<string> {
+  let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, temperature: 0, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
+  for await (const d of s.textStream) full += d; if (error) throw error; return unthink(full);
 }

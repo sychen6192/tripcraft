@@ -1,9 +1,9 @@
 // npm run hear：拿幾句話測你的模型聽不聽得懂記帳，印出會記成什麼。不會動到真的帳。
-import { streamText, type LanguageModel } from 'ai';
+import type { LanguageModel } from 'ai';
 import type { Cost, Row } from '../shared/money.ts';
 import { resolve, sceneOf, talk, type Outcome } from '../shared/money-talk.ts';
 import { config } from './config.ts';
-import { getModel, pickModel } from './model.ts';
+import { getModel, pickModel, quick } from './model.ts';
 
 // 一本假的帳：三個人在沖繩，今天記過兩筆
 const D = '2027-03-05', all = ['me', 'a', 'b'], cost = (x: Partial<Cost>): Cost => ({ k: 'cost', id: 'c1', name: '高速公路過路費', amt: 2460, cur: 'JPY', rate: 0.2, date: D, cat: 'ride', by: 'a', to: all, at: 1, ...x });
@@ -31,7 +31,7 @@ export async function hear(model: LanguageModel, list = SAYINGS): Promise<{ text
   const out = [], { scene, ids } = sceneOf(rows, null, 'me', D);
   for (const [text, right] of list) {
     const t0 = Date.now(); let raw = '', n = 0;
-    const t = await talk(async messages => { let bad: unknown; const r = streamText({ model, messages, maxOutputTokens: config.maxOutputTokens, onError: e => { bad = e.error; } }); for await (const d of r.textStream) raw += d; if (bad) throw bad; return raw; }, scene, text).catch(e => { raw ||= String(e); return null; });
+    const t = await talk(async messages => (raw = await quick(model, messages)), scene, text).catch(e => { raw ||= String(e); return null; });
     const o = t && { ...resolve(t, { rows, me: 'me', trip: null, scene, ids, text, newId: k => k + '_' + ++n }), other: t.other };
     out.push({ text, ok: !!o && right(o), says: !o ? '看不懂' : o.other ? '不是在講帳' : [...o.says, ...(o.ask ? ['回答：' + { total: '花了多少', settle: '誰要給誰', budget: '預算剩多少' }[o.ask.what]] : []), ...(o.blank ? ['缺金額'] : [])].join('；'), raw, ms: Date.now() - t0 });
   }

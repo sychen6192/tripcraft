@@ -7,7 +7,7 @@ import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
 import { canSearch, config } from './config.ts';
-import { reason } from './model.ts';
+import { quick, reason } from './model.ts';
 import { timed } from './route.ts';
 import { makeTools } from './tools.ts';
 
@@ -37,14 +37,9 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       let spoke = false, errored = false; // 這輪有沒有說出半個字、有沒有報過錯
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
-      /** 另外問模型一件小事，不帶行程和規則：提示很短，小模型也聽得懂，回得也快 */
-      const quick = async (messages: Plain[]) => {
-        let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
-        for await (const d of s.textStream) full += d; if (error) throw error; return unthink(full);
-      };
       /** 聽懂了就交給畫面去寫 */
       const book = money && (async (said: string) => {
-        status('正在記帳'); const r = await talk(quick, money, said); if (!r || r.other) return false;
+        status('正在記帳'); const r = await talk(ms => quick(model, ms, signal), money, said); if (!r || r.other) return false;
         writer.write({ type: 'data-money', data: r, transient: true }); writer.write({ type: 'data-cost', data: '' }); return true;
       });
 
@@ -121,7 +116,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         }
         // 文字模式寫的時候沒辦法查路線，寫完再一起對。用工具寫的當場就對過了
         if (wrote && !signal?.aborted) for (const l of [...turn.touched]) { const n = Number(/第 (\d+) 天/.exec(l)?.[1]), d = n && turn.trip?.days[n - 1], fix = d ? await timed(d, signal) : null; if (fix) { const o = { set: 'day', n, value: fix.day }; if (turn.apply(o)) op(o); } }
-        if (config.polish) await polish(turn, prompt => quick([{ role: 'user', content: prompt }]), { op, status }, () => !!signal?.aborted);
+        if (config.polish) await polish(turn, prompt => quick(model, [{ role: 'user', content: prompt }], signal), { op, status }, () => !!signal?.aborted);
         if (turn.did) writer.write({ type: 'data-did', data: turn.did });
         const bad = !spoke && !turn.touched.size && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。' : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });

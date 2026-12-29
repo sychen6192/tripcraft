@@ -210,3 +210,8 @@ test('寫得太空的句子：排完後只把那幾句送去重寫，不帶行�
   assert.equal(t.days[0].slots[0].review, '1653 年蓋的，歷史比旁邊的廟都久'); const says = (x: any) => x.days.flatMap((d: any) => [d.theme, ...d.slots.map((s: any) => s.review)]).filter((s: string) => !/1653/.test(s)); assert.deepEqual(says(t), says(sample()).filter((s: string) => s !== was), '其他的都不動');
   assert.equal(ask.messages.length, 1); assert.match(ask.messages[0].content, new RegExp(`1\\. （${name}）1653 年蓋的`)); assert.ok(ask.messages[0].content.length < 700); assert.equal(r.did, '完整行程（3 天、9 個點）'); assert.equal(r.error, undefined);
 });
+test('聽帳、改句子溫度調到 0；模型不給調就照它預設的', async () => {
+  const say = '{"add":[{"name":"晚餐","amount":1200,"payer":"我"}]}', ask = { messages: [user('晚餐 1200 我付')], trip: sample(), money: scene };
+  assert.equal(heard(await chat(ask, [{ text: say }]))[0].add[0].amount, 1200); assert.equal(llm.seen[0].temperature, 0);
+  assert.equal(heard(await chat(ask, [{ status: 400, text: "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported." }, { text: say }]))[0].add[0].amount, 1200); assert.equal(llm.seen.length, 2); assert.equal(llm.seen[1].temperature, undefined);
+});
