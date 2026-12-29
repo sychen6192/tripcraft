@@ -27,7 +27,8 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
     database: db, secret: secret(dir), basePath: '/api/auth', telemetry: { enabled: false },
     // 沒有寄信的功能，所以不驗證信箱；忘記密碼請管理的人跑 npm run user -- reset <信箱>
     emailAndPassword: { enabled: true, minPasswordLength: 8 },
-    socialProviders: { ...(config.google && { google: config.google }), ...(config.line && { line: config.line }) },
+    socialProviders: { ...(config.google && { google: config.google }), // LINE 的信箱要另外申請權限，很多人的 LINE 也沒填。沒有就用他的 LINE 代號頂著，才不會登不進來
+      ...(config.line && { line: { ...config.line, mapProfileToUser: (p: { sub: string; email?: string }) => (p.email ? {} : { email: `${p.sub.toLowerCase()}@line.invalid` }) } }) },
     session: { expiresIn: 90 * 86400, updateAge: 86400 },
     rateLimit: { enabled: true, window: 60, max: 100, customRules: { '/sign-in/email': { window: 60, max: 10 }, '/sign-up/email': { window: 60, max: 10 } } },
     advanced: { cookiePrefix: 'tripcraft', useSecureCookies: !!config.publicUrl?.startsWith('https:') },

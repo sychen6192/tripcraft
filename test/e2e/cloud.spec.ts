@@ -57,6 +57,11 @@ test('自己排：拖拉換順序、改時間、換天、加景點，交通時�
   await page.getByLabel('加一站').fill('沒有這家'); await page.getByRole('button', { name: '找地點' }).click(); await page.getByRole('button', { name: '直接加' }).click(); await expect(rows).toHaveCount(6); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: '關閉' }).click(); await expect(cards(page)).toHaveCount(11); await expect(page.locator('#day-2')).toContainText('早點到'); await page.reload(); await page.locator('.home .open', { hasText: '台南' }).first().click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(11); expect(errors).toEqual([]);
 });
+test('Google、LINE 登入沒成功：回來時講原因，不是默默回到首頁', async ({ browser }) => {
+  const a = await device(browser, HOME + '?error=account_not_linked'); await expect(a.p.locator('.sheet .bad')).toContainText('請用密碼登入'); expect(new URL(a.p.url()).search).toBe('');
+  await a.p.goto(HOME + '?join=nope&error=NEED_CODE'); await expect(a.p.locator('.sheet .lead')).toContainText('有人邀你'); await expect(a.p.locator('.sheet .bad')).toContainText('註冊碼'); await a.p.getByRole('button', { name: '關閉' }).click(); expect(new URL(a.p.url()).search).toBe('');
+  await a.p.goto(HOME + '?error=xyz'); await expect(a.p.locator('.sheet .bad')).toHaveText('登入沒成功，再試一次。'); expect(a.errors).toEqual([]); await a.c.close();
+});
 test('有網路但連不到主機（Tailscale 沒開、主機重開）：講清楚，行程照樣看得到，連上後自己接回來', async ({ browser }) => {
   const a = await device(browser), b = a.p; await signUp(b, '小明'); await ask(b, '台南'); await idle(b); await stored(b); await b.evaluate(() => navigator.serviceWorker.ready);
   await b.route('**/api/**', r => r.fulfill({ status: 502, body: 'Bad Gateway' })); await b.reload(); await expect(b.locator('.banner')).toContainText('連不到主機'); await b.locator('.home .open', { hasText: '台南' }).first().click(); await tab(b, '行程'); await expect(cards(b)).toHaveCount(9);

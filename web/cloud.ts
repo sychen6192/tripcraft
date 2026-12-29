@@ -43,7 +43,7 @@ export async function enter(o: { mode: 'in' | 'up'; email: string; password: str
   if (o.mode === 'up') { if (o.code) code(o.code); await api('auth/sign-up/email', 'POST', { name: o.name, email: o.email, password: o.password }); } else await api('auth/sign-in/email', 'POST', { email: o.email, password: o.password });
   await hello(state.conf);
 }
-export async function social(provider: 'google' | 'line', invite: string) { if (invite) code(invite); const back = location.pathname + location.search, r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); location.href = r.url; }
+export async function social(provider: 'google' | 'line', invite: string) { if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); location.href = r.url; }
 export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); ls.del(ME); set({ me: null, auto: false, password: false }); }
 export async function savePassword(next: string, old: string) { await api('me/password', 'POST', { next, old }); set({ password: true }); }
 

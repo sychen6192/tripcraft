@@ -10,9 +10,9 @@ export function Sheet(p: { title: string; onClose(): void; children: ReactNode; 
 }
 export const Face = ({ who }: { who: Person }) => <span className="face" title={who.name} aria-label={who.name}>{who.image && /^https:/.test(who.image) ? <img src={who.image} alt="" referrerPolicy="no-referrer" /> : [...who.name][0]?.toUpperCase()}</span>;
 
-/** 登入或開帳號。why 是為什麼要登入，invite 是手上的邀請連結 */
-export function Login(p: { why?: string; invite?: string; onClose(): void; onDone(): void }) {
-  const { conf } = useCloud(), [mode, setMode] = useState<'in' | 'up'>(p.invite ? 'up' : 'in'), [f, setF] = useState({ email: '', password: '', name: '', code: '' }), [bad, setBad] = useState(''), [busy, setBusy] = useState(false);
+/** 登入或開帳號。why 是為什麼要登入，invite 是手上的邀請連結，bad 是剛才為什麼沒成功 */
+export function Login(p: { why?: string; invite?: string; bad?: string; up?: boolean; onClose(): void; onDone(): void }) {
+  const { conf } = useCloud(), [mode, setMode] = useState<'in' | 'up'>(p.invite || p.up ? 'up' : 'in'), [f, setF] = useState({ email: '', password: '', name: '', code: '' }), [bad, setBad] = useState(p.bad ?? ''), [busy, setBusy] = useState(false);
   const field = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }), required: true });
   const go = async (e: FormEvent) => { e.preventDefault(); setBad(''); setBusy(true); try { await enter({ mode, ...f, code: p.invite ?? f.code }); p.onDone(); } catch (x) { setBad((x as Error).message); setBusy(false); } };
   const via = async (w: 'google' | 'line') => { setBad(''); try { await social(w, p.invite ?? f.code); } catch (x) { setBad((x as Error).message); } };
@@ -40,7 +40,7 @@ export function Account(p: { onLogin(): void; toast(s: string): void }) {
   if (!me) return <div className="acct"><button className="btn" type="button" onClick={p.onLogin}><Icon n="user" />登入</button><p className="where">登入後換手機也看得到，還能分享給別人、一起編輯。</p></div>;
   const save = async (e: FormEvent) => { e.preventDefault(); try { await savePassword(pw.next, pw.old); setSet(false); setPw({ old: '', next: '' }); setBad(''); p.toast('密碼設好了'); } catch (x) { setBad((x as Error).message); } };
   return <div className="acct">
-    <div className="who"><Face who={me} /><span><b>{me.name}</b><small>{me.email}</small></span></div>
+    <div className="who"><Face who={me} /><span><b>{me.name}</b><small>{me.email.endsWith('@line.invalid') ? '用 LINE 登入' : me.email}</small></span></div>
     {auto && <p className="where">你是從 Tailscale 連進來的，所以不用登入。{!password && '想在外面也能登入，可以設一組密碼。'}</p>}
     {set ? <form className="form" onSubmit={e => void save(e)}>
       {password && <label>目前的密碼<input type="password" autoComplete="current-password" required value={pw.old} onChange={e => setPw({ ...pw, old: e.target.value })} /></label>}

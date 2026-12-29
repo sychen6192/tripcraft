@@ -11,7 +11,7 @@ import { mockLLM, sample, type Mock } from './mock-llm.ts';
 let llm: Mock, app: { fetch(r: Request, env?: any): Response | Promise<Response> }, db: import('../server/db.ts').DB;
 before(async () => {
   llm = await mockLLM([], { fallback: () => ({ text: '好。' }) });
-  Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example' });
+  Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
   const { openDB } = await import('../server/db.ts'); db = openDB(':memory:');
   app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' });
 });
@@ -118,4 +118,17 @@ test('關掉服務：資料都寫回主檔，不會留在暫存檔裡', async ()
   const dir = mkdtempSync(join(tmpdir(), 'tc-')), p = spawn(process.execPath, ['server/index.ts'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: '0', DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'inherit'] });
   await once(p.stdout, 'data'); assert.ok(readdirSync(dir).includes('tripcraft.db-wal')); p.kill('SIGTERM'); assert.deepEqual(await once(p, 'exit'), [0, null]);
   assert.deepEqual(readdirSync(dir).sort(), ['backup', 'secret', 'tripcraft.db']);
+});
+test('LINE 登入：沒給信箱也進得來，下次是同一個人；沒有註冊碼會帶著原因回來', async t => {
+  const real = globalThis.fetch, b64 = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url'); let who = { sub: 'U4af49806', name: '阿萊' }; t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = (async (u: any, o: any) => (String(u?.url ?? u).startsWith('https://api.line.me/oauth2/v2.1/token') ? Response.json({ access_token: 'a', token_type: 'Bearer', expires_in: 9, scope: 'openid profile', id_token: `${b64({ alg: 'HS256' })}.${b64({ iss: 'https://access.line.me', aud: 'line-id', ...who })}.x` }) : real(u, o))) as typeof fetch;
+  const enter = async (code: string) => {
+    const jar = code && 'signup_code=' + encodeURIComponent(code), a = await call({ cookie: jar }, 'POST', '/api/auth/sign-in/social', { provider: 'line', callbackURL: '/?join=abc', errorCallbackURL: '/?join=abc' }); assert.equal(a.status, 200, a.text);
+    const to = new URL(a.json.url); assert.equal(to.host, 'access.line.me'); assert.equal(to.searchParams.get('redirect_uri'), at + '/api/auth/callback/line');
+    const back = await call({ cookie: [jar, ...a.headers.getSetCookie().map(c => c.split(';')[0])].filter(Boolean).join('; ') }, 'GET', '/api/auth/callback/line?code=x&state=' + encodeURIComponent(to.searchParams.get('state')!)); assert.equal(back.status, 302, back.text);
+    return { to: back.headers.get('location')!, cookie: back.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.includes('session_token')) };
+  };
+  const no = await enter(''); assert.match(no.to, /^\/\?join=abc&error=NEED_CODE/); assert.equal(no.cookie, undefined);
+  const yes = await enter('巷口'); assert.equal(yes.to, '/?join=abc'); const me = (await call({ cookie: yes.cookie }, 'GET', '/api/me')).json.user; assert.equal(me.name, '阿萊'); assert.equal(me.email, 'u4af49806@line.invalid');
+  assert.equal((await call({ cookie: (await enter('')).cookie }, 'GET', '/api/me')).json.user.id, me.id, '已經有帳號，不用再給註冊碼');
 });

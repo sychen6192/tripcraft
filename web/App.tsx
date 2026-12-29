@@ -14,7 +14,9 @@ import { Workspace, type Session } from './Workspace.tsx';
 type Open = { rec: Rec; first?: string; draft?: string };
 type Conf = { models: string[]; model: string; login?: LoginConf | null };
 /** 從分享頁或邀請連結進來時，網址後面帶的東西。讀完就清掉，重新整理才不會再做一次 */
-const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : location.search), join = q.get('join') ?? '', copy = q.get('copy') ?? ''; return { join, copy }; })();
+const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : location.search), at = (k: string) => q.get(k) ?? ''; return { join: at('join'), copy: at('copy'), error: at('error') }; })();
+/** 用 Google、LINE 登入沒成功時帶回來的原因 */
+const FAILED: Record<string, string> = { NEED_CODE: '第一次登入要有註冊碼。在下面填好，再按一次。', account_not_linked: '這個信箱已經用密碼開過帳號了，請用密碼登入。', access_denied: '你剛才取消了登入。' };
 const tidyUrl = () => history.replaceState(null, '', location.pathname);
 const media = matchMedia('(min-width:880px)');
 /** 圖示已經寫在 HTML 裡當 favicon 了，直接拿來用 */
@@ -24,7 +26,7 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
   const [open, setOpen] = useState<Open | null>(() => { const r = resume.id && store.get(resume.id); return r ? { rec: r, draft: resume.draft } : null; });
   const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [drawer, setDrawer] = useState(false), [wide, setWide] = useState(media.matches), [toast, setToast] = useState('');
   const [conf, setConf] = useState<Conf | null>(null), [down, setDown] = useState(false), [model, setModel] = useState(ls.get('tpw:model') ?? ''), [canWeb, setCanWeb] = useState(false), [web, setWeb] = useState(ls.get('tpw:web') !== '0'), [canSave, setCanSave] = useState(false);
-  const { me, ready } = useCloud(), [ask, setAsk] = useState<{ why?: string; invite?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
+  const { me, ready } = useCloud(), [ask, setAsk] = useState<{ why?: string; invite?: string; bad?: string; up?: boolean } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
   const session = useRef<Session | null>(null), file = useRef<HTMLInputElement>(null), snap = useRef<{ id?: string | null; draft: string }>({ draft: '' });
 
   /** 跟主機打招呼：有哪些模型、我是誰。連不到（多半是 Tailscale 沒開）就先用這台裝置上有的 */
@@ -47,8 +49,10 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
   useEffect(() => {
     if (!ready || came.current) return;
     if (arrive.copy) { came.current = true; tidyUrl(); void api<{ trip: Trip }>('copy/' + encodeURIComponent(arrive.copy)).then(({ trip }) => { const rec: Rec = { id: newId(), updatedAt: 0, trip, messages: [], chips: ['改成下個月出發', '第二天鬆一點'] }; store.save(rec); show(rec); say('複製好了，這份是你自己的，怎麼改都不會影響原本的'); }, e => say(e.message)); return; }
-    if (!arrive.join || !cloud.conf) return;
-    if (!me) return setAsk({ why: '有人邀你一起排行程。登入後就能加入。', invite: arrive.join });
+    if (!cloud.conf) return;
+    const bad = arrive.error && !me ? { bad: FAILED[arrive.error] ?? '登入沒成功，再試一次。', up: arrive.error === 'NEED_CODE' } : {};
+    if (!arrive.join) { if (arrive.error) { came.current = true; tidyUrl(); if (!me) setAsk(bad); } return; }
+    if (!me) return setAsk({ why: '有人邀你一起排行程。登入後就能加入。', invite: arrive.join, ...bad });
     came.current = true; tidyUrl(); void join(arrive.join);
   }, [ready, me]);
   useEffect(() => { if (!open) snap.current = { draft }; }, [open, draft]);
