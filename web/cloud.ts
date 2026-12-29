@@ -46,14 +46,14 @@ export const again = (e: unknown) => (e instanceof Failed && e.status === 413 ? 
 const ERA = 'tpw:era', forgot = (e: unknown) => e instanceof Failed && e.code === 'LOST' && !!ls.get(ERA);
 
 /** 帳本的那一半在 money.ts，由它掛上來：上了雲端、連上了、別人記了一筆、對一次、登出、主機換了資料庫要整本重對 */
-export const books: { redo(): void; created(id: string): Promise<void>; hello(id: string, n: number): void; heard(id: string, d: { was: number; n: number; rows: unknown[] }): void; sync(): Promise<void>; left(me: string): void } = { redo() {}, created: async () => {}, hello() {}, heard() {}, sync: async () => {}, left() {} };
+export const books: { redo(): void; /** 還有沒送上去的 */ owed(): boolean; created(id: string): Promise<void>; hello(id: string, n: number): void; heard(id: string, d: { was: number; n: number; rows: unknown[] }): void; sync(): Promise<void>; left(me: string): void } = { redo() {}, owed: () => false, created: async () => {}, hello() {}, heard() {}, sync: async () => {}, left() {} };
 
 // —— 登入 ——
 const ME = 'tpw:me', kept = (): Me | null => saved(ME);
 /** conf 是 null 代表這個網站沒開帳號功能；undefined 是連不上，先當作還是原本那個人，離線改的才記得要補上去 */
 export async function hello(conf: LoginConf | null | undefined) {
   if (conf === undefined) return set({ me: kept(), ready: true });
-  met = true; if (!conf) return set({ conf, ready: true });
+  met = true; if (!conf) return set({ conf, ready: true }); if (ls.get(BYE) && !(await bye())) return set({ conf, me: null, ready: true });
   const m = await api<{ user: Me | null; auto?: boolean }>('me').catch(() => null);
   if (!m) set({ conf, me: kept() }); else { const had = state.me ?? kept(); if (m.user) shift(m.user); if (m.user) { ls.set(ME, JSON.stringify(m.user)); ls.del(WAS); } else { if (had) ls.set(WAS, JSON.stringify({ id: had.id, name: had.name, email: had.email })); ls.del(ME); } set({ conf, me: m.user, auto: !!m.auto, lapsed: !m.user && !!had, was: saved(WAS) }); if (m.user) await pull().catch(() => {}); }
   set({ ready: true });
@@ -69,15 +69,23 @@ export async function mailMe(email: string, o: { code?: string; join?: string })
 /** 這張登入連結是誰的。先問過再用，才不會按到別人傳來的，就悄悄換成他的帳號 */
 export const whose = async (token: string) => (await api<{ email: string }>('whose', 'POST', { token })).email;
 /** 用信裡的連結或數字登入。本來登入的是另一個人的話，先把他還沒存的送出去、從這台收走，兩個人的行程才不會混在一起 */
-export async function enter(o: { token: string } | { email: string; code: string }) { if (state.me) { await pull().catch(() => {}); await leave(); } await api('auth/mail-in', 'POST', o); sent.clear(); await hello(state.conf); }
+export async function enter(o: { token: string } | { email: string; code: string }) { if (state.me) { await pull().catch(() => {}); await leave(); } await api('auth/mail-in', 'POST', o); ls.del(BYE); sent.clear(); await hello(state.conf); }
 export async function rename(name: string) { await api('me', 'POST', { name }); await hello(state.conf); }
 // 在別的分頁按了登入信的連結、或換了帳號，這一頁也跟著換；在那邊登出，這邊的行程也收掉。過期的不收，那是還要接著用的
 addEventListener('storage', e => { if (e.key !== ME || !state.conf) return; if (e.newValue ? kept()?.id !== state.me?.id : state.me && saved(WAS)) void hello(state.conf); else if (!e.newValue && state.me) out(); });
-export async function social(provider: 'google' | 'line', invite: string) { if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); location.href = r.url; }
+export async function social(provider: 'google' | 'line', invite: string) { if (ls.get(BYE)) await bye(); if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); ls.del(BYE); location.href = r.url; }
 /** 刪帳號。主機那邊刪完，這台裝置上的也一起收掉 */
 export async function erase() { await api('me', 'DELETE'); await leave(); }
-/** all：每一台裝置都登出 */
-export async function leave(all = false) { if (all) await api('me/out', 'POST', {}); await api('auth/sign-out', 'POST', {}).catch(() => {}); out(); }
+/** 按了登出，主機還沒聽到。沒記著的話，這台下次一連上又是他：借別人的電腦時，等於沒登出 */
+const BYE = 'tpw:bye', bye = () => api('auth/sign-out', 'POST', {}).then(() => true, e => e.status >= 400 && e.status < 500 && e.status !== 429).then(ok => { if (ok) ls.del(BYE); return ok; });
+addEventListener('online', () => { if (ls.get(BYE)) void bye(); });
+/** all：每一台裝置都登出。這台的東西先收走；主機還沒聽到就回 false，連上再補 */
+export async function leave(all = false) { if (all) await api('me/out', 'POST', {}); ls.set(BYE, '1'); out(); return bye(); }
+/** 要登出了，還沒送的先送上去。回 true 是送不上去，登出就不見了 */
+export async function owing() {
+  const owed = () => store.all().some(r => r.rev && r.pending?.length) || books.owed(); if (!state.me) return false;
+  try { await pull(); for (let i = 0; i < 20 && owed(); i++) await new Promise(ok => setTimeout(ok, 150)); } catch { /* 連不上 */ } return owed();
+}
 /** 這台裝置上，他的東西都收走 */
 function out() { store.forget(); if (state.me) books.left(state.me.id); ls.del(WAS); ls.del(ME); tight.clear(); set({ me: null, auto: false, full: '', lapsed: false, was: null }); }
 

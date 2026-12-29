@@ -4,7 +4,7 @@ import { engine } from '../shared/engine.ts';
 import { textOf } from '../shared/chat.ts';
 import { asTrip, isObj, MOST, type Trip } from '../shared/trip.ts';
 import { Account, Face, Login } from './Account.tsx';
-import { api, cloud, enter, Failed, hello, pull, sent, useCloud, whose, type LoginConf } from './cloud.ts';
+import { api, cloud, enter, Failed, hello, owing, pull, sent, useCloud, whose, type LoginConf } from './cloud.ts';
 import { Composer } from './Composer.tsx';
 import { halt, tailnet } from './follow.ts';
 import { examples, Home, PASTE } from './Home.tsx';
@@ -78,7 +78,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
     const look = () => { if (document.hidden || Date.now() - last < 15_000) return; last = Date.now(); if (!cloud.met) void greet(); else if (cloud.me) void pull().catch(() => {}); }, net = () => { setOffline(!navigator.onLine); if (navigator.onLine) { last = 0; look(); } };
     document.addEventListener('visibilitychange', look); addEventListener('online', net); addEventListener('offline', net); return () => { document.removeEventListener('visibilitychange', look); removeEventListener('online', net); removeEventListener('offline', net); };
   }, []);
-  const came = useRef(false), [again, setAgain] = useState(''), [knock, setKnock] = useState(0), /** 手上這張登入連結是誰的，等他說好 */ [key, setKey] = useState<{ token: string; email: string } | null>(null);
+  const came = useRef(false), [again, setAgain] = useState(''), [knock, setKnock] = useState(0), /** 手上這張登入連結是誰的，等他說好 */ [key, setKey] = useState<{ token: string; email: string; /** 現在這個人還有沒存上去的 */ owe: boolean } | null>(null);
   // app 已經開著的時候按登入信的連結，網址只有 # 後面變，頁面不會重開
   useEffect(() => { const f = () => { if (!ticket()) return; arrive.token = ticket(); came.current = false; setAgain(''); setKnock(k => k + 1); }; addEventListener('hashchange', f); if (ticket() !== arrive.token) f(); /* 頁面還沒準備好的時候就按了，那一下聽不到 */ return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => {
@@ -87,7 +87,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
     if (arrive.token && cloud.conf) {
       const token = arrive.token; arrive.token = ''; where.tidy(location.search); if (open) where.open(open.rec.id);
       // 這台剛要的那封信就直接登入。別台要的、別人傳來的，先問過
-      void whose(token).then(email => { if (email === cloud.me?.email) { say('已登入'); setKnock(k => k + 1); } else if (!cloud.me && email === sent.get()) use(token); else setKey({ token, email }); }, e => setAgain(e.message)); return;
+      void whose(token).then(async email => { if (email === cloud.me?.email) { say('已登入'); setKnock(k => k + 1); } else if (!cloud.me && email === sent.get()) use(token); else setKey({ token, email, owe: await owing() }); }, e => setAgain(e.message)); return;
     }
     if (arrive.copy) { came.current = true; where.tidy(); void api<{ trip: Trip }>('copy/' + encodeURIComponent(arrive.copy)).then(({ trip }) => { const rec: Rec = { id: newId(), updatedAt: 0, trip, messages: [], chips: ['改成下個月出發', '第二天鬆一點'] }; const ok = store.save(rec); show(rec); say(ok ? '複製好了，這份是你的' : FULL); }, e => say(e.message)); return; }
     if (!cloud.conf) return;
@@ -169,7 +169,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
         </section></main></>}
     {acct && me && <Sheet title="帳號" corner onClose={() => setAcct(false)}><Account me={me} toast={say} onOut={() => setAcct(false)} /></Sheet>}
     {ask && <Login {...ask} onClose={() => { setAsk(null); if (seek.current) { seek.current = ''; where.home(); } if (arrive.join && !came.current) { came.current = true; where.tidy(); } }} onDone={entered} />}
-    {key && <Drop say={`用 ${key.email} 登入？`} no="取消" yes="登入" fine onNo={() => { setKey(null); setKnock(k => k + 1); }} onYes={() => { setKey(null); if (me) home(); use(key.token); }}>{me ? `現在是 ${me.email}，會先登出。` : '不是你的信箱就按取消。'}</Drop>}
+    {key && <Drop say={`用 ${key.email} 登入？`} no="取消" yes="登入" fine onNo={() => { setKey(null); setKnock(k => k + 1); }} onYes={() => { setKey(null); if (me) home(); use(key.token); }}>{me ? `現在是 ${me.email}，會先登出。${key.owe ? '有修改還沒存上雲端，登出就不見了。' : ''}` : '不是你的信箱就按取消。'}</Drop>}
     <input type="file" id="file" ref={file} hidden accept=".html,.htm,.json,text/html,application/json" onChange={e => { void load(e.target.files?.[0]); e.target.value = ''; }} />
     <p className="sr" role="status">{toast?.text}</p>
     {toast && <Toast key={toast.n} {...toast} onEnd={() => setToast(t => (t === toast ? null : t))} />}

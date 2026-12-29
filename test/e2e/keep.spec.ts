@@ -1,6 +1,6 @@
-// 修改不會不見：雲端存不下、回應掉在路上、離線改了很多、登入在別台被登出
+// 修改不會不見：雲端存不下、回應掉在路上、離線改了很多、登入在別台被登出、還沒存上去就登出
 import { expect, test, type Page } from '@playwright/test';
-import { again, cards, cloud, days, device, edit, fresh, mail, ready, stored, tab } from './helpers.ts';
+import { again, cards, cloud, days, device, done, edit, fresh, HOME, mail, quiet, ready, stored, tab } from './helpers.ts';
 
 const online = (p: Page) => p.evaluate(() => dispatchEvent(new Event('online')));
 /** 直接改這台存著的那份，假裝是上次關掉時的樣子 */
@@ -29,4 +29,18 @@ test('在別台按了登出所有裝置：這台馬上知道，改的東西留�
   await menu(); await b.p.getByRole('button', { name: '登出所有裝置' }).click(); await expect(b.p.locator('.toast')).toHaveText('每一台裝置都登出了'); await expect(b.p.getByRole('button', { name: '登入', exact: true })).toBeVisible(); await expect(b.p.locator('#list')).toHaveCount(0); await b.c.close();
   await p.getByRole('button', { name: '自己排' }).first().click(); await p.getByRole('button', { name: '拿掉「赤崁樓」' }).click(); await expect(p.locator('.sheet .lead')).toHaveText('登入過期了，再登入一次，新的修改才存得上去。'); await p.getByRole('button', { name: '取消' }).click(); await p.getByRole('button', { name: '完成' }).click(); await edit(p, '林百貨'); await expect(cards(p)).toHaveCount(7); await fresh(p);
   await p.getByRole('button', { name: '登入', exact: true }).click(); await p.getByLabel('信箱').fill(email); await p.getByLabel('信箱').press('Enter'); await p.getByLabel('或輸入信裡的 6 位數').fill(code); await expect(p.locator('.toast')).toHaveText('已登入'); await stored(p); expect((await cloud(p)).days[0].slots).toHaveLength(1); await c.close();
+});
+const menu = (p: Page) => p.getByRole('button', { name: /^帳號/ }).click(), out = async (p: Page) => { await menu(p); await p.getByRole('button', { name: '登出', exact: true }).click(); }, login = async (p: Page, email: string) => { await p.getByRole('button', { name: '登入', exact: true }).click(); await p.getByLabel('信箱').fill(email); await p.getByLabel('信箱').press('Enter'); await p.getByLabel('或輸入信裡的 6 位數').fill((await mail(email)).code); await expect(p.locator('#list .open', { hasText: '台南' })).toBeVisible(); };
+test('還有修改、帳沒存上雲端就按登出：先問一聲；存得上去的先存，再登入都在', async ({ browser }) => {
+  const { c, p, email } = await ready(browser), ask = p.getByRole('alertdialog', { name: '登出？' }), cut = (what: string) => p.route(`**/api/trips/*/${what}`, r => r.abort()); await cut('ops'); await edit(p, '赤崁樓'); await fresh(p);
+  await out(p); await expect(ask).toContainText('有修改還沒存上雲端，登出就不見了。'); await expect(ask.getByRole('button', { name: '取消' })).toBeFocused(); await ask.getByRole('button', { name: '取消' }).click(); await p.keyboard.press('Escape'); await expect(p.locator('#list .open')).toHaveCount(1);
+  await p.unroute('**/api/trips/*/ops'); await cut('money'); await p.locator('#list .open').click(); await tab(p, '記帳'); await p.getByRole('button', { name: '記一筆' }).click(); await p.getByLabel('金額').fill('90'); await p.getByLabel('項目').fill('豆花'); await done(p); await fresh(p); await out(p); await expect(ask).toBeVisible();
+  await p.unroute('**/api/trips/*/money'); await ask.getByRole('button', { name: '取消' }).click(); await p.getByRole('button', { name: '登出', exact: true }).click(); await expect(p.locator('.toast')).toHaveText('登出了。再登入，行程就會回來'); await expect(p.locator('#list')).toHaveCount(0);
+  await login(p, email); expect((await cloud(p)).days[0].slots).toHaveLength(2); await p.locator('#list .open').click(); await tab(p, '記帳'); await expect(p.getByText('豆花')).toBeVisible(); await c.close();
+});
+test('沒網路時按登出：這台先收乾淨，連上就真的登出，不會重新打開又是他', async ({ browser }) => {
+  const { c, p, email } = await ready(browser), pass = async () => (await c.cookies()).map(x => `${x.name}=${x.value}`).join('; '), who = async (cookie: string) => (await (await fetch(HOME + 'api/me', { headers: { cookie } })).json()).user?.email ?? null, bye = '這台的行程收掉了，有網路時會自動登出'; await fresh(p);
+  const first = await pass(); expect(await who(first)).toBe(email); await c.setOffline(true); await out(p); await expect(p.locator('.toast')).toHaveText(bye); await expect(p.locator('#list')).toHaveCount(0); expect(await who(first), '主機還不知道').toBe(email); await p.close(); await c.setOffline(false);
+  const q = await c.newPage(); await quiet(q); await q.goto(HOME); await expect(q.getByRole('button', { name: '登入', exact: true })).toBeVisible(); await expect.poll(() => who(first)).toBeNull(); await expect(q.locator('#list')).toHaveCount(0);
+  await login(q, email); await q.reload(); await expect(q.locator('#list .open')).toHaveCount(1); const next = await pass(); await c.setOffline(true); await out(q); await expect(q.locator('.toast')).toHaveText(bye); await c.setOffline(false); await expect.poll(() => who(next), '頁面沒關，一連上就登出').toBeNull(); await c.close();
 });

@@ -72,6 +72,7 @@ books.hello = (id, n) => { const b = open(id); if (b.dirty.size || n !== b.n) vo
 function redo(id: string) { const b = open(id); b.n = -1; b.dirty = new Set(b.cards.keys()); keep(id); }
 books.redo = () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) redo(r.id); };
 books.created = async id => { const b = open(id), me = cloud.me; b.n = 0; if (!me || !b.cards.size) return; const mine = rename(b.list, 'me', me.id).map(r => (!isGone(r) && r.k === 'who' && r.id === me.id ? { ...r, name: me.name } : r)); b.dirty = new Set(b.cards.keys()); if (mine.length) put(id, ...mine); await flush(id); };
+books.owed = () => store.all().some(r => r.rev && ls.get(MONEY_KEY + r.id) && open(r.id).dirty.size > 0);
 books.sync = async () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) { mend(r.id); if (open(r.id).dirty.size) await flush(r.id); } };
 books.left = me => { for (const r of store.all()) if (ls.get(MONEY_KEY + r.id)) { const b = open(r.id); b.n = 0; for (const x of rename(b.list, me, 'me')) if (isGone(x)) b.cards.delete(x.id); else b.cards.set(x.id, x.k === 'who' && x.id === 'me' ? { ...x, name: '我' } : x); keep(r.id); } };
 // 同一台裝置開兩個分頁：另一個分頁記的，這邊也要有，不然之後存檔會把它蓋掉
