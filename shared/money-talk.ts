@@ -15,12 +15,13 @@ export interface Talk { add: Draft[]; edit: (Draft & { i: number })[]; drop: num
 /** 看起來是在講帳，先走這條比較快；不確定的交給排行程的那位判斷 */
 const NUM = /\d|[一二兩三四五六七八九十百千萬]{2,}/, MONEY = '(?:元|塊錢?|円|圓|日[圓幣]|台幣|臺幣|韓[元幣圜]|美[元金]|歐元|港幣|泰銖|人民幣|yen|won|usd|jpy|krw|eur|ntd?\\$?)';
 const SPEND = new RegExp(`(?:我|你|他|她|們|\\p{Script=Han}{1,4})\\s*先?(?:付|墊|刷卡?|請客|請的)(?:了|的|錢|過)?|記(?:一筆|帳|下來?|個)|(?:花|刷|付|買)了|(?:[兩二三四五六七八九十\\d]\\s*(?:個)?人|大家|平均|對半|一起)\\s*(?:平?分|出)|平分|均分|\\bAA\\b|各付各|自己的`, 'iu');
-const SHORT = new RegExp(`^[^\\d\\n]{1,14}?\\s*(?:NT\\$|US\\$|[$¥￥₩€฿£])?\\s*\\d[\\d,]*(?:\\.\\d+)?\\s*${MONEY}?\\s*[^\\d\\n]{0,10}$`, 'iu');
+/** 「晚餐 1200」「7-11 飲料 65」「早餐 100 午餐 200」 */
+const PRICE = `(?:NT\\$|US\\$|[$¥￥₩€฿£])?\\s*\\d[\\d,]*(?:\\.\\d+)?\\s*${MONEY}?`, SHORT = new RegExp(`^(?:\\d{1,3}[\\p{Script=Han}A-Za-z-]\\S*\\s+[^\\d\\n]{0,14}?|[^\\d\\n]{1,14}?)\\s*${PRICE}\\s*[^\\d\\n]{0,10}$|^(?:[^\\d\\n]{0,9}?[\\p{Script=Han}A-Za-z]\\s*${PRICE}[\\s、，,。和]*){2,8}$`, 'iu');
 const ASKING = /花了?多少|用了?多少(錢)?|(誰|我|你|他|她)?(還|該|要)?欠(誰|我|他|她|多少)|誰(要|該|還)?給誰|結清|結帳|分帳|怎麼分錢|(預算|錢)(還|剩|夠|超)|還剩(多少|幾)(錢|塊|元|預算)?|超支|總共花/, FIX = /(剛剛|剛才|上一筆|最後一筆|那筆|這筆|前面那).{0,12}(改|刪|拿掉|取消|不是|記錯|錯了|不要|應該)|(刪掉?|拿掉|取消).{0,8}(那|這|一)筆/;
 /** 這些字多半是在排行程，不是在記帳 */
 const PLAN = /以下|以內|以上|左右就好|內的|便宜一?點|改成.{0,12}(點|天|站)|換成|推薦|找(一|間|家)|想(要|去|吃|住)|排(一|進|在)|安排|幫我(排|找)|加(一|一?站|間|家)|預算.{0,5}\d/;
-/** 後面接這些的數字不是錢：3 天、2 個人、9 點 */
-const COUNT = /\d+(?:\.\d+)?\s*(?:天|晚|夜|泊|點|分鐘|小時|公里|樓|號|車次|班|路|線|月|日(?![圓幣元])|年|間|家|站|位|個?人|個)/g;
+/** 這些數字不是錢：3 天、2 個人、9 點、10:30、3/12 */
+const COUNT = /\d{1,2}[:：]\d{2}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?\s*(?:天|晚|夜|泊|點|分鐘|小時|公里|樓|號|車次|班|路|線|月|日(?![圓幣元])|年|間|家|站|位|個?人|個)/g;
 export function aboutMoney(s: string): boolean {
   if (s.length >= 200) return false; if (ASKING.test(s) || FIX.test(s)) return true; const rest = s.replace(COUNT, ' ').trim();
   return NUM.test(rest) && (SPEND.test(s) || SHORT.test(rest)) && !PLAN.test(s);
@@ -128,6 +129,10 @@ function daysIn(text: string, today: string, trip: Trip | null): string[] {
 const TOPIC: [RegExp, Cat][] = [[/[吃喝餐飯]/, 'food'], [/車|交通|油錢|機票/, 'ride'], [/住|飯店|旅館|房/, 'stay'], [/玩|門票/, 'fun'], [/買|購物|逛/, 'shop']];
 export function resolve(t: Talk, o: { rows: Row[]; me: string; trip: Trip | null; scene: Scene; ids: string[]; /** 原話 */ text: string; newId(kind: 'c' | 'p'): string; now?: number }): Outcome {
   const { me, scene, text } = o, out: Outcome = { put: [], drop: [], says: [], blank: null, ask: null }; let rows = o.rows;
+  // 「第 2 筆」「剛剛那筆」「藥妝那筆」說的是哪一筆，話裡看得出來就不用模型給的編號
+  const nth = /第\s*([\d一二兩三四五六七八九十]+)\s*筆/.exec(text.normalize('NFKC'))?.[1], hit = costs(rows).filter(c => o.ids.includes(c.id) && text.includes(c.name)), at = nth ? toCount(nth) : /(?:剛|上一|最後|前一)[剛才那這的一記]*筆/.test(text) ? o.ids.length : hit.length === 1 ? o.ids.indexOf(hit[0].id) + 1 : 0;
+  if (at && t.add.length === 1 && !t.edit.length && !t.drop.length && /筆.{0,8}(?:改|應該|其實|不是|記錯)/.test(text)) t = { ...t, add: [], edit: [{ ...t.add[0], i: at }] };
+  if (at && !t.add.length && t.edit.length + t.drop.length === 1) t = { ...t, edit: t.edit.map(d => ({ ...d, i: at })), drop: t.drop.map(() => at) };
   // 日子也一樣：沒提到就不改，提到一個就照那個；提到好幾個、或說的是星期幾，才看模型寫的
   const said = daysIn(text, scene.today, o.trip), solo = t.add.length + t.edit.length <= 1, dayOf = (wrote: string | undefined, none: string) => (wrote && (said.includes(wrote) || /[週周]|禮拜|星期/.test(text)) ? wrote : solo && said.length ? said[0] : none);
   // 話裡提到、名單上沒有的人，順手加進去；模型自己編的名字不理它
@@ -142,8 +147,11 @@ export function resolve(t: Talk, o: { rows: Row[]; me: string; trip: Trip | null
   };
   // 「我還阿美 500」「小陳請客」的句型很固定，誰對誰直接從話裡看
   const names = ['我', ...people(rows, me).slice(1).map(w => w.name)].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), pair = solo ? new RegExp(`(${names})\\s*(?:已經|剛剛|剛才|剛|先|把錢|昨天|今天)*\\s*[還給轉匯](?:了|給|錢|帳|款)*\\s*(${names})[\\s，,]*(?:了|錢|NT|[$¥￥\\d一二兩三四五六七八九十])`).exec(text) : null, treat = solo ? new RegExp(`(${names})\\s*(?:請客|請的|請大家)`).exec(text)?.[1] : '';
+  // 「我吃 2000、阿美吃 3000」：加起來對得上才算
+  const bits = solo ? Object.fromEntries([...text.normalize('NFKC').matchAll(new RegExp(`(${names})\\s*(?:的|吃了?|喝了?|點了?|算|分)?\\s*(?:NT\\$|[$¥])?\\s*(\\d[\\d,]*(?:\\.\\d+)?)`, 'g'))].map(m => [m[1], Number(m[2].replace(/,/g, ''))])) : {}, total = Object.values(bits).reduce((a, b) => a + b, 0), parted = Object.keys(bits).length > 1;
   const tell = (c: Cost, how: string, times = 1) => out.says.push(`${how}${c.name} ${cash(c.amt, c.cur)}${times > 1 ? `（${cash(c.amt / times, c.cur)} × ${times}）` : ''}${group ? '，' + howSplit(rows, c, me) : ''}${c.date === scene.today ? '' : `（${whenText(o.trip, c.date).replace('　', ' ')}）`}`);
-  for (const d of t.add) {
+  for (const x of t.add) {
+    const d: Draft = parted && (!x.amount || x.amount === total || Object.values(bits).includes(x.amount)) ? { ...x, amount: total, split: bits, times: undefined, each: undefined } : x;
     const one = d.amount ?? (isObj(d.split) ? Object.values(d.split).reduce((a, b) => a + b, 0) : 0), name = d.name || (d.cat && d.cat !== guess(scene.now) ? CATS[d.cat] : scene.now) || '花費'; if (!one) { out.blank ??= { ...d, name }; continue; }
     const by = who(treat || pair?.[1] || d.payer || '') || me, cat = guess(name) ?? d.cat ?? (name === scene.now ? 'fun' : 'other'), cur = d.cur ?? scene.cur, date = dayOf(d.date, scene.today), at = (o.now ?? Date.now()) + out.put.length;
     // 沒說怎麼分：吃的、坐車、住的、玩的多半是一起的，買東西多半是自己的

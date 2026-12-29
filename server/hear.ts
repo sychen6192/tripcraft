@@ -24,7 +24,7 @@ export const SAYINGS: [text: string, right: (o: Got) => boolean][] = [
   ['誰要給誰錢', o => o.ask?.what === 'settle'],
   ['第二天第一站改成十點', o => o.other],
   ['eSIM 550 台幣，自己買的', o => only(o, { amt: 550, cur: 'TWD', mine: true })],
-  ['晚餐 5000，我出 2000，阿美 3000', o => only(o, { amt: 5000, to: ['me', 'a'] }) && JSON.stringify((o.put[0] as Cost).parts) === '{"me":2000,"a":3000}'],
+  ['晚餐 5000 我先付，我吃 2000、阿美吃 3000', o => only(o, { amt: 5000, by: 'me', to: ['me', 'a'] }) && JSON.stringify((o.put[0] as Cost).parts) === '{"me":2000,"a":3000}'],
   ['我還阿美 500', o => only(o, { k: 'paid', from: 'me', to: 'a', amt: 500 })],
 ];
 export async function hear(model: LanguageModel, list = SAYINGS): Promise<{ text: string; ok: boolean; says: string; raw: string; ms: number }[]> {
