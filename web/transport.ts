@@ -56,5 +56,5 @@ class ArtifactTransport implements ChatTransport<Msg> {
 
 export const makeTransport = (live: () => Live): ChatTransport<Msg> => __ARTIFACT__ ? new ArtifactTransport(live)
   : new DefaultChatTransport<Msg>({ api: './api/chat', prepareSendMessagesRequest: ({ messages }) => { const { id, trip, model } = live(); return { body: { messages: slim(messages, 17), id, trip, model } }; }, fetch: async (u, o) => {
-    const r = await fetch(u, o); if (r.ok) return r; const j = await r.json().catch(() => null); throw new Error(j?.error ?? '伺服器出錯了，等一下再試。');
+    const r = await fetch(u, o).catch(e => { if (o?.signal?.aborted) throw e; throw new Error('連不到主機。看一下網路或 Tailscale，連上後按「再試一次」。'); }); if (r.ok) return r; const j = await r.json().catch(() => null); throw new Error(j?.error ?? '伺服器出錯了，等一下再試。');
   } });

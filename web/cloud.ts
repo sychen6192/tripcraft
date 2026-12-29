@@ -13,7 +13,8 @@ interface Full { id: string; rev: number; at: number; trip: Trip; chatAt: number
 let state: State = { me: null, auto: false, password: false, conf: null, ready: false }; const subs = new Set<() => void>();
 const set = (x: Partial<State>) => { state = { ...state, ...x }; subs.forEach(f => f()); };
 export const useCloud = () => useSyncExternalStore(f => (subs.add(f), () => subs.delete(f)), () => state);
-export const cloud = { get me() { return state.me; }, get conf() { return state.conf; } };
+let met = false;
+export const cloud = { get me() { return state.me; }, get conf() { return state.conf; }, get ready() { return state.ready; }, /** 這次打開之後，有沒有真的連到過主機 */ get met() { return met; } };
 
 /** 這個分頁的代號：自己送出去的修改，廣播時不用再收一次 */
 const cid = Math.random().toString(36).slice(2), key = () => cid + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -32,7 +33,7 @@ const ME = 'tpw:me', kept = (): Me | null => { try { return JSON.parse(ls.get(ME
 /** conf 是 null 代表這個網站沒開帳號功能；undefined 是連不上，先當作還是原本那個人，離線改的才記得要補上去 */
 export async function hello(conf: LoginConf | null | undefined) {
   if (conf === undefined) return set({ me: kept(), ready: true });
-  set({ conf }); if (!conf) return set({ ready: true });
+  met = true; set({ conf }); if (!conf) return set({ ready: true });
   const m = await api<{ user: Me | null; auto?: boolean; password?: boolean }>('me').catch(() => null);
   if (!m) set({ me: kept() }); else { if (m.user) ls.set(ME, JSON.stringify(m.user)); else ls.del(ME); set({ me: m.user, auto: !!m.auto, password: !!m.password }); if (m.user) await pull().catch(() => {}); }
   set({ ready: true });
@@ -143,5 +144,7 @@ export class Live {
     const es = (this.es = new EventSource(`./api/trips/${this.id}/live?cid=${cid}`)), on = (k: string, f: (d: any) => void) => es.addEventListener(k, e => { if (!this.over) f(JSON.parse((e as MessageEvent).data)); });
     on('hello', d => { if (d.rev > this.rev && !this.sending.length) void this.refresh(); else void this.flush(); });
     on('ops', d => this.heard(d)); on('people', d => this.on.people((d as Person[]).filter(p => p.id !== state.me?.id))); on('busy', d => { if (d.id !== state.me?.id) this.on.busy(d.on ? d.name : ''); }); on('gone', () => { es.close(); this.on.gone(); });
+    // 斷線瀏覽器會自己重連；主機重開時收到的是錯誤頁，它就放棄了，要自己再接一次
+    es.onerror = () => { if (es.readyState !== EventSource.CLOSED || this.es !== es) return; this.es = null; if (!this.over) setTimeout(() => void this.refresh().then(() => this.listen()), 8000); };
   }
 }

@@ -111,7 +111,7 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" aria-label="對話">
         {other && <div className="banner">{other}正在請 AI 改行程，等他改完再動比較不會互相蓋掉。</div>}
-        <Log messages={chat.messages} busy={busy} status={status} error={chat.error?.message} wide={p.wide} undoable={new Set(undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} onRetry={() => { begin(); chat.clearError(); void chat.regenerate(); }}
+        <Log messages={chat.messages} busy={busy} status={status} error={chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才寫到一半。按「再試一次」接著排。')} wide={p.wide} undoable={new Set(undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} onRetry={() => { begin(); chat.clearError(); void chat.regenerate(); }}
           intro={!p.rec.trip ? undefined : example ? '這是範例行程。想改什麼直接說，例如「第二天鬆一點」；也可以在行程裡按「改這站」，指定要動哪裡。你一改，就會另存成自己的行程。' : '行程讀進來了。想改什麼直接說，或在行程裡按「改這站」指定要動哪裡。'} />
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={() => void chat.stop()} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey}
           placeholder={trip?.days.length ? '想改哪裡？例如：第二天太趕，少一站' : '例如：台南三天兩夜，想吃小吃'} {...p.extras} />

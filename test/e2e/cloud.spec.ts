@@ -57,6 +57,14 @@ test('自己排：拖拉換順序、改時間、換天、加景點，交通時�
   await page.getByLabel('加一站').fill('沒有這家'); await page.getByRole('button', { name: '找地點' }).click(); await page.getByRole('button', { name: '直接加' }).click(); await expect(rows).toHaveCount(6); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: '關閉' }).click(); await expect(cards(page)).toHaveCount(11); await expect(page.locator('#day-2')).toContainText('早點到'); await page.reload(); await page.locator('.home .open', { hasText: '台南' }).first().click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(11); expect(errors).toEqual([]);
 });
+test('有網路但連不到主機（Tailscale 沒開、主機重開）：講清楚，行程照樣看得到，連上後自己接回來', async ({ browser }) => {
+  const a = await device(browser), b = a.p; await signUp(b, '小明'); await ask(b, '台南'); await idle(b); await stored(b); await b.evaluate(() => navigator.serviceWorker.ready);
+  await b.route('**/api/**', r => r.fulfill({ status: 502, body: 'Bad Gateway' })); await b.reload(); await expect(b.locator('.banner')).toContainText('連不到主機'); await b.locator('.home .open', { hasText: '台南' }).first().click(); await tab(b, '行程'); await expect(cards(b)).toHaveCount(9);
+  await b.getByRole('button', { name: '自己排' }).first().click(); await b.getByRole('button', { name: '拿掉「赤崁樓」' }).click(); await b.getByRole('button', { name: '關閉' }).click(); await expect(cards(b)).toHaveCount(8);
+  await b.unroute('**/api/**'); await b.evaluate(() => dispatchEvent(new Event('online'))); await stored(b); await share(b); await expect(b.getByRole('button', { name: '產生連結' })).toBeVisible(); await b.keyboard.press('Escape'); await b.getByRole('button', { name: '開新行程' }).click(); await expect(b.locator('.banner')).toHaveCount(0);
+  // 送到一半連不到，說的是人話，也能再試一次
+  await b.route('**/api/chat', r => r.abort()); await ask(b, '花蓮'); await expect(b.locator('.bad')).toContainText('連不到主機'); await b.unroute('**/api/chat'); await b.getByRole('button', { name: '再試一次' }).click(); await idle(b); await expect(b.locator('.bad')).toHaveCount(0); await a.c.close();
+});
 test('沒有網路：重新打開還在，離線改的連上後會補上雲端；分享頁也看得到', async ({ browser }) => {
   const a = await device(browser); const email = await signUp(a.p, '小明'); await ask(a.p, '台南'); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生連結' }).click(); const url = await a.p.getByLabel('給別人看的連結').inputValue();
   await a.p.evaluate(() => navigator.serviceWorker.ready); const g = await a.c.newPage(); await quiet(g); await g.goto(url); await g.evaluate(() => navigator.serviceWorker.ready); await g.reload(); await expect(cards(g)).toHaveCount(9);

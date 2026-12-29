@@ -24,20 +24,23 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
   const [open, setOpen] = useState<Open | null>(() => { const r = resume.id && store.get(resume.id); return r ? { rec: r, draft: resume.draft } : null; });
   const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [drawer, setDrawer] = useState(false), [wide, setWide] = useState(media.matches), [toast, setToast] = useState('');
   const [conf, setConf] = useState<Conf | null>(null), [down, setDown] = useState(false), [model, setModel] = useState(ls.get('tpw:model') ?? ''), [canWeb, setCanWeb] = useState(false), [web, setWeb] = useState(ls.get('tpw:web') !== '0'), [canSave, setCanSave] = useState(false);
-  const { me, ready } = useCloud(), [ask, setAsk] = useState<{ why?: string; invite?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine);
+  const { me, ready } = useCloud(), [ask, setAsk] = useState<{ why?: string; invite?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
   const session = useRef<Session | null>(null), file = useRef<HTMLInputElement>(null), snap = useRef<{ id?: string | null; draft: string }>({ draft: '' });
 
+  /** 跟主機打招呼：有哪些模型、我是誰。連不到（多半是 Tailscale 沒開）就先用這台裝置上有的 */
+  const greet = useCallback(() => fetch('./api/config').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((c: Conf) => { setAway(false); setConf(c); setDown(!c.models.length); setModel(m => (c.models.includes(m) ? m : c.model)); void hello(c.login ?? null); }, () => { setAway(true); if (!cloud.ready) void hello(undefined); }), []);
+  useEffect(() => { if (!away) return; const t = setInterval(() => { if (!document.hidden) void greet(); }, 15_000); return () => clearInterval(t); }, [away]);
   useEffect(() => { const f = () => setWide(media.matches); media.addEventListener('change', f); return () => media.removeEventListener('change', f); }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
   useEffect(() => {
     void canSaveP.then(setCanSave);
     if (__ARTIFACT__) { void samplePromise.then(s => s?.limits()).then(l => setCanWeb(!!l?.webSearch), () => {}); window.claude?.hot?.snapshot?.(() => snap.current); }
-    else fetch('./api/config').then(r => r.json()).then((c: Conf) => { setConf(c); setDown(!c.models.length); setModel(m => (c.models.includes(m) ? m : c.model)); void hello(c.login ?? null); }, () => { setDown(true); void hello(undefined); });
+    else void greet();
   }, []);
   // 切回來就對一次雲端：在別台裝置上改的，這裡要看得到
   useEffect(() => {
     if (__ARTIFACT__) return; let last = Date.now();
-    const look = () => { if (document.hidden || !cloud.me || Date.now() - last < 15_000) return; last = Date.now(); void pull().catch(() => {}); }, net = () => { setOffline(!navigator.onLine); if (!navigator.onLine) return; last = 0; look(); if (!cloud.conf) fetch('./api/config').then(r => r.json()).then((c: Conf) => { setConf(c); setDown(!c.models.length); void hello(c.login ?? null); }, () => {}); };
+    const look = () => { if (document.hidden || Date.now() - last < 15_000) return; last = Date.now(); if (!cloud.met) void greet(); else if (cloud.me) void pull().catch(() => {}); }, net = () => { setOffline(!navigator.onLine); if (navigator.onLine) { last = 0; look(); } };
     document.addEventListener('visibilitychange', look); addEventListener('online', net); addEventListener('offline', net); return () => { document.removeEventListener('visibilitychange', look); removeEventListener('online', net); removeEventListener('offline', net); };
   }, []);
   const came = useRef(false);
@@ -82,7 +85,7 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
         <>{b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}<button className="icon" type="button" aria-label="開新行程" onClick={home}><Icon n="plus" /></button></>)} />
       : <>{top(<h1 className="logo"><img src={LOGO} alt="" />TripCraft</h1>, conf?.login ? me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} onClick={() => setDrawer(true)}><Face who={me} /></button> : ready && <button className="act" type="button" onClick={() => setAsk({})}>登入</button> : undefined)}
         <main className="app" data-mode="home"><section className="chat" aria-label="對話">
-          {offline ? <div className="banner">現在沒有網路。排好的行程照樣看得到，要改的話先自己動手，連上後會同步。</div> : down && <div className="banner">連不到模型。確認推論伺服器有開，再檢查 LLM_BASE_URL，或跑 npm run doctor。</div>}
+          {offline || away ? <div className="banner">{offline ? '現在沒有網路。' : '連不到主機。看一下 Tailscale 有沒有連上，或主機是不是關了。'}排好的行程照樣看得到，要改的話先自己動手，連上後會同步。</div> : down && <div className="banner">連不到模型。確認推論伺服器有開，再檢查 LLM_BASE_URL，或跑 npm run doctor。</div>}
           <Home onAsk={start} onOpen={show} onImport={() => file.current!.click()} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('把行程貼在後面再送出'); }} />
           <Composer value={draft} onChange={setDraft} onSend={start} busy={false} placeholder="例如：台南三天兩夜，想吃小吃" focusKey={focusKey} {...extras} />
         </section></main></>}
