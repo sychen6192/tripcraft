@@ -23,7 +23,7 @@ export function makeTickets(db: DB) {
     /** 用數字登入。猜錯太多次，這一組就作廢 */
     byCode(email: string, code: string): { email: string } | { bad: 'CODE_OLD' | 'CODE_BAD' } {
       const t = by('email', email); if (!t || t.tries >= TRIES) return { bad: 'CODE_OLD' };
-      if (code.length === t.code.length && timingSafeEqual(Buffer.from(code), Buffer.from(t.code))) return { email: use(t) };
+      const a = Buffer.from(code), b = Buffer.from(t.code); if (a.length === b.length && timingSafeEqual(a, b)) return { email: use(t) }; // 比的是位元組：全形的數字也是六個字，長度不一樣會丟錯
       db.prepare('update login set tries=tries+1 where email=?').run(email); return { bad: 'CODE_BAD' };
     },
   };

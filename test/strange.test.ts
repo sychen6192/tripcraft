@@ -5,7 +5,7 @@ import test from 'node:test';
 import { sample } from './mock-llm.ts';
 
 Object.assign(process.env, { OSRM_URL: 'off', NOMINATIM_URL: 'off', LLM_MODELS: 'm', LOGIN: 'optional' });
-const { applyOp, check, DAY, MOST, tidy, Turn } = await import('../shared/trip.ts'), { fit } = await import('../shared/fit.ts'), { readTalk } = await import('../shared/money-talk.ts'), { CSP, makeShelf, tripPage } = await import('../server/page.ts'), { engine } = await import('../shared/engine.ts');
+const { act, applyOp, check, DAY, MOST, plain, tidy, Turn } = await import('../shared/trip.ts'), { fit } = await import('../shared/fit.ts'), { readTalk } = await import('../shared/money-talk.ts'), { CSP, makeShelf, tripPage } = await import('../server/page.ts'), { engine } = await import('../shared/engine.ts');
 type Trip = import('../shared/trip.ts').Trip;
 /** 花了多少毫秒的 CPU。看時鐘的話，機器忙的時候會誤判 */
 const ms = (f: () => unknown) => { const t = process.cpuUsage(); f(); const x = process.cpuUsage(t); return (x.user + x.system) / 1000; }, page = (t: Trip, rev = 1) => tripPage(t, { rev, url: 'https://a.b/t/x', cover: 'https://a.b/t/cover.png', copy: '/?copy=x', reach: 'hi@example.com' });
@@ -14,6 +14,17 @@ const odd = (n: number) => ({ ...sample(), days: [{ slots: [{ name: '('.repeat(n
 test('一格塞四萬個字：先切短，檢核和分享頁照樣一下就好', () => {
   const t = tidy(odd(40_000)), s = t.days[0].slots[0]; assert.equal(s.name!.length, 200); assert.equal(s.openingHours.length, 200); assert.equal(s.review.length, 1000); page(tidy(sample())); assert.ok(ms(() => { check(t); page(t); }) < 1500);
   assert.deepEqual(tidy(t), t, '切過的再整理一次不會變'); assert.equal(tidy({ ...sample(), title: '😀'.repeat(200) }).title, '😀'.repeat(100), '表情符號不會切成一半'); assert.equal((fit({ slots: [{ name: 'a'.repeat(199) + '😀' }] }, DAY)).slots[0].name.length, 199);
+});
+test('隨便弄壞的行程：套得上、檢核得了、畫得出來、匯得出去；存下來的沒有壞掉的字，也沒有太長的', () => {
+  let s = 11; const rnd = (n: number) => (s = (s * 48271) % 2147483647) % n, pick = <T>(a: T[]) => a[rnd(a.length)], T = sample() as any;
+  const BAD: unknown[] = [null, true, 0, -1, 1.5, 1e308, '', ' ', '\ud83d', '好\udc00', '25:99', '週八休', '__proto__', [], [null], {}, { toString: 1, valueOf: 1 }, '字'.repeat(3000), '😀'.repeat(600), Array(300).fill('09:00'), '\u0000', '%ff', 'https://', 'Mars/Base', 181];
+  const hurt = (v: any, p: number): any => (!rnd(p) ? pick(BAD) : Array.isArray(v) ? v.map(x => hurt(x, p + 4)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(() => rnd(20)).map(([k, x]) => [rnd(40) ? k : pick(['constructor', 'toString', k + 's', '']), hurt(x, p + 4)])) : v);
+  const wrong = (x: unknown): boolean => (typeof x === 'string' ? /[\ud800-\udfff]/u.test(x) || (x.length > 1000 && !/^https?:/.test(x)) : !!x && typeof x === 'object' && Object.values(x).some(wrong));
+  for (let i = 0, t = tidy(sample()); i < 160; i++) {
+    const day = () => hurt(pick(T.days), 9), k = pick(['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips', 'title', 'destination', 'startDate', 'timezone', 'theme', 'brief', 'doubt', 'dayCount']), op = pick<() => any>([() => ({ reset: true, value: hurt(T, 9) }), () => ({ set: 'day', n: pick([1, 2, 3, 1.5]), value: day() }), () => ({ insert: 'day', n: 1 + rnd(4), value: day() }), () => ({ set: k, value: hurt(T[k] ?? pick(BAD), 4) })])();
+    const why = JSON.stringify(op).slice(0, 300), r = act(t, op); if (!r) continue; assert.ok(!wrong(r.trip), why); try { const { errors, warnings } = check(r.trip, '2027-03-10'); [...errors, ...warnings].map(plain); engine.pageBody(r.trip); engine.buildICS(r.trip); page(r.trip); } catch (e) { assert.fail(`${e} ← ${why}`); } t = rnd(5) ? r.trip : tidy(sample());
+  }
+  assert.equal(fit({ slots: [{ name: 'a', transport: '走'.repeat(3000) }] }, DAY).slots[0].transport.mode.length, 200, '該給一組卻只給一句話的，那句一樣要切'); assert.equal(applyOp(tidy(sample()), { set: 'dayCount', value: 2.5 } as any)!.trip.days.length, 2);
 });
 test('正常的長度一個字都不會少：說明、網址、照片', () => {
   const link = 'https://example.com/' + 'a'.repeat(1500), day = fit({ slots: [{ name: '國立故宮博物院南部院區（嘉義太保）', review: '看'.repeat(900), officialUrl: link, photo: link }], tips: ['提'.repeat(900)] }, DAY); assert.equal(day.slots[0].review.length, 900); assert.equal(day.slots[0].officialUrl, link); assert.equal(day.slots[0].photo, link); assert.equal(day.tips[0].length, 900);

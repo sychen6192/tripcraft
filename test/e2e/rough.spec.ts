@@ -149,3 +149,18 @@ test('這台存不下：匯入、記帳都講清楚，不會說存好了', async
   await put(p, trip); await expect(p.locator('.toast')).toHaveText('打開了，但這台裝置存不下'); await expect(p.locator('.banner')).toHaveText(full); await fresh(p); await expect(p.locator('.banner')).toHaveText(full); await p.evaluate(() => { (window as any).full = false; }); await list(p).first().click(); await tab(p, '記帳'); await spend(p, 100, '車票'); await expect(p.locator('.banner')).toHaveCount(0);
   await p.evaluate(() => { (window as any).full = true; }); await spend(p, 200, '午餐'); await expect(p.locator('.banner')).toHaveText(full); await c.close();
 });
+test('畫面整個壞掉：給一條路回來，代號跟主機記的是同一個；送出去的沒有行程內容', async ({ browser }) => {
+  const { c, p } = await ready(browser); await p.evaluate(() => { const real = Array.prototype.filter; Array.prototype.filter = function (...a: any) { if (/\/assets\//.test(new Error().stack!)) throw new TypeError('壞在 "台南 3 天 2 夜"'); return real.apply(this, a) as any; }; });
+  const [r] = await Promise.all([p.waitForResponse('**/api/oops'), p.getByRole('tab', { name: '記帳' }).click()]), x = r.request().postDataJSON(); expect(r.status()).toBe(200); expect(x.what).toBe('TypeError: …'); expect(x.at[0]).toMatch(/^index-[\w-]+\.js:\d+:\d+$/); expect(r.request().postData()).not.toMatch(/台南|trip=/);
+  await expect(p.getByRole('heading', { name: '畫面出錯了' })).toBeVisible(); await expect(p.locator('.broken p')).toHaveText(`行程都有存著，回首頁再打開就好。還是不行的話，把代號 ${x.code} 給管理的人。`);
+  await p.getByRole('button', { name: '回首頁' }).click(); await expect(p.locator('#list .open')).toHaveCount(1); let n = 0; p.on('request', r => { if (r.url().endsWith('/api/oops')) n++; });
+  // 回報的那段自己也壞掉：安靜地算了，不要一直重來
+  await p.evaluate(async () => { Array.from = Set.prototype.has = () => { throw new Error('連回報都壞了'); }; dispatchEvent(new ErrorEvent('error', { error: Object.assign(new Error('x'), { stack: 'at f (http://x/assets/a.js:1:2)' }) })); await new Promise(ok => setTimeout(ok, 300)); }); expect(n).toBe(0); await c.close();
+});
+test('開著沒關的舊頁面：離開半小時再回來就換成新版，在哪一份、打到一半的字都還在；換過就不會一直重來', async ({ browser }) => {
+  const { c, p } = await ready(browser); let asked = 0; await p.route(HOME, r => (r.request().isNavigationRequest() ? r.continue() : (asked++, r.fulfill({ contentType: 'text/html', body: '<script type="module" crossorigin src="./assets/index-NEW.js"></script>' }))));
+  await p.addInitScript(() => { let h = false, more = 0; const now = Date.now; Date.now = () => now() + more; Object.defineProperty(document, 'hidden', { get: () => h }); (window as any).away = (min: number) => { h = true; document.dispatchEvent(new Event('visibilitychange')); more += min * 60_000; h = false; document.dispatchEvent(new Event('visibilitychange')); }; });
+  await p.reload(); await tab(p, '對話'); await p.locator('#msg').fill('第二天想'); const away = (min: number) => p.evaluate(min => { (window as any).old = 1; (window as any).away(min); }, min), old = () => p.evaluate(() => (window as any).old ?? 0).catch(() => -1);
+  await away(20); await p.waitForTimeout(500); expect([asked, await old()], '才離開二十分鐘').toEqual([0, 1]); await away(31); await expect.poll(old).toBe(0); expect(asked).toBe(1);
+  await expect(p.locator('#msg')).toHaveValue('第二天想'); await expect(p.getByRole('tab', { name: '對話' })).toHaveAttribute('aria-selected', 'true'); await away(31); await expect.poll(() => asked).toBe(2); await p.waitForTimeout(500); expect(await old(), '剛換過').toBe(1); await c.close();
+});

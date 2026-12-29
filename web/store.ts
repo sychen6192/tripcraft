@@ -98,6 +98,8 @@ export const store = {
   take(id: string) { const r = read(id); if (r) { all.set(id, r); changed(); } return r; },
   /** 照原樣寫進這台裝置，不送雲端。cloud.ts 用 */
   put(r: Rec) { all.set(r.id, r); local(r.id); changed(); },
+  /** 有東西存不進這台，只在這一頁裡，重新載入就沒了 */
+  get stuck() { return !!unsaved.size; },
   drop(id: string) { all.delete(id); told.delete(id); for (const k of [KEY, CHAT, RUN, PAGE_KEY, MONEY_KEY]) { ls.del(k + id); unsaved.delete(k + id); } if (stuck) for (const [k, v] of [...unsaved]) stow(k, v); if (!unsaved.size) stuck = ''; hooks.shut?.(id); changed(); },
   /** 登出：雲端有的從這台拿掉，只留還沒上傳的 */
   forget() { for (const r of [...all.values()]) if (r.rev) this.drop(r.id); },

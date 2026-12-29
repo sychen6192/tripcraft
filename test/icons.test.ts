@@ -15,4 +15,5 @@ test('圖示：安裝到主畫面要用的都在、尺寸對；分頁上的和 i
 test('首頁的連結貼到 LINE 有圖有介紹：圖是完整網址；不寫 og:url，不然邀請連結點進來會掉了後面那串', async () => {
   const { homePage } = await import('../server/page.ts'), html = homePage(read('index.html').toString(), 'https://trip.example.com');
   assert.match(html, /<meta property="og:image" content="https:\/\/trip\.example\.com\/home\.png">/); for (const k of ['og:title', 'og:description']) assert.match(html, new RegExp(`property="${k}" content="[^"]+"`)); assert.doesNotMatch(html, /og:url/);
+  const asked = homePage(read('index.html').toString(), 'https://trip.example.com', { by: '小明<b>', title: '台南 $& "三天"' }); assert.match(asked, /<meta property="og:title" content="小明&#60;b&#62;邀你一起排「台南 \$&#38; &#34;三天&#34;」">/, '邀請連結寫是誰邀的、哪一份'); assert.equal(asked.match(/og:title/g)!.length, 1); assert.match(asked, /<title>TripCraft<\/title>/); assert.match(html, /property="og:title" content="TripCraft"/);
 });

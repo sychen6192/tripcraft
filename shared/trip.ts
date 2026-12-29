@@ -33,7 +33,7 @@ export const hotelsOf = (t: Trip | null) => (t?.hotelAreas ?? []).flatMap((a: Ob
 export const placesOf = (t: Trip | null) => new Set([...(t?.days ?? []).flatMap(d => [...d.slots.map(s => s.name), ...(d.dining ?? []).map((m: Obj) => m.place as string)]), ...hotelsOf(t)].filter((x): x is string => !!x));
 export const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.isArray(x);
 const num = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : typeof x === 'string' && x.trim() && isFinite(+x) ? +x : undefined);
-export const { addDays, isISODate: validISO } = engine as { addDays(iso: string, n: number): string; isISODate(s: unknown): s is string };
+export const { addDays } = engine as { addDays(iso: string, n: number): string }, validISO = (x: unknown): x is string => typeof x === 'string' && !!engine.isISODate(x);
 const two = (n: number) => String(n).padStart(2, '0');
 export const todayISO = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
@@ -95,12 +95,12 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   }
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
-  const n = num((op as Obj).n) ?? 0, v: unknown = structuredClone((op as Obj).value);
+  const n = Math.floor(num((op as Obj).n) ?? 0), v: unknown = structuredClone((op as Obj).value);
   /** 模型給的一天：收斂、依時間排好、補回原本的照片 */
   const day = () => { const d = isObj(v) ? (fit(v, DAY) as Day | undefined) : undefined; if (d) { sorted = inOrder(d); carry(d, t); } return d; };
   let label: string | null = null, expect: number | undefined, sorted = false;
   if ('set' in op && op.set === 'dayCount') {
-    const c = num(v) ?? 0; if (c < 1 || c > MOST) return null;
+    const c = Math.floor(num(v) ?? 0); if (c < 1 || c > MOST) return null;
     if (days.length > c) { days.length = c; label = '天數'; } expect = c;
   } else if ('set' in op && op.set === 'day') {
     const d = day(), was = asWas(op.was); if (n < 1 || n > MOST || !d) return null; d.slots ??= [];
@@ -125,7 +125,7 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
 
 /** 套上去，順便在 op 記下那天原本的樣子。要給別人套的都從這裡走，不然同時改同一天會蓋掉對方。模型自己寫的 was 不算 */
 export function act(trip: Trip | null, op: Op): Applied | null {
-  const o = op as Obj, n = (num(o.n) ?? 0) - 1; delete o.was; const r = applyOp(trip, op), old = trip?.days[n]; if (r && old && (o.set === 'day' || o.remove === 'day')) o.was = o.set ? seen(old, r.trip.days[n]) : seen(old); return r;
+  const o = op as Obj, n = Math.floor(num(o.n) ?? 0) - 1; delete o.was; const r = applyOp(trip, op), old = trip?.days[n]; if (r && old && (o.set === 'day' || o.remove === 'day')) o.was = o.set ? seen(old, r.trip.days[n]) : seen(old); return r;
 }
 /** AI 要換成別的旅程時，「清空」先扣著，等新的寫出一天再一起送出去。寫到一半按停止、斷線、出錯，原本那份才不會不見 */
 export function defer(trip: Trip | null, send: (op: Op) => void): (op: Op) => void {

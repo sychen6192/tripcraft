@@ -32,6 +32,11 @@ test('剛打開行程，上面那排亮的是「總覽」；關掉面板，焦�
   for (const close of [() => page.getByRole('button', { name: '完成' }).press('Enter'), () => page.keyboard.press('Escape')]) { await page.getByRole('button', { name: '分享', exact: true }).focus(); await page.keyboard.press('Enter'); await expect(page.getByRole('dialog')).toBeVisible(); await close(); await expect(page.getByRole('dialog')).toHaveCount(0); expect(await at(page)).toBe('分享'); }
   await fresh(page); expect(await at(page)).toBe('這次想去哪？'); await page.locator('.home .open', { hasText: '沖繩' }).click(); await expect(cards(page)).toHaveCount(10); await expect(page.locator('.jump [aria-current]')).toHaveText('總覽');
 });
+test('沒登入的人：清單底下講行程只在這台；用 Safari 的再多講一句，一個禮拜沒打開可能會被清掉', async ({ browser }) => {
+  for (const [userAgent, say] of [[undefined, '還沒登入，行程只存在這台'], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', '還沒登入，行程只存在這台，一個禮拜沒打開可能會被瀏覽器清掉']] as const) {
+    const c = await browser.newContext({ viewport: { width: 390, height: 780 }, ...(userAgent && { userAgent }) }), p = await c.newPage(); await quiet(p); await p.goto(HOME); await plan(p); await fresh(p); await expect(p.locator('.home .where')).toHaveText(say); await c.close();
+  }
+});
 test('刪掉行程可以復原；過一下、或離開頁面，才真的刪', async ({ page }) => {
   const kept = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length); await plan(page); await fresh(page); await erase(page); await expect(page.locator('#list')).toHaveCount(0); expect(await kept()).toBe(1);
   await page.locator('.toast').getByRole('button', { name: '復原' }).click(); await expect(page.locator('#list .open')).toHaveCount(1); await expect(page.locator('.toast')).toHaveCount(0); await page.locator('#list .minus').click(); await page.reload(); await expect(page.locator('.home')).toBeVisible(); expect(await kept()).toBe(0); await expect(page.locator('#list')).toHaveCount(0);

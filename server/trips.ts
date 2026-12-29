@@ -6,6 +6,7 @@ import { streamSSE } from 'hono/streaming';
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { Msg } from '../shared/chat.ts';
+import { int, word } from '../shared/fit.ts';
 import { applyOp, isObj, MOST, tidy, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import type { User } from './auth.ts';
 import { heft } from './gate.ts';
@@ -115,7 +116,7 @@ export function makeTrips(db: DB) {
           // 回應在路上掉了，手機會再送一次；開兩個分頁，兩邊都會送。「插入一天」套兩次就多一天，舊的「第 1 天」再套一次會蓋掉新的
           if (k && took.has(k)) { was = -1; return; }
           if ('reset' in op && op.seen !== undefined) { // 還原之前送到、回應掉在路上的，別人補回來的那份可能已經有了，所以他有哪些也要記著
-            was = -1; const has = (Array.isArray(op.has) ? op.has.map(mark) : []).filter(Boolean), x = at.take(op.value, Math.floor(Number(op.seen)) || 0, has); if (!x) return; trip = x; whole = true; good.push(op); for (const y of [...has, k]) if (y) took.add(y); return;
+            was = -1; const has = (Array.isArray(op.has) ? op.has.map(mark) : []).filter(Boolean), x = at.take(op.value, int(op.seen), has); if (!x) return; trip = x; whole = true; good.push(op); for (const y of [...has, k]) if (y) took.add(y); return;
           }
           if (k) took.add(k); if (op.in && took.has(op.in)) { was = -1; if (!('reset' in op && op.on)) at.note(trip, op, trip); return; } // 他送回來的整份已經算進去了，記著就好
           const x = applyOp(trip, op); if (!x) { was = -1; return; } at.note(trip, op, x.trip); trip = x.trip; good.push(op); // 套不上的，手機那邊已經套了，給它整份才會一樣
@@ -146,7 +147,7 @@ export function makeTrips(db: DB) {
       const me = c.get('me').id, known = ((await body(c)).known ?? {}) as Record<string, [number, number]>; if (often('sync:' + me, SYNCS, 60)) return c.json({ error: '查太快了，等一分鐘再來' }, 429);
       const all = s.mine.all(me) as unknown as { id: string; rev: number; back: number; at: number; owner: string; ownerName: string; chatAt: number | null; others: number }[], has = new Set(all.map(t => t.id));
       return c.json({
-        era: era(db), back: all.filter(t => newer(t, Number(known[t.id]?.[0]) || 0)).map(t => t.id), lost: Object.keys(known).slice(0, 2 * MAX_TRIPS).filter(id => !has.has(id) && forgot(id, me)),
+        era: era(db), back: all.filter(t => newer(t, int(known[t.id]?.[0]))).map(t => t.id), lost: Object.keys(known).slice(0, 2 * MAX_TRIPS).filter(id => !has.has(id) && forgot(id, me)),
         list: all.map(t => ({ id: t.id, role: t.owner === me ? 'owner' : 'edit', by: t.owner === me ? '' : t.ownerName, others: t.others })),
         recs: all.filter(t => known[t.id]?.[0] !== t.rev || (known[t.id]?.[1] ?? 0) !== (t.chatAt ?? 0)).map(t => full(get(t.id)!, me)),
       });
@@ -154,7 +155,7 @@ export function makeTrips(db: DB) {
     // base 是他手上第幾版。比這裡新的話順便講，請他補回來
     app.get('/:id', c => { const m = mine(c); return m ? c.json({ ...full(m.r, c.get('me').id), ...(newer(m.r, Number(c.req.query('base')) || 0) && { back: true }) }) : lost(c); });
     app.put('/:id', async c => {
-      const id = c.req.param('id'), me = c.get('me').id, b = await body(c), trip = trim(b.trip), seen = Math.floor(Number(b.seen)) || 0; if (!ID.test(id) || !trip) return c.json({ error: '格式不對' }, 400);
+      const id = c.req.param('id'), me = c.get('me').id, b = await body(c), trip = trim(b.trip), seen = int(b.seen); if (!ID.test(id) || !trip) return c.json({ error: '格式不對' }, 400);
       if (get(id)) return c.json({ error: '這份行程已經在雲端了' }, 409);
       if (Number(s.count.get(me)!.n) >= MAX_TRIPS) return c.json({ error: `雲端最多存 ${MAX_TRIPS} 份，這份只留在這台裝置上。刪掉用不到的，就會補存上去。` }, 413);
       const data = JSON.stringify(trip); if (data.length > MAX_TRIP) return c.json({ error: BIG }, 413); if (!fits(me, Buffer.byteLength(data))) return c.json({ error: FULL }, 413);
@@ -164,7 +165,7 @@ export function makeTrips(db: DB) {
     app.post('/:id/ops', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c);
       if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400); if (often('edit:' + c.get('me').id, EDITS, 60, b.ops.length)) return c.json({ error: '改太快了，等一下再試' }, 429);
-      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me'), String(b.key ?? ''), Number(b.base) || 0); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
+      const w = api.write(m.r.id, b.ops, word(b.cid), c.get('me'), word(b.key), int(b.base)); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
       // 中間有別人改過，整份給回去讓他對齊
       return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip, took: w.took }), ...(w.back && { back: true }) });
     });
@@ -205,7 +206,7 @@ export function makeTrips(db: DB) {
     app.get('/:id/money', c => { const m = mine(c); if (!m) return lost(c); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, Number(c.req.query('since')) || 0)); });
     app.post('/:id/money', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c); if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 500) return c.json({ error: '格式不對' }, 400); if (b.rows.some(x => isObj(x) && !x.gone) && !fits(c.get('me').id, 1)) return c.json({ error: FULL }, 413);
-      told(m.r.id, money.push(m.r.id, c.get('me').id, b.rows), c.get('me').name, String(b.cid ?? '')); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, Number(b.since) || 0));
+      told(m.r.id, money.push(m.r.id, c.get('me').id, b.rows), c.get('me').name, word(b.cid)); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, int(b.since)));
     });
 
     const share = (id: string) => ({ links: Object.fromEntries((s.links.all(id) as { role: string; token: string; seen: number }[]).map(l => [l.role, { token: l.token, seen: l.seen }])), people: s.people.all(id) });

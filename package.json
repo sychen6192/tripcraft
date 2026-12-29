@@ -18,6 +18,7 @@
     "try": "node server/try.ts",
     "user": "node server/user.ts",
     "hear": "node server/hear.ts",
+    "where": "node scripts/where.ts",
     "build": "vite build",
     "build:artifact": "vite build --mode artifact",
     "typecheck": "tsc -p .",

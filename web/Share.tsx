@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Face } from './Account.tsx';
 import { api, cloud, useCloud, type Person } from './cloud.ts';
+import { OUTSIDE } from './platform.ts';
 import { Icon, land } from './ui.tsx';
 
 interface Info { links: Partial<Record<'view' | 'edit', { token: string; seen: number }>>; people: Person[]; role: 'owner' | 'edit' }
 /** 分享出去的網址。只看的可以走另外公開的網址；邀請編輯的要打得開 app 本身 */
-const urlOf = (kind: 'view' | 'edit', token: string) => { const c = cloud.conf, app = c?.url ?? location.origin; return kind === 'view' ? `${c?.share ?? app}/t/${token}` : `${app}/?join=${token}`; };
+const urlOf = (kind: 'view' | 'edit', token: string) => { const c = cloud.conf, app = c?.url ?? location.origin; return kind === 'view' ? `${c?.share ?? app}/t/${token}` : `${app}/?join=${token}&${OUTSIDE}`; };
 export async function copyText(s: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(s); return true; } catch { /* 用 http 連內網 IP 時瀏覽器不給剪貼簿，換舊的方法 */ }
   const had = document.activeElement as HTMLElement | null, t = document.createElement('textarea'); t.value = s; t.style.cssText = 'position:fixed;opacity:0'; (document.querySelector('dialog[open]') ?? document.body).append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* 真的不行 */ } t.remove(); had?.focus?.(); return ok;

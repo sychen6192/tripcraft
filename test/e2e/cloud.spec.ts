@@ -39,7 +39,7 @@ test('分享連結：不用登入就能看、是最新的、可以複製成自�
   const g = await device(browser, url); await expect(cards(g.p)).toHaveCount(9); await expect(g.p.locator('.leaflet-marker-icon').first()).toBeAttached().catch(() => {}); await expect(g.p.locator('meta[property="og:title"]')).toHaveAttribute('content', /台南/);
   await expect(g.p.locator('link[rel=icon]')).toHaveCount(1); for (const f of ['icon-192.png', 'apple-touch-icon.png', 'cover.png', 'sw.js']) expect((await g.p.request.get(HOME + 't/' + f)).status(), f).toBe(200);
   await a.p.keyboard.press('Escape'); await setDate(a.p, '2027-04-02'); await stored(a.p); await g.p.reload(); await expect(g.p.locator('.hero')).toContainText('4/2');
-  await g.p.getByRole('link', { name: '複製一份來改' }).click(); await expect(g.p.locator('.toast')).toContainText('這份是你的'); await expect(cards(g.p)).toHaveCount(9); expect(new URL(g.p.url()).search).toBe('');
+  await expect(g.p.getByRole('link', { name: '複製一份來改' })).toHaveAttribute('href', /^\/\?copy=[\w-]{24}&openExternalBrowser=1$/); await g.p.getByRole('link', { name: '複製一份來改' }).click(); await expect(g.p.locator('.toast')).toContainText('這份是你的'); await expect(cards(g.p)).toHaveCount(9); expect(new URL(g.p.url()).search).toBe('');
   await share(a.p); await a.p.getByRole('button', { name: '收回連結' }).click(); await a.p.getByRole('button', { name: '確定收回' }).click(); await expect(a.p.getByRole('button', { name: '產生連結' })).toBeVisible(); await g.p.goto(url); await expect(g.p.getByRole('heading')).toHaveText('這個連結不能用了'); expect(a.errors).toEqual([]);
   await a.c.close(); await g.c.close();
 });
@@ -68,8 +68,13 @@ test('一起編輯：朋友點邀請連結、開帳號就加入；誰在看、�
 test('邀請連結：沒有帳號的人填信箱，按信裡的連結就直接加入那份行程', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生邀請連結' }).click(); const url = await a.p.getByLabel('一起編輯的連結').inputValue();
   const b = await device(browser, url), email = `mei${Date.now()}@example.com`; await expect(b.p.locator('.sheet .lead')).toHaveText('小明邀你一起排「台南 3 天 2 夜」，登入就能加入。'); await b.p.getByLabel('信箱').fill(email); await b.p.getByRole('button', { name: '寄登入連結給我' }).click();
-  const { link } = await mail(email); expect(new URL(link).search).toBe(new URL(url).search); await b.p.close(); const p = await b.c.newPage(), errors = await quiet(p); await p.goto(link);
+  const { link } = await mail(email); expect(new URL(link).searchParams.get('join')).toBe(new URL(url).searchParams.get('join')); await b.p.close(); const p = await b.c.newPage(), errors = await quiet(p); await p.goto(link);
   await expect(p.locator('.toast')).toContainText('加入「台南'); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); expect(p.url()).toMatch(/:8899\/#trip=\w+$/); expect(errors).toEqual([]); await a.c.close(); await b.c.close();
+});
+test('要登入才能請 AI：信裡的連結開在新的分頁，剛才在首頁打的那句跟著過來', async ({ browser }) => {
+  const { c, p } = await device(browser), said = '台南三天兩夜\n想吃小吃 100%', email = 'said@example.com'; await c.route('**/api/config', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, login: { ...j.login, required: true } } }); }); await p.reload();
+  await p.locator('#msg').fill(said); await p.locator('.go').click(); await expect(p.locator('.sheet .lead')).toHaveText('登入才能請 AI 排行程。'); await p.getByLabel('信箱').fill(email); await p.getByLabel('信箱').press('Enter'); await expect(p.getByRole('dialog', { name: '去收信' })).toBeVisible();
+  const q = await c.newPage(); await quiet(q); await q.goto((await mail(email)).link!); await expect(q.locator('.toast')).toHaveText('已登入'); await expect(q.locator('#msg')).toHaveValue(said); await expect(p.getByRole('dialog')).toHaveCount(0); await expect(p.locator('#msg')).toHaveValue(said); expect(await q.evaluate(() => localStorage['tpw:sent'] ?? null)).toBeNull(); await c.close();
 });
 test('自己排：拖拉換順序、改時間、換天、加景點，交通時間換成查到的，每一步都能復原', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await plan(page); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '自己排' }).first().click();
@@ -92,6 +97,18 @@ test('Google、LINE 登入沒成功：回來時講原因，不是默默回到首
   // 邀請連結已經收回：直接講，不要讓人白開一個帳號
   await a.p.goto(HOME + '?join=nope'); await expect(a.p.locator('.toast')).toContainText('這個邀請連結不能用了'); await expect(a.p.locator('.sheet')).toHaveCount(0); expect(new URL(a.p.url()).search).toBe('');
   await a.p.goto(HOME + '?error=xyz'); await expect(a.p.locator('.sheet .bad')).toHaveText('登入沒成功，再試一次'); await a.p.goto(HOME); await a.p.goto(HOME + '#in=expired'); await expect(a.p.locator('.sheet .bad')).toHaveText('登入連結過期了，再寄一次'); expect(a.errors.filter(e => !/40[04]/.test(e))).toEqual([]); await a.c.close();
+});
+test('在 LINE 裡打開：按 Google 就換到平常用的瀏覽器，邀請也帶過去；換不出去的 App 沒有 Google 那顆，講清楚用信箱也是同一個帳號', async ({ browser }) => {
+  const at = async (app: string, url: string) => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 780 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ' + app }), p = await c.newPage(); await quiet(p); await c.route('**/api/config', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, login: { ...j.login, google: true } } }); });
+    await p.goto(url); return { c, p, google: p.getByRole('button', { name: '用 Google 登入' }), box: p.getByRole('dialog', { name: '登入' }), hint: p.getByText('這個 App 裡不能用 Google 登入。信箱填同一個，就是同一個帳號。') };
+  };
+  const own = await device(browser); await signUp(own.p, '小明'); await plan(own.p); await idle(own.p); await stored(own.p); await share(own.p); await own.p.getByRole('button', { name: '產生邀請連結' }).click(); const url = await own.p.getByLabel('一起編輯的連結').inputValue(); expect(url).toMatch(/\/\?join=[\w-]{24}&openExternalBrowser=1$/); await own.c.close();
+  // 直接點連結的人，LINE 會開在外面。從 LINE 裡面自己打開的，按 Google 時再換
+  const a = await at('Mobile/15E148 Safari Line/15.2.0', url.split('&')[0]); await expect(a.box).toContainText('小明邀你一起排'); await expect(a.hint).toHaveCount(0); const go = a.p.waitForRequest(r => r.isNavigationRequest()); await a.google.click(); expect((await go).url()).toBe(url);
+  await expect(a.hint).toBeVisible(); await expect(a.google).toHaveCount(0); await expect(a.box).toContainText('小明邀你一起排'); await a.c.close(); // 還在 LINE 裡，就是沒換成
+  const b = await at('Version/18.0 Mobile/15E148 Safari/604.1', HOME + '?openExternalBrowser=1'); await expect(b.box).toBeVisible(); await expect(b.google).toBeVisible(); await expect(b.hint).toHaveCount(0); expect(new URL(b.p.url()).search).toBe(''); await b.c.close();
+  const f = await at('Mobile/15E148 [FBAN/FBIOS;FBAV/490.0.0]', HOME); await f.p.getByRole('button', { name: '登入', exact: true }).click(); await expect(f.hint).toBeVisible(); await expect(f.google).toHaveCount(0); await expect(f.p.getByLabel('信箱')).toBeVisible(); await f.c.close();
 });
 test('有網路但連不到主機（Tailscale 沒開、主機重開）：講清楚，行程照樣看得到，連上後自己接回來', async ({ browser }) => {
   const a = await device(browser), b = a.p; await signUp(b, '小明'); await plan(b); await idle(b); await stored(b); await b.evaluate(() => navigator.serviceWorker.ready);

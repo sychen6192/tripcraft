@@ -63,9 +63,10 @@ function shift(now: Me) { const last = state.me ?? kept() ?? (saved(WAS) as Stat
 const code = (s: string) => { document.cookie = `signup_code=${encodeURIComponent(s)}; path=/; max-age=900; samesite=lax`; };
 /** 剛寄出去、還沒登入的那個信箱。iPhone 去收信再回來，網頁常常已經重開了，要接得回輸入數字那一步 */
 const SENT = 'tpw:sent';
-export const sent = { get(): string { const [at, email] = (ls.get(SENT) ?? '').split(' '); return Date.now() - Number(at) < 15 * 60_000 ? email ?? '' : ''; }, clear: () => ls.del(SENT) };
+const last = () => { const m = /^(\d+) (\S+) ?([^]*)$/.exec(ls.get(SENT) ?? ''); return m && Date.now() - Number(m[1]) < 15 * 60_000 ? m : null; };
+export const sent = { get: () => last()?.[2] ?? '', /** 要登入之前在首頁打的那句 */ said: () => last()?.[3] ?? '', clear: () => ls.del(SENT) };
 /** 寄登入信，回傳幾秒後可以再寄。code 是註冊碼，join 是手上的邀請連結 */
-export async function mailMe(email: string, o: { code?: string; join?: string }): Promise<number> { const { wait } = await api<{ wait: number }>('login', 'POST', { email, ...o }); ls.set(SENT, `${Date.now()} ${email}`); return wait; }
+export async function mailMe(email: string, { said = '', ...o }: { code?: string; join?: string; said?: string }): Promise<number> { const { wait } = await api<{ wait: number }>('login', 'POST', { email, ...o }); ls.set(SENT, `${Date.now()} ${email} ${said}`); return wait; }
 /** 這張登入連結是誰的。先問過再用，才不會按到別人傳來的，就悄悄換成他的帳號 */
 export const whose = async (token: string) => (await api<{ email: string }>('whose', 'POST', { token })).email;
 /** 用信裡的連結或數字登入。本來登入的是另一個人的話，先把他還沒存的送出去、從這台收走，兩個人的行程才不會混在一起 */

@@ -7,9 +7,10 @@ import { compress } from 'hono/compress';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { textOf, type Msg } from '../shared/chat.ts';
-import { fit } from '../shared/fit.ts';
+import { fit, word } from '../shared/fit.ts';
 import { aboutMoney, readScene } from '../shared/money-talk.ts';
 import { bare } from '../shared/brief.ts';
+import { bald, readOops } from '../shared/oops.ts';
 import { DAY, isObj, todayISO, type Day, type Trip } from '../shared/trip.ts';
 import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
@@ -19,7 +20,7 @@ import { ALL, dry, heft, makeGate, makeLimit, netOf, refund, spend, tally } from
 import { privacyPage, termsPage } from './legal.ts';
 import { canMail, sendLogin, whyNot } from './mail.ts';
 import { counted, getModel, listModels, pickModel } from './model.ts';
-import { BUSY, CSP, etag, GONE, homePage, makeShelf, tripPage } from './page.ts';
+import { BUSY, CSP, etag, GONE, homePage, makeShelf, NONE, tripPage } from './page.ts';
 import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
@@ -70,8 +71,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
       const h = { etag: tag, 'cache-control': 'no-cache', 'content-security-policy': CSP, 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' };
       if (c.req.method === 'HEAD' || c.req.header('if-none-match')?.replace('W/', '') === tag) return c.body(null, c.req.method === 'HEAD' ? 200 : 304, h);
       trips!.seen(token);
-      // 從公開網址進來的人連不到 app 本身，就不要給他按了沒反應的按鈕
-      const copy = new URL(seenAt(c)).host === pub ? undefined : `/?copy=${token}`, key = [token, tag, at, copy].join(' '), had = shelf.get(key); if (had !== undefined) return c.html(had, 200, h);
+      // 從公開網址進來的人連不到 app 本身，就不要給他按了沒反應的按鈕。後面那一段見 web/platform.ts 的 OUTSIDE
+      const copy = new URL(seenAt(c)).host === pub ? undefined : `/?copy=${token}&openExternalBrowser=1`, key = [token, tag, at, copy].join(' '), had = shelf.get(key); if (had !== undefined) return c.html(had, 200, h);
       if (often('page:' + ipOf(c), 40, 60)) return c.html(BUSY, 429); // 只算要重做的。同一份再多人看都不算
       return c.html(shelf.put(key, tripPage(JSON.parse(r.data) as Trip, { rev: r.rev, url: `${at}/t/${token}`, cover: `${at}/t/cover.png`, copy, reach: config.reach })), 200, h);
     });
@@ -84,6 +85,11 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     await next();
   });
   app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(config.tiles && { tiles: config.tiles }) }));
+  // 客人的畫面出錯了（web/oops.ts）。沒登入也會出錯，所以誰都能送；一天記三百行就夠了，不讓人拿來塞滿紀錄
+  app.post('/api/oops', bodyLimit({ maxSize: 4096 }), async c => {
+    const x = readOops(await c.req.json().catch(() => null)); if (!x || often('oops:' + ipOf(c), 10, 3600) || often('oops', 300, 86400)) return c.body(null, 204);
+    console.error(`[page] ${x.code} ${x.what}　${x.at.join(' < ') || '看不出是哪一行'}　${bald(c.req.header('user-agent') ?? '')}`); return c.json({ ok: true });
+  });
   app.get('/privacy', c => c.html(privacyPage())); app.get('/terms', c => c.html(termsPage()));
 
   if (auth && trips) {
@@ -91,7 +97,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     app.on(['GET', 'POST'], '/api/auth/*', c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404); const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); return auth.handler(r); });
     app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ? { user: w.user, auto: w.auto } : { user: null }); });
     app.post('/api/me', bodyLimit({ maxSize: 4096 }), async c => {
-      const me = await who(c), name = String(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name ?? '').trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400); if (often('name:' + me.id, 20, 60)) return c.json({ error: '改太快了，等一分鐘再改' }, 429);
+      const me = await who(c), name = word(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name).trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400); if (often('name:' + me.id, 20, 60)) return c.json({ error: '改太快了，等一分鐘再改' }, 429);
       await auth.rename(me.id, name); trips!.renamed(me.id, name); return c.json({ ok: true });
     });
     app.post('/api/me/out', async c => { const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); auth.leave(me.id); return c.json({ ok: true }); });
@@ -103,7 +109,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     });
     // 寄登入信。能不能開帳號在寄之前就看好，免得信都收到了才說不行
     app.post('/api/login', bodyLimit({ maxSize: 4096 }), async c => {
-      const b = ((await c.req.json().catch(() => null)) ?? {}) as { email?: unknown; code?: unknown; join?: unknown }, email = String(b.email ?? '').trim().toLowerCase(), code = String(b.code ?? '').trim(), join = String(b.join ?? '');
+      const b = ((await c.req.json().catch(() => null)) ?? {}) as { email?: unknown; code?: unknown; join?: unknown }, email = word(b.email).trim().toLowerCase(), code = word(b.code).trim(), join = word(b.join);
       if (!/^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/.test(email) || email.length > 200 || email.endsWith('.invalid')) return c.json({ error: '信箱格式不對' }, 400);
       if (!canMail) return c.json({ error: '這裡還不能寄信。請管理員給你登入連結' }, 503);
       if (often('ip:' + ipOf(c), 20, 3600)) return c.json({ error: '試太多次了，晚一點再來' }, 429);
@@ -122,7 +128,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     // 登入連結是誰的，畫面問過再登入。不問的話，有人把「他自己的」登入連結傳給你，按下去就變成他的帳號，之後排的行程都存到他那邊
     app.post('/api/whose', bodyLimit({ maxSize: 1024 }), async c => {
       if (often('whose:' + ipOf(c), 30, 60)) return c.json({ error: '試太多次了，等一分鐘再來' }, 429);
-      const email = auth.tickets.whose(String(((await c.req.json().catch(() => null)) as { token?: unknown } | null)?.token ?? '')); return email ? c.json({ email }) : c.json({ code: 'LINK_OLD', error: '登入連結過期了，再寄一次' }, 400);
+      const email = auth.tickets.whose(word(((await c.req.json().catch(() => null)) as { token?: unknown } | null)?.token)); return email ? c.json({ email }) : c.json({ code: 'LINK_OLD', error: '登入連結過期了，再寄一次' }, 400);
     });
     // 還沒登入的人拿著邀請連結來，先讓他知道是誰邀的、哪一份
     app.get('/api/join/:token', c => { const r = trips!.invite(c.req.param('token')); return r ? c.json(r) : c.json({ error: '這個邀請連結不能用了，跟他要一個新的' }, 404); });
@@ -181,8 +187,9 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.get('/api/chat/:run', async c => { const r = await theirs(c); return r ? runs.listen(r, Math.max(0, Number(c.req.query('from')) || 0)) : lost(c); });
   app.get('/api/chat/:run/state', async c => { const r = await theirs(c); return r ? c.json({ done: r.done }) : lost(c); });
   app.delete('/api/chat/:run', async c => { const r = await theirs(c); r?.stop.abort(); return c.json({ ok: !!r }); });
-  const { publicUrl } = config, index = './dist/index.html'; if (publicUrl && existsSync(index)) app.get('/', c => c.html(homePage(readFileSync(index, 'utf8'), publicUrl), 200, { 'cache-control': 'no-cache' }));
+  const { publicUrl } = config, index = './dist/index.html'; if (publicUrl && existsSync(index)) app.get('/', c => c.html(homePage(readFileSync(index, 'utf8'), publicUrl, trips?.invite(c.req.query('join') ?? '')), 200, { 'cache-control': 'no-cache' }));
   // 檔名有雜湊的可以一直快取；首頁和 sw.js 不行，不然更新後會去抓已經不存在的檔案
   app.use('*', serveStatic({ root: './dist', precompressed: true, onFound: (path, c) => { c.header('cache-control', path.includes('assets') ? 'public, max-age=31536000, immutable' : 'no-cache'); } }));
+  app.notFound(c => (c.req.header('accept')?.includes('text/html') ? c.html(NONE, 404) : c.text('404 Not Found', 404)));
   return Object.assign(app, { /** 要關機了：不收新的，等正在寫的寫完，最多等這麼久（毫秒）。回來的是被切斷的有幾份，那幾份不算次數 */ rest: (most: number) => { closing = true; return runs.rest(most); } });
 }

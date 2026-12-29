@@ -9,7 +9,7 @@ import { Composer } from './Composer.tsx';
 import { halt, tailnet } from './follow.ts';
 import { examples, Home, PASTE } from './Home.tsx';
 import { restore } from './money.ts';
-import { canSave as canSaveP } from './platform.ts';
+import { canSave as canSaveP, fades, installed, OUTSIDE, refresh } from './platform.ts';
 import { Drop, Sheet } from './Sheet.tsx';
 import { hooks, ls, newId, store, useStore, type Rec } from './store.ts';
 import { samplePromise } from './transport.ts';
@@ -25,7 +25,7 @@ const asking = ({ id, ask, draft }: Partial<Spot>) => opened({ rec: { id: id || 
 type Conf = { models: string[]; model: string; /** 開給別人用的，不跟客人講主機的事 */ hosted?: boolean; login?: LoginConf | null; tiles?: Parameters<typeof tilesFrom>[0] | null };
 const ticket = () => (__ARTIFACT__ ? '' : new URLSearchParams(location.hash.slice(1)).get('in') ?? '');
 /** 從分享頁、邀請連結、登入信進來時，網址後面帶的東西。讀完就清掉，重新整理才不會再做一次 */
-const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : location.search), at = (k: string) => q.get(k) ?? ''; return { join: at('join'), copy: at('copy'), error: at('error'), /** 登入信裡的。放在 # 後面，不會留在主機的紀錄裡 */ token: ticket() }; })();
+const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : location.search), at = (k: string) => q.get(k) ?? ''; return { join: at('join'), copy: at('copy'), error: at('error'), /** 剛從 LINE 裡換出來，要用 Google 登入 */ out: q.has(OUTSIDE.split('=')[0]), /** 登入信裡的。放在 # 後面，不會留在主機的紀錄裡 */ token: ticket() }; })();
 /** 用 Google、LINE 登入沒成功時帶回來的原因 */
 const FAILED: Record<string, string> = { NEED_CODE: '這個帳號還沒加入。第一次請用信箱登入', account_not_linked: '這個信箱已經有帳號了，改用信箱登入', access_denied: '你剛才取消了登入', BLOCKED: '這個帳號停用了' };
 const FULL = '打開了，但這台裝置存不下';
@@ -37,7 +37,7 @@ const media = matchMedia('(min-width:880px)'), phone = matchMedia('(max-width:64
  *  一般分頁記在 sessionStorage，新開的分頁不受影響；裝在主畫面的 app 重開會換一個 session，記在 localStorage，隔太久就從首頁開始 */
 export interface Spot { id?: string | null; tab?: Tab; draft: string; /** 排之前先問的那張卡，還沒回答 */ ask?: Quiz }
 const spot = (() => {
-  const KEY = 'tpw:at', app = matchMedia('(display-mode:standalone)').matches || !!(navigator as { standalone?: boolean }).standalone, box = () => (app ? localStorage : sessionStorage);
+  const KEY = 'tpw:at', app = installed, box = () => (app ? localStorage : sessionStorage);
   return {
     get(): Spot | null { try { const s = JSON.parse(box().getItem(KEY) ?? 'null'); return s && (!app || Date.now() - s.at < 3600_000 || store.get(s.id)?.run) ? s : null; } catch { return null; } },
     set(s: Spot) { try { box().setItem(KEY, JSON.stringify({ ...s, at: Date.now() })); } catch { /* 瀏覽器不給用就算了 */ } },
@@ -74,8 +74,13 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   }, []);
   // 切回來就對一次雲端：在別台裝置上改的，這裡要看得到
   useEffect(() => {
-    if (__ARTIFACT__) return; let last = Date.now();
-    const look = () => { if (document.hidden || Date.now() - last < 15_000) return; last = Date.now(); if (!cloud.met) void greet(); else if (cloud.me) void pull().catch(() => {}); }, net = () => { setOffline(!navigator.onLine); if (navigator.onLine) { last = 0; look(); } };
+    if (__ARTIFACT__) return; let last = Date.now(), left = 0;
+    const look = () => {
+      if (document.hidden) { left = Date.now(); return; }
+      // 離開半小時才回來，順便看有沒有新版。在哪一份、打到一半的字都記在 spot，載完還在；面板開著、AI 還在寫、有東西存不進這台，就下次再說
+      if (left && Date.now() - left > 1800_000 && !session.current?.busy && !store.stuck && !document.querySelector('dialog[open]')) void refresh(); left = 0;
+      if (Date.now() - last < 15_000) return; last = Date.now(); if (!cloud.met) void greet(); else if (cloud.me) void pull().catch(() => {});
+    }, net = () => { setOffline(!navigator.onLine); if (navigator.onLine) { last = 0; look(); } };
     document.addEventListener('visibilitychange', look); addEventListener('online', net); addEventListener('offline', net); return () => { document.removeEventListener('visibilitychange', look); removeEventListener('online', net); removeEventListener('offline', net); };
   }, []);
   const came = useRef(false), [again, setAgain] = useState(''), [knock, setKnock] = useState(0), /** 手上這張登入連結是誰的，等他說好 */ [key, setKey] = useState<{ token: string; email: string; /** 現在這個人還有沒存上去的 */ owe: boolean } | null>(null);
@@ -92,7 +97,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
     if (arrive.copy) { came.current = true; where.tidy(); void api<{ trip: Trip }>('copy/' + encodeURIComponent(arrive.copy)).then(({ trip }) => { const rec: Rec = { id: newId(), updatedAt: 0, trip, messages: [], chips: ['改成下個月出發', '第二天鬆一點'] }; const ok = store.save(rec); show(rec); say(ok ? '複製好了，這份是你的' : FULL); }, e => say(e.message)); return; }
     if (!cloud.conf) return;
     const bad = me ? {} : again ? { bad: again } : arrive.error ? { bad: FAILED[arrive.error] ?? '登入沒成功，再試一次' } : {};
-    if (!arrive.join) { came.current = true; if (arrive.error) where.tidy(); if ('bad' in bad || (!me && sent.get())) setAsk(bad); return; }
+    if (!arrive.join) { came.current = true; if (arrive.error || arrive.out) where.tidy(); if ('bad' in bad || (!me && (sent.get() || arrive.out))) setAsk(bad); return; }
     if (!me) {
       setAsk({ why: '有人邀你一起排行程，登入就能加入。', invite: arrive.join, ...bad });
       // 先講清楚是誰邀的、哪一份。連結已經收回的話，不要讓他白開一個帳號
@@ -131,7 +136,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   async function join(token: string) { try { const { id } = await api<{ id: string }>('join/' + encodeURIComponent(token), 'POST', {}); await pull(); const r = store.get(id); if (r) { show(r); say(`加入「${r.trip?.title ?? '行程'}」了，可以一起改`); } } catch (e) { say((e as Error).message); } }
   /** 要登入才能用、又還沒登入：打開登入畫面 */
   const locked = () => { const no = !!conf?.login?.required && !cloud.me; if (no) setAsk({ why: '登入才能請 AI 排行程。' }); return no; };
-  const entered = () => { setAsk(null); say('已登入'); }, use = (token: string) => void enter({ token }).then(entered, e => setAgain(e.message));
+  const entered = () => { setAsk(null); say('已登入'); }, /** 信裡的連結多半開在新的分頁，把要登入之前打的那句帶過來 */ use = (token: string) => { const said = sent.said(); void enter({ token }).then(() => { setDraft(d => d || said); entered(); }, e => setAgain(e.message)); };
   async function load(f: File | undefined) {
     if (!f) return;
     const s = await f.text(); let t: unknown = null;
@@ -164,11 +169,11 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
         <main className="app" data-mode="home"><section className="chat" aria-label="開始排行程">
           {offline || away ? <div className="banner">{offline ? '沒有網路' : `連不到主機${tailnet ? '，看一下 Tailscale 有沒有連上' : ''}`}。行程照樣能看、能改。</div> : down && <div className="banner">AI 連不上，行程照樣能看、能改。{!conf?.hosted && '在主機上跑 npm run doctor 看得到原因。'}</div>}
           {warn}
-          <Home onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || was || synced ? '' : conf?.login ? '還沒登入，行程只存在這台' : '行程只存在這台'} composer={wide ? composer : undefined} />
+          <Home onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || was || synced ? '' : `${conf?.login ? '還沒登入，' : ''}行程只存在這台${fades ? '，一個禮拜沒打開可能會被瀏覽器清掉' : ''}`} composer={wide ? composer : undefined} />
           {!wide && composer}
         </section></main></>}
     {acct && me && <Sheet title="帳號" corner onClose={() => setAcct(false)}><Account me={me} toast={say} onOut={() => setAcct(false)} /></Sheet>}
-    {ask && <Login {...ask} onClose={() => { setAsk(null); if (seek.current) { seek.current = ''; where.home(); } if (arrive.join && !came.current) { came.current = true; where.tidy(); } }} onDone={entered} />}
+    {ask && <Login {...ask} said={open ? '' : draft} onClose={() => { setAsk(null); if (seek.current) { seek.current = ''; where.home(); } if (arrive.join && !came.current) { came.current = true; where.tidy(); } }} onDone={entered} />}
     {key && <Drop say={`用 ${key.email} 登入？`} no="取消" yes="登入" fine onNo={() => { setKey(null); setKnock(k => k + 1); }} onYes={() => { setKey(null); if (me) home(); use(key.token); }}>{me ? `現在是 ${me.email}，會先登出。${key.owe ? '有修改還沒存上雲端，登出就不見了。' : ''}` : '不是你的信箱就按取消。'}</Drop>}
     <input type="file" id="file" ref={file} hidden accept=".html,.htm,.json,text/html,application/json" onChange={e => { void load(e.target.files?.[0]); e.target.value = ''; }} />
     <p className="sr" role="status">{toast?.text}</p>
