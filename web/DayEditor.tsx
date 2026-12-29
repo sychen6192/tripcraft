@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as Drag } from 'react';
 import { addSlot, dayLabel, editSlot, fitDay, moveSlot, removeSlot, span, timeText } from '../shared/edit.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
-import { Sheet } from './Account.tsx';
 import { api } from './cloud.ts';
+import { Sheet } from './Sheet.tsx';
 import { Icon } from './ui.tsx';
 
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
@@ -45,20 +45,19 @@ export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: bo
   const move = (i: number, to: number) => { if (to < 0 || to >= day.slots.length) return; act(moveSlot(trip, n, i, to)); setSay(`「${day.slots[i].name}」移到第 ${to + 1} 站`); };
   const { ul, grab } = useSort(move);
   if (!day) return null;
-  return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} wide>
-    <div className="days" role="group" aria-label="換一天">{trip.days.map((_, i) => <button key={i} type="button" aria-pressed={i + 1 === n} onClick={() => { setOpen(null); p.onDay(i + 1); }}>{i + 1}</button>)}
-      <button type="button" className="link undo" disabled={!p.canUndo || p.busy} onClick={p.onUndo}>復原</button></div>
-    {p.busy ? <p className="lead">AI 正在改行程，等它寫完再動手。</p> : <p className="lead">按住左邊的點可以拖拉順序，點一下可以改內容。時間會自動跟著排。</p>}
+  return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} wide side={<button type="button" className="link" disabled={!p.canUndo || p.busy} onClick={p.onUndo}>復原</button>}>
+    <div className="days" role="group" aria-label="換一天">{trip.days.map((_, i) => <button key={i} type="button" aria-pressed={i + 1 === n} onClick={() => { setOpen(null); p.onDay(i + 1); }}>第 {i + 1} 天</button>)}</div>
+    {p.busy && <p className="lead">AI 正在改，等它寫完</p>}
     <ul className="stops" ref={ul} inert={p.busy}>{day.slots.map((s, i) => { const t = span(s), k = s.name + '|' + i; return <li key={k} className="row">
       {i > 0 && s.transport?.mode && <p className="leg">{s.transport.mode}{s.transport.duration ? `，${s.transport.duration}` : ''}</p>}
       <div className="card">
         <button type="button" className="grip" aria-label={`移動「${s.name}」，可以拖拉，或用上下鍵`} onPointerDown={e => grab(e, i)} onKeyDown={e => { const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (d) { e.preventDefault(); move(i, i + d); requestAnimationFrame(() => ul.current?.querySelectorAll<HTMLElement>('.grip')[i + d]?.focus()); } }}><Icon n="grip" /></button>
         <button type="button" className="what" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}><b>{s.name}</b><span>{t ? timeText(t.from, t.to, t.open) : s.time || '還沒有時間'}</span></button>
-        <button type="button" className="icon" aria-label={`拿掉「${s.name}」`} onClick={() => { act(removeSlot(trip, n, i)); setOpen(null); p.toast(`拿掉「${s.name}」了，按復原可以放回來`); }}><Icon n="trash" /></button>
+        <button type="button" className="icon" aria-label={`拿掉「${s.name}」`} onClick={() => { act(removeSlot(trip, n, i)); setOpen(null); p.toast(`拿掉「${s.name}」了`); }}><Icon n="trash" /></button>
       </div>
       {open === k && <Fields s={s} days={trip.days.length} n={n} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
     </li>; })}</ul>
-    {!p.busy && <Add near={trip.destination ?? ''} onAdd={s => { act(addSlot(trip, n, s)); p.toast(s.lat === undefined ? '加好了。還沒有座標，可以請 AI 補' : '加好了'); }} />}
+    {!p.busy && <Add near={trip.destination ?? ''} onAdd={s => { act(addSlot(trip, n, s)); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
     <p className="sr" role="status">{say}</p>
   </Sheet>;
 }
@@ -84,9 +83,9 @@ function Add(p: { near: string; onAdd(s: Slot): void }) {
     setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : ''; let r = await api<Found[]>('places?q=' + encodeURIComponent(name + near)); if (!r.length && near) r = await api<Found[]>('places?q=' + encodeURIComponent(name)); setList(r); } catch (x) { setBad((x as Error).message); setList([]); } setBusy(false);
   };
   return <form className="form add" onSubmit={e => void go(e)}>
-    <label>加一站<span className="find"><input value={q} onChange={e => { setQ(e.target.value); setList(null); }} placeholder="景點或店名" /><button className="btn" disabled={busy || !q.trim()}>{busy ? '找一下' : __ARTIFACT__ ? '加進來' : '找地點'}</button></span></label>
+    <label>加一站<span className="find"><input value={q} onChange={e => { setQ(e.target.value); setList(null); }} placeholder="景點或店名" /><button className="btn" disabled={busy || !q.trim()}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></span></label>
     {bad && <p className="bad" role="alert">{bad}</p>}
-    {list && <ul className="hits">{list.map((x, i) => <li key={i}><button type="button" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }) })}><b>{x.name}</b><span>{x.address}</span></button></li>)}
-      <li><button type="button" onClick={() => add({ name: q.trim() })}><b>直接加「{q.trim()}」</b><span>{list.length ? '都不是的話，先加名字，座標之後請 AI 補' : '找不到位置。先加名字，座標之後請 AI 補'}</span></button></li></ul>}
+    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }) })}><span className="t"><b>{x.name}</b><small>{x.address}</small></span><Icon n="plus" /></button></li>)}
+      <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span><Icon n="plus" /></button></li></ul>}
   </form>;
 }

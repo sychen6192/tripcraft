@@ -48,8 +48,8 @@ test('沒人說訂了，就不准出現「已預訂」', () => {
   const op: Op = { set: 'transport', value: { booked: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15', code: '0611 車次', note: '5 車 12A' }], candidates: [{ kind: 'hsr', label: '台南 → 台北' }] } }, hotel: Op = { set: 'hotelAreas', value: [{ area: '中西區', options: [{ name: '某旅館', booked: true }] }] };
   const a = new Turn(null); a.heard = '台南兩天一夜，想吃小吃，兩個人，順便買伴手禮，門票別太貴';
   assert.deepEqual((a.guard(op) as any).value, { booked: [], candidates: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15' }, { kind: 'hsr', label: '台南 → 台北' }] }); assert.deepEqual((a.guard(hotel) as any).value[0].options, [{ name: '某旅館' }]);
-  for (const said of ['高鐵訂好了，0611 車次', '去程 CI100', '我們搭 0611 去', '飯店已經訂了', '08:31 的高鐵']) { const b = new Turn(null); b.heard = said; assert.equal(b.guard(op), op); assert.equal(b.guard(hotel), hotel); }
-  const c = new Turn({ days: [], transport: { booked: [{ label: '匯入時就有的' }] } }); c.heard = '第二天鬆一點'; assert.equal(c.guard(op), op);
+  for (const said of ['高鐵訂好了，0611 車次', '去程 CI100', '我們搭 0611 去', '飯店已經訂了', '08:31 的高鐵']) { const b = new Turn(null); b.heard = said; assert.deepEqual(b.guard(op), op); assert.deepEqual(b.guard(hotel), hotel); }
+  const c = new Turn({ days: [], transport: { booked: [{ label: '匯入時就有的' }] } }); c.heard = '第二天鬆一點'; assert.deepEqual(c.guard(op), op);
 });
 test('整理日期只在第一次有內容時補', () => {
   const a = new Turn(null, '2027-01-02'); a.apply({ set: 'title', value: 'x' }); assert.equal(a.stamp(), null); a.apply({ set: 'day', n: 1, value: day() });
@@ -87,7 +87,7 @@ test('改出發日會重算日期，檢核抓得到公休衝突', () => {
 });
 test('檢核訊息給人看的時候沒有欄位名稱', () => {
   const t = tidy({ startDate: '2027-03-12', days: [{ slots: [{ name: '甲', time: '09:00–10:00', openingHours: '14:00–17:00' }, { name: '乙', time: '11:00–12:00', lat: 23, lng: 120.2, needsBooking: true }] }], transport: { candidates: [{ label: '高鐵', kind: '子彈列車' }] }, reminders: [{ item: '高鐵早鳥開賣', leadDays: 20 }] } as any), c = check(t, '2027-01-01'), all = [...c.errors, ...c.warnings].map(plain);
-  assert.ok(all.includes('第 1 天「甲」還沒有座標'), all.join('\n')); assert.ok(all.some(x => x.startsWith('還沒有行前須知')));
+  assert.ok(all.includes('第 1 天「甲」還沒有地圖位置'), all.join('\n')); assert.ok(all.some(x => x.startsWith('還沒有行前須知')));
   for (const x of all) assert.doesNotMatch(x, /\[\d|openingHours|closedDays|leadDays|preTrip|days\b|reminders|transport|candidates|opens|researchedAt|destination/, x);
 });
 test('OpsStream：任意切點都一樣，標籤不會閃出來，沒收尾的也能用', () => {

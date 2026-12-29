@@ -68,11 +68,11 @@ test('行程只寫在對話裡、催了還是不用工具：剩下的改用文�
   const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [start, { text: '第 1 天赤崁樓，第 2 天安平。' }, { text: '已補齊。' }, { text: '寫進去了。\n<trip-ops>\n' + days.map((value: any, i: number) => line({ set: 'day', n: i + 1, value })).join('') + '</trip-ops>' }]);
   assert.equal(r.error, undefined); assert.equal(r.did, '完整行程（2 天、6 個點）'); assert.ok(llm.seen[2].tools && !llm.seen[3].tools); assert.match(JSON.stringify(llm.seen[3].messages), /想吃小吃.*第 1 天赤崁樓/, '它剛才講的要帶著，照抄就好');
   const bad = await chat({ messages: [user('台南兩天')], trip: null }, [start, { text: '排好了。' }, { text: '真的排好了。' }, { text: '好了。' }, { text: '好了。' }, { text: '不該問到這裡' }]);
-  assert.equal(llm.seen.length, 5, '沒有進展就停'); assert.equal(bad.did, undefined, '不能說「完整行程（0 天）」'); assert.match(bad.error, /沒有真的寫進/);
+  assert.equal(llm.seen.length, 5, '沒有進展就停'); assert.equal(bad.did, undefined, '不能說「完整行程（0 天）」'); assert.match(bad.error, /沒有真的排進/);
   // 真模型給過的：一個工具都沒叫，只回一段介紹
   const ops = '<trip-ops>\n' + line({ set: 'title', value: '台南' }) + line({ set: 'startDate', value: '2027-03-12' }) + days.map((value: any, i: number) => line({ set: 'day', n: i + 1, value })).join('') + '</trip-ops>', intro = { text: '2天1夜台南行程，主打小吃與老城漫步。最急著要訂：奇美博物館預約。' };
   const w = await chat({ messages: [user('台南兩天一夜，想吃小吃，兩個人')], trip: null }, [intro, intro, { text: '寫好了。' + ops }]); assert.equal(w.error, undefined); assert.match(w.did, /2 天/); assert.match(llm.seen[1].messages.at(-1).content, /什麼都沒變/); assert.ok(!llm.seen[2].tools);
-  const no = await chat({ messages: [user('台南兩天一夜')], trip: null }, [intro, intro, intro, intro]); assert.match(no.error, /沒有真的寫進/); assert.equal(llm.seen.length, 4);
+  const no = await chat({ messages: [user('台南兩天一夜')], trip: null }, [intro, intro, intro, intro]); assert.match(no.error, /沒有真的排進/); assert.equal(llm.seen.length, 4);
   // 反問、回答問題都不算
   for (const [q, a] of [['幫我排行程', '想去哪裡？玩幾天？'], ['台南兩天大概要花多少錢', '兩個人抓一萬二。'], ['你好', '你好，想去哪都可以說。']]) { const c = await chat({ messages: [user(q)], trip: null }, [{ text: a }]); assert.equal(llm.seen.length, 1, q); assert.equal(c.error, undefined, q); }
 });
@@ -184,7 +184,7 @@ test('擋掉奇怪的請求，錯誤講人話', async () => {
   assert.equal((await chat({ messages: 'x' }, [])).status, 400);
   assert.equal((await app.fetch(post({ messages: [user('x')] }, 'text/plain'))).status, 415, '別的網站不能偷用你的模型');
   assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
-  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, code: false, google: false, line: false, url: null, share: null } });
+  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, mail: false, google: false, line: false, url: null, share: null } });
 });
 const scene = { today: '2027-03-12', when: '第 1 天　3/12', now: '', cur: 'TWD', names: ['我', '阿美'], recent: [{ i: 1, line: '03-12 早餐 TWD 200 我付，2 人分' }] }, heard = (r: { chunks: any[] }) => r.chunks.filter(c => c.type === 'data-money').map(c => c.data);
 test('記帳：直接用很短的提示問，不帶行程和工具；聽懂了只送出聽到的，不動行程', async () => {
@@ -203,4 +203,10 @@ test('記帳：還沒有帳本就沒有這個工具；文字模式也轉得過�
   llm.script = [{ text: '好。\n<trip-ops>\n{"ledger":"飲料兩百我請"}\n</trip-ops>' }, { text: '{"add":[{"name":"飲料","amount":200}]}' }]; llm.seen.length = 0; const got: any[] = [];
   for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('飲料那個也算進去')] as any, trip: sample(), mode: 'text', money: scene }) as any) got.push(c);
   assert.equal(got.find(c => c.type === 'data-money').data.add[0].name, '飲料'); assert.equal(llm.seen.length, 2); assert.ok(!got.some(c => c.type === 'error')); assert.doesNotMatch(got.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), /ledger/);
+});
+test('寫得太空的句子：排完後只把那幾句送去重寫，不帶行程和規則', async () => {
+  const script = tainanScript(), day = (script[1].calls![0].args as any).day, name = day.slots[0].name, was = day.slots[0].review; day.slots[0].review = '1653 年蓋的，充滿濃厚的歷史氣息，絕對不容錯過!'; script.at(-1)!.text += '\n\n祝你旅途愉快！';
+  const r = await chat({ messages: [user('台南三天兩夜，想吃小吃')], trip: null }, [...script, { text: '1. 1653 年蓋的，歷史比旁邊的廟都久' }]), t = applied(null, r.ops), ask = llm.seen.at(-1)!;
+  assert.equal(t.days[0].slots[0].review, '1653 年蓋的，歷史比旁邊的廟都久'); const says = (x: any) => x.days.flatMap((d: any) => [d.theme, ...d.slots.map((s: any) => s.review)]).filter((s: string) => !/1653/.test(s)); assert.deepEqual(says(t), says(sample()).filter((s: string) => s !== was), '其他的都不動');
+  assert.equal(ask.messages.length, 1); assert.match(ask.messages[0].content, new RegExp(`1\\. （${name}）1653 年蓋的`)); assert.ok(ask.messages[0].content.length < 700); assert.equal(r.did, '完整行程（3 天、9 個點）'); assert.equal(r.error, undefined);
 });

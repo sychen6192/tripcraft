@@ -8,7 +8,7 @@
 - **模型不寫 HTML**：模型只給資料。行程頁的版面、內文、行為都是 skill 的原檔（`template.html`、`render.js`、`page.js`），這邊不另外寫一份。
 - **`skill/` 不手改**：它是 [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔，`npm run sync:skill` 會整批蓋掉。要改版面、檢核規則、資料契約，去那個 repo 改完再同步回來；這邊特有的行為包在外面。
 - **不綁模型**：只靠 OpenAI Chat Completions。`text` 模式要一直能用，它是小模型和 artifact 的退路。
-- **兩種部署的差別集中在三個檔**：`web/transport.ts`、`web/platform.ts`，還有只給自架版的 `web/cloud.ts`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
+- **兩種部署的差別集中在三個檔**：`web/transport.ts`、`web/platform.ts`，還有只給自架版的 `web/cloud.ts`、`web/follow.ts`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
 - **同步就是重播 Op**：畫面先套用，`cloud.ts` 的 `Live` 再把 Op 整批送上去；伺服器照到達順序套用、`rev` 加一、廣播。所以 `applyOp` 在兩邊的結果一定要一樣，不能看時間、亂數或瀏覽器狀態。
 - **`/t/<token>` 有連結就能看，其他都不行**：分享頁放在密碼和登入前面，從 `SHARE_URL` 進來的只給這一種頁面。別在 `/t/` 底下放別的東西。
 - **帳跟行程分開**：帳本是一堆各自獨立的小卡片（`shared/money.ts` 的 `Row`），同一張兩邊都改過就留 `m` 大的。不走 `Op`、不進行程的復原、不進 `/t/`、不塞進排行程的提示詞。
@@ -16,7 +16,11 @@
 - **AI 不算錢**：`shared/money-talk.ts` 只讓模型把人話變成 JSON，加總、換匯、分帳、回答「花了多少」都在 `money.ts`。金額、幣別、日期在原話裡找不到就不收；單價、自己的、請客、誰還誰這種句型固定的，程式直接看原話。改了提示詞就拿真的模型跑 `npm run hear`。
 - **模型的輸出一律當成壞的**：`shared/fit.ts` 照 skill 的欄位表（`schema.js`）收斂型別、改正拼錯的欄位名。工具參數也從同一張表產生，所以契約加欄位不用在這邊補；`trip.ts` 的 `UNSEEN` 是不讓模型寫的欄位。
 - **外部來的字串都是文字**：React 節點或 `textContent`，不進 `innerHTML`；連結只放行 http(s)。行程頁的 HTML 由引擎跳脫。
-- 介面和文件用繁體中文、台灣用語、全形標點，講人話。
+- **連線斷了，主機照寫**：一輪對話是 `server/runs.ts` 裡的一份工作，有自己的代號和停止開關，跟 HTTP 連線無關。只有 `DELETE /api/chat/<代號>` 會停。同一個代號送兩次只寫一次。前端每套用一個修改就把進度記在 `Rec.run`，重新打開時整份重收、跳過套用過的。加新的「會改東西」的資料種類，`follow.ts` 的 `ACTS` 要跟著加，不然重開後會套兩次。
+- **沒有密碼**：登入只靠信裡的連結和數字（`server/ticket.ts`），或 Tailscale、Google、LINE。能不能開帳號在寄信之前就要看好。信裡的連結只能指向 `PUBLIC_URL` 或自己家裡的位址，不能用別人送來的網址。
+- 介面和文件用繁體中文、台灣用語、全形標點，講人話。提示能不寫就不寫：按鈕看得懂的，旁邊不要再解釋一次。
+- **畫面照 `DESIGN.md`**：顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
+- **AI 寫的字也要過濾**：進行程的都經過 `shared/words.ts`（簡轉繁、台灣用語、標點、空話）。寫作的規矩在 `shared/prompt.ts`，兩邊要一致。
 
 ## 容易踩到的
 
@@ -26,6 +30,7 @@
 - `useChat` 的回呼要讀「現在」的行程，用 `Workspace.tsx` 裡的 ref，不要讀 React state。
 - 伺服器的 `.ts` 由 Node 直接執行，只能用可抹除的型別語法（沒有 enum、參數屬性）。
 - 改資料表：在 `server/db.ts` 的 `STEPS` 後面加一步，不要改舊的。帳號那幾張表是 Better Auth 自己管的。
+- 登入信的連結、數字在瀏覽器測試裡從 `test/mailbox.ts`（假的寄信主機）拿。
 - 同一批 Op 可能會送來兩次（回應掉在路上），靠 `key` 認出來。新增送修改的地方要帶 `key`。
 - `web/money.ts` 靠 `cloud.ts` 的 `books` 和 `store.ts` 的 `hooks` 掛進同步，只能由它去 import 那兩個，反過來會繞成一圈。
 - 沒登入時帳上的自己叫 `me`，第一次上傳換成帳號的代號，登出再換回來（`rename`）。

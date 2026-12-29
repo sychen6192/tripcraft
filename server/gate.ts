@@ -23,3 +23,11 @@ export function spend(db: DB, who: string, limit: number, day = new Date().toISO
   const had = Number(db.prepare('select n from used where who=? and day=?').get(who, day)?.n ?? 0); if (limit && had >= limit) return false;
   db.prepare('insert into used (who, day, n) values (?,?,1) on conflict do update set n=n+1').run(who, day); return true;
 }
+/** 一段時間（秒）內最多幾次。還可以就回 0 並記一次，超過就回還要等幾秒 */
+export function makeLimit() {
+  const all = new Map<string, number[]>();
+  return Object.assign((key: string, max: number, per: number): number => {
+    const now = Date.now(), had = (all.get(key) ?? []).filter(t => now - t < per * 1000); if (all.size > 5000) all.clear();
+    if (had.length >= max) return Math.ceil((had[0] + per * 1000 - now) / 1000); all.set(key, [...had, now]); return 0;
+  }, { /** 沒做成，最近這一次不算 */ undo: (key: string) => void all.get(key)?.pop() });
+}

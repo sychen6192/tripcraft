@@ -6,16 +6,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { before } from 'node:test';
 import { applyOp, type Op } from '../shared/trip.ts';
+import { mailbox, type Mailbox } from './mailbox.ts';
 import { mockLLM, sample, type Mock } from './mock-llm.ts';
 
-let llm: Mock, app: { fetch(r: Request, env?: any): Response | Promise<Response> }, db: import('../server/db.ts').DB;
+let llm: Mock, box: Mailbox, app: { fetch(r: Request, env?: any): Response | Promise<Response> }, db: import('../server/db.ts').DB;
 before(async () => {
-  llm = await mockLLM([], { fallback: () => ({ text: '好。' }) });
-  Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
+  llm = await mockLLM([], { fallback: () => ({ text: '好。' }) }); box = await mailbox();
+  Object.assign(process.env, { MAIL_USER: 'trip@example.com', MAIL_PASS: 'x', MAIL_HOST: '127.0.0.1:' + box.port, LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
   const { openDB } = await import('../server/db.ts'); db = openDB(':memory:');
   app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' });
 });
-test.after(() => llm.close());
+test.after(() => { box.close(); return llm.close(); });
 
 type Who = { cookie?: string; headers?: Record<string, string> };
 const at = 'http://app.test';
@@ -24,19 +25,40 @@ async function call(me: Who, method: string, path: string, body?: unknown, extra
   const text = await r.text(); let json: any = null; try { json = JSON.parse(text); } catch { /* 不是 JSON */ }
   return { status: r.status, json, text, headers: r.headers };
 }
-let n = 0;
-async function signUp(name: string, code = '巷口'): Promise<Who> {
-  const r = await call({ cookie: 'signup_code=' + encodeURIComponent(code) }, 'POST', '/api/auth/sign-up/email', { name, email: `u${++n}@example.com`, password: 'correct horse' }, { 'x-forwarded-for': '10.0.0.' + n });
-  assert.equal(r.status, 200, r.text); return { cookie: r.headers.get('set-cookie')!.split(';')[0] };
+let n = 0; const ip = () => ({ 'x-forwarded-for': '10.0.0.' + ++n });
+/** 收信、按連結。回來的是登入之後的 cookie */
+async function mailIn(email: string, o: { code?: string; join?: string } = { code: '巷口' }): Promise<Who> {
+  const r = await call({}, 'POST', '/api/login', { email, ...o }, ip()); assert.equal(r.status, 200, r.text);
+  const go = await call({}, 'POST', '/api/auth/mail-in', { email, code: box.last(email)!.code }, ip()); assert.equal(go.status, 200, go.text); return { cookie: go.headers.get('set-cookie')!.split(';')[0] };
 }
+async function signUp(name: string, o?: { code?: string; join?: string }): Promise<Who> { const me = await mailIn(`u${n}@example.com`, o); assert.equal((await call(me, 'POST', '/api/me', { name })).status, 200); return me; }
 const day = (i: number) => { const { date, ...d } = structuredClone(sample().days[i]); return d; };
 
-test('帳號：註冊碼不對開不了，登入後看得到自己是誰，別的網站送來的不收', async () => {
-  const no = await call({ cookie: 'signup_code=x' }, 'POST', '/api/auth/sign-up/email', { name: '路人', email: 'x@example.com', password: 'correct horse' }); assert.equal(no.status, 403); assert.equal(no.json.code, 'NEED_CODE');
+test('帳號：註冊碼不對開不了、信也不寄；登入後看得到自己是誰，別的網站送來的不收', async () => {
+  for (const code of [undefined, 'x']) { const no = await call({}, 'POST', '/api/login', { email: 'x@example.com', code }, ip()); assert.equal(no.status, 403); assert.equal(no.json.code, 'NEED_CODE'); } assert.equal(box.last('x@example.com'), undefined);
   assert.equal((await call({}, 'GET', '/api/me')).json.user, null);
-  const ming = await signUp('小明'); const me = (await call(ming, 'GET', '/api/me')).json; assert.equal(me.user.name, '小明'); assert.equal(me.password, true); assert.equal(me.auto, false);
+  const ming = await mailIn('ming@example.com'); assert.deepEqual((({ name, email }) => ({ name, email }))((await call(ming, 'GET', '/api/me')).json.user), { name: 'ming', email: 'ming@example.com' });
+  assert.equal((await call(ming, 'POST', '/api/me', { name: ' 小明 ' })).status, 200); assert.equal((await call(ming, 'POST', '/api/me', { name: ' ' })).status, 400); assert.equal((await call(ming, 'GET', '/api/me')).json.user.name, '小明'); assert.equal((await call({}, 'POST', '/api/me', { name: '路人' })).status, 401);
   assert.equal((await call(ming, 'POST', '/api/trips/sync', {}, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await call({}, 'POST', '/api/trips/sync', {})).status, 401);
+  assert.equal((await call({}, 'POST', '/api/auth/sign-out', {}, { cookie: ming.cookie! })).status, 200); assert.equal((await call(ming, 'GET', '/api/me')).json.user, null, '登出了');
+});
+test('登入信：連結和數字都能用，重寄是同一組；猜錯五次作廢，過期要重寄', async () => {
+  const lan = { 'x-forwarded-host': '192.168.1.20:8787' }, to = 'mei@example.com', post = (o: object, h = ip()) => call({}, 'POST', '/api/auth/mail-in', o, h);
+  assert.equal((await call({}, 'POST', '/api/login', { email: ' Mei@Example.com ', code: '巷口' }, { ...lan, origin: 'http://192.168.1.20:8787', ...ip() })).status, 200); const a = box.last(to)!;
+  assert.equal(a.subject, '登入 TripCraft：' + a.code); assert.ok(a.link.startsWith('http://192.168.1.20:8787/#in='), a.text); assert.match(a.html, new RegExp(`href="http://192.168.1.20:8787/#in=${a.token}"`)); assert.ok(a.html.includes(a.code));
+  const soon = await call({}, 'POST', '/api/login', { email: to, code: '巷口' }, ip()); assert.ok(soon.json.wait > 0 && soon.json.wait <= 30); assert.equal(box.all.filter(m => m.to === to).length, 1, '剛寄過就不再寄，信箱裡那封還能用');
+  for (const o of [{ token: a.token }, { token: a.token }, { email: to, code: a.code }]) assert.equal((await post(o)).status, 200, '電腦按過了，手機上再按一次也要能用');
+  for (let i = 0; i < 5; i++) assert.equal((await post({ email: to, code: '000000' === a.code ? '111111' : '000000' })).json.code, 'CODE_BAD'); assert.equal((await post({ email: to, code: a.code })).json.code, 'CODE_OLD', '猜太多次，對的也不行了'); assert.equal((await post({ email: 'nobody@example.com', code: '123456' })).json.code, 'CODE_OLD');
+  db.prepare('update login set until=1 where email=?').run(to); assert.equal((await post({ token: a.token })).json.code, 'LINK_OLD');
+  for (const path of ['sign-up/email', 'sign-in/email', 'get-session', 'change-email']) assert.equal((await call({}, 'POST', '/api/auth/' + path, { email: to, password: 'correct horse', name: 'x' })).status, 404, path);
+  const { makeTickets } = await import('../server/ticket.ts'), t = makeTickets(db), one = t.give('a@b.co'); assert.deepEqual(t.give('a@b.co').code, one.code);
+});
+test('登入信：網址是別人亂填的，就只寄數字；寄不出去會說', async () => {
+  for (const host of ['evil.example', '10.0.0.1.evil.example', '100.1.2.3']) { const to = `v${++n}@example.com`; assert.equal((await call({}, 'POST', '/api/login', { email: to, code: '巷口' }, { 'x-forwarded-host': host, origin: 'http://' + host, ...ip() })).status, 200); const m = box.last(to)!; assert.equal(m.link, '', host); assert.doesNotMatch(m.html, /href/); assert.match(m.code, /^\d{6}$/); }
+  for (const email of ['x', 'a@b', 'a b@c.co', 'a@b.co\r\nBcc: c@d.co', 'line@line.invalid', 'a@b.co,c@d.co']) assert.equal((await call({}, 'POST', '/api/login', { email, code: '巷口' }, ip())).status, 400, email);
+  box.locked = true; const log = console.error, said: string[] = []; console.error = (...x) => said.push(x.join(' ')); const r = await call({}, 'POST', '/api/login', { email: 'late@example.com', code: '巷口' }, ip()); box.locked = false; console.error = log; assert.equal(r.status, 502); assert.match(r.json.error, /寄不出去/); assert.match(said.join(), /信箱或密碼不對/);
+  assert.equal((await call({}, 'POST', '/api/login', { email: 'late@example.com', code: '巷口' }, ip())).status, 200); assert.ok(box.last('late@example.com'), '剛才沒寄成的不算，馬上可以再寄');
 });
 test('存檔和同步：只回傳比手上新的；別人看不到、也改不到', async () => {
   const ming = await signUp('小明'), mei = await signUp('小美');
@@ -69,7 +91,7 @@ test('一起改：依到達順序套用，落後的人拿到整份，開著的�
 });
 test('拿邀請連結的人不用註冊碼', async () => {
   const ming = await signUp('小明'); await call(ming, 'PUT', '/api/trips/trip-inv', { trip: sample() }); const { links } = (await call(ming, 'POST', '/api/trips/trip-inv/share', { role: 'edit' })).json;
-  const friend = await signUp('朋友', links.edit.token); assert.equal((await call(friend, 'POST', '/api/join/' + links.edit.token)).json.id, 'trip-inv');
+  const friend = await signUp('朋友', { join: links.edit.token }); assert.equal((await call(friend, 'POST', '/api/join/' + links.edit.token)).json.id, 'trip-inv');
 });
 test('分享頁：不用登入、永遠是最新的、使用者寫的字不會變成程式、收回就看不到', async () => {
   const ming = await signUp('小明'), t = sample(); t.title = '台南"><script>alert(1)</script>'; await call(ming, 'PUT', '/api/trips/trip-sh', { trip: t });
@@ -83,16 +105,17 @@ test('分享頁：不用登入、永遠是最新的、使用者寫的字不會�
   assert.equal((await call({}, 'GET', '/api/copy/' + links.view.token)).json.trip.title, '改過了'); assert.equal((await call(ming, 'POST', '/api/join/' + links.view.token)).status, 404, '只能看的連結不能拿來加入編輯');
   await call(ming, 'DELETE', '/api/trips/trip-sh/share/view'); assert.equal((await call({}, 'GET', url)).status, 404);
 });
-test('Tailscale：自動登入，中文名字解得開；從 Cloudflare 進來的標頭不信；搶註冊的密碼作廢', async () => {
+test('Tailscale：自動登入，中文名字解得開；從 Cloudflare 進來的標頭不信；搶先用這個信箱的人要讓出來', async () => {
   const ts = { headers: { 'tailscale-user-login': 'Chen@example.com', 'tailscale-user-name': '=?utf-8?q?=E9=99=B3=E5=B0=8F=E6=98=8E?=' } };
-  const me = (await call(ts, 'GET', '/api/me')).json; assert.equal(me.user.name, '陳小明'); assert.equal(me.auto, true); assert.equal(me.password, false);
+  const me = (await call(ts, 'GET', '/api/me')).json; assert.equal(me.user.name, '陳小明'); assert.equal(me.auto, true);
   assert.equal((await call({ headers: { ...ts.headers, 'cf-ray': '1' } }, 'GET', '/api/me')).json.user, null);
   assert.equal((await call(ts, 'PUT', '/api/trips/trip-ts', { trip: sample() })).status, 200);
-  // 幫自己設密碼之後，在外面也登得進來，看到的是同一批行程
-  assert.equal((await call(ts, 'POST', '/api/me/password', { next: 'short' })).status, 400); assert.equal((await call(ts, 'POST', '/api/me/password', { next: 'outside home' })).status, 200); assert.equal((await call(ts, 'POST', '/api/me/password', { next: 'another one' })).status, 400, '已經有密碼就要先給舊的');
-  const r = await call({}, 'POST', '/api/auth/sign-in/email', { email: 'chen@example.com', password: 'outside home' }); assert.equal(r.status, 200); assert.equal((await call({ cookie: r.headers.get('set-cookie')!.split(';')[0] }, 'POST', '/api/trips/sync', {})).json.list[0].id, 'trip-ts');
-  const squat = await call({ cookie: 'signup_code=' + encodeURIComponent('巷口') }, 'POST', '/api/auth/sign-up/email', { name: '冒名', email: 'lin@example.com', password: 'correct horse' }, { 'x-forwarded-for': '10.1.0.1' }), old = { cookie: squat.headers.get('set-cookie')!.split(';')[0] };
+  // 在外面收信登入，看到的是同一批行程
+  const { makeTickets } = await import('../server/ticket.ts');
+  assert.equal((await call(await mailIn('chen@example.com', {}), 'POST', '/api/trips/sync', {})).json.list[0].id, 'trip-ts'); await call(ts, 'POST', '/api/me', { name: '阿明' }); assert.equal((await call(ts, 'GET', '/api/me')).json.user.name, '阿明');
+  const old = await mailIn('lin@example.com'); db.prepare('update "user" set emailVerified=0 where email=?').run('lin@example.com'); // 以前用密碼開的帳號，沒證明過信箱是他的
   await call({ headers: { 'tailscale-user-login': 'lin@example.com', 'tailscale-user-name': 'Lin' } }, 'GET', '/api/me'); assert.equal((await call(old, 'GET', '/api/me')).json.user, null, '先註冊的那個人要被登出');
+  const was = await mailIn('wang@example.com'); db.prepare('update "user" set emailVerified=0 where email=?').run('wang@example.com'); const now = { cookie: (await call({}, 'POST', '/api/auth/mail-in', { token: makeTickets(db).give('wang@example.com').token }, ip())).headers.get('set-cookie')!.split(';')[0] }; assert.equal((await call(was, 'GET', '/api/me')).json.user, null); assert.equal((await call(now, 'GET', '/api/me')).json.user.email, 'wang@example.com');
 });
 test('每天的次數上限、還有共編時看得到誰在用 AI', async () => {
   const ming = await signUp('小明'), ask = { messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() };

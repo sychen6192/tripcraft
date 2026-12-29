@@ -1,14 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { ask, cards, idle, quiet, tab } from './helpers.ts';
+import { again, ask, cards, device, fresh, HOME, idle, quiet, setDate, tab, wobbly } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => { await quiet(page); await page.goto('http://127.0.0.1:8899/'); });
 
 test('手機：在對話裡等排完，再切過去看行程和地圖', async ({ page }) => {
   const errors = await quiet(page);
   await ask(page, '台南三天兩夜，想吃小吃');
-  await expect(page.locator('.wait')).toBeVisible(); await idle(page);
-  await expect(page.locator('.did')).toContainText('完整行程（3 天、9 個點）'); await expect(page.locator('.chips button')).toHaveCount(2);
+  await expect(page.locator('.wait')).toBeVisible(); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); await idle(page); await expect(page.locator('.grow')).toHaveCount(0);
+  await expect(page.locator('.did')).toContainText('排好了，3 天、9 個點'); await expect(page.locator('.chips button')).toHaveCount(2);
   await page.getByRole('button', { name: '看行程' }).click();
   await expect(cards(page)).toHaveCount(9);
   await page.getByRole('button', { name: '地圖', exact: true }).click();
@@ -24,29 +24,80 @@ test('行程頁：頁內連結、勾選、打卡、地圖篩選都能用，重�
   await page.getByRole('button', { name: '地圖', exact: true }).click(); await expect(page.locator('.leaflet-marker-icon')).toHaveCount(9);
   await page.locator('.map-days button', { hasText: 'Day 3' }).click(); await expect(page.locator('.leaflet-marker-icon')).toHaveCount(3);
   await page.getByRole('button', { name: '待辦', exact: true }).click(); await page.locator('#todo input').first().click(); await expect(page.locator('#todo input').first()).toBeChecked();
-  await page.reload(); await page.locator('.home .open', { hasText: '台南 3 天 2 夜' }).first().click(); await tab(page, '行程');
+  await again(page); await page.locator('.home .open', { hasText: '台南 3 天 2 夜' }).first().click(); await tab(page, '行程');
   await expect(page.locator('#todo input').first()).toBeChecked(); await expect(page.locator('#day-2 .day__progress')).toHaveText('已打卡 1／3'); expect(errors).toEqual([]);
 });
 test('指定某一站、復原、停止', async ({ page }) => {
   await ask(page, '台南'); await idle(page); await tab(page, '行程');
-  await page.getByRole('button', { name: '改這站' }).nth(3).click(); await expect(page.locator('.pick')).toContainText('第 2 天的「安平古堡」');
+  await page.locator('.stop').getByRole('button', { name: '請 AI 改' }).nth(3).click(); await expect(page.locator('.pick')).toContainText('第 2 天的「安平古堡」');
   await page.getByRole('button', { name: '復原' }).click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(0);
   await page.getByRole('button', { name: '開新行程' }).click(); await ask(page, '再一次'); await tab(page, '行程'); await expect(cards(page).first()).toBeVisible(); await tab(page, '對話');
-  await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText('行程已更新');
+  await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText('改了');
 });
-test('電腦：匯出選單開著時復原到空行程，畫面不會當掉', async ({ page }) => {
+test('電腦：面板點旁邊就關；復原到空行程，分享收起來、換成開新行程', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await ask(page, '台南'); await idle(page);
-  await page.getByRole('button', { name: '分享', exact: true }).click(); await expect(page.locator('.pop')).toBeVisible();
-  await page.getByRole('button', { name: '復原' }).click(); await expect(page.locator('.pop')).toHaveCount(0); await expect(page.locator('#msg')).toBeVisible(); await expect(cards(page)).toHaveCount(0);
+  await page.getByRole('button', { name: '分享', exact: true }).click(); await expect(page.locator('.sheet.corner')).toBeVisible(); await page.mouse.click(500, 500); await expect(page.locator('.sheet')).toHaveCount(0);
+  await page.getByRole('button', { name: '復原' }).click(); await expect(page.getByRole('button', { name: '分享', exact: true })).toHaveCount(0); await expect(page.locator('#msg')).toBeVisible(); await expect(cards(page)).toHaveCount(0); await expect(page.locator('.blank')).toBeVisible();
 });
 test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', async ({ page }) => {
   await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '分享', exact: true }).click();
   const grab = async (name: string) => { const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); return d; };
-  const html = await grab('下載行程網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html');
+  const html = await grab('下載網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html');
   expect((await grab('下載行事曆')).suggestedFilename()).toBe('台南 3 天 2 夜.ics');
-  await page.locator('input[type=date]').fill('2027-03-15'); await expect(page.locator('.act.err')).toContainText('衝突');
-  await page.reload(); await expect(page.locator('.home .open', { hasText: '2027/03/15' })).toBeVisible();
+  await page.keyboard.press('Escape'); await setDate(page, '2027-03-15'); await expect(page.locator('.act.err')).toContainText('衝突');
+  await again(page); await expect(page.locator('.home .open', { hasText: '2027/03/15' })).toBeVisible();
   await page.locator('#file').setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: readFileSync(await html.path()) }); await expect(cards(page)).toHaveCount(9);
   await page.getByRole('button', { name: '我的行程' }).click(); await expect(page.locator('#list .open')).toHaveCount(2);
   await page.locator('#list .icon').first().click(); await page.getByRole('button', { name: '確定刪除' }).click(); await expect(page.locator('.home .open', { hasText: '台南' }).first()).toBeVisible();
+});
+test('旅途中：首頁排最前面、標出第幾天；打開直接翻到今天，上面那排也標出來', async ({ browser }) => {
+  const { p, c, errors } = await device(browser, HOME, undefined, '2027-03-05T14:20:00+08:00'); await p.locator('#file').setInputFiles('skill/samples/okinawa-4d3n.trip.json');
+  await expect(p.locator('#day-2')).toBeInViewport(); await expect(p.locator('.jump [aria-current]')).toHaveText('Day 2今天'); await p.locator('.trip .scroll-y').evaluate(e => e.scrollTo(0, 0)); await expect(p.locator('.jump [aria-current]')).toHaveText('總覽');
+  await again(p); await expect(p.locator('.home .open').first()).toContainText('旅途第 2 天'); expect(errors).toEqual([]); await c.close();
+});
+test('面板開著時，提示也看得到、讀螢幕的軟體也唸得到；分頁可以用左右鍵', async ({ page }) => {
+  await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '自己排' }).first().click(); await page.getByRole('button', { name: '拿掉「赤崁樓」' }).click();
+  await expect(page.locator('.toast')).toContainText('拿掉「赤崁樓」了'); await expect(page.locator('.sheet [role=status]').last()).toContainText('拿掉「赤崁樓」了');
+  expect(await page.locator('.toast').evaluate(t => t.matches(':popover-open')), '要在最上層，不然會被面板蓋住').toBe(true); await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: '行程' }).focus(); await page.keyboard.press('ArrowRight'); await expect(page.getByRole('tab', { name: '記帳' })).toBeFocused(); await expect(page.locator('.money')).toBeVisible(); await page.keyboard.press('ArrowRight'); await expect(page.getByRole('tab', { name: '對話' })).toHaveAttribute('aria-selected', 'true');
+});
+test('第一次打開要載的東西是壓過的', async ({ page, request }) => {
+  const js = await page.locator('script[type=module]').getAttribute('src'), css = await page.locator('link[rel=stylesheet]').getAttribute('href');
+  for (const f of [js!, css!]) for (const how of ['br', 'gzip']) expect((await request.get(HOME + f, { headers: { 'accept-encoding': how } })).headers()['content-encoding'], f + ' ' + how).toBe(how);
+});
+/** 存在這台、還沒收完的那一輪 */
+const left = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:') && JSON.parse(localStorage[k]).run).length);
+const whole = async (page: Page) => { await idle(page); await expect(page.locator('.did')).toHaveText(/排好了，3 天、9 個點/); await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.day')).toHaveCount(3); expect(await left(page)).toBe(0); };
+test('排到一半重新整理：回到同一份，接著寫完，還可以復原', async ({ page }) => {
+  await ask(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); expect(await left(page)).toBe(1);
+  await page.reload(); await expect(page.locator('.log .user')).toHaveText('台南三天兩夜'); await expect(page.locator('.wait')).toBeVisible(); await whole(page);
+  await tab(page, '對話'); await page.getByRole('button', { name: '復原' }).click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(0);
+});
+test('手機把頁面收掉又重開：回到同一份、同一頁，打到一半的字還在；新開的分頁從首頁開始', async ({ page, context }) => {
+  await page.locator('#msg').fill('花蓮兩天，想'); await page.reload(); await expect(page.locator('#msg')).toHaveValue('花蓮兩天，想'); await expect(page.locator('.home')).toBeVisible();
+  await ask(page, '台南'); await idle(page); await page.locator('#msg').fill('第二天太趕，'); await page.reload(); await expect(page.locator('#msg')).toHaveValue('第二天太趕，'); await expect(page.locator('.did')).toBeVisible(); await expect(page.getByRole('tab', { name: '對話' })).toHaveAttribute('aria-selected', 'true');
+  await tab(page, '記帳'); await page.reload(); await expect(page.locator('.money')).toBeVisible(); const q = await context.newPage(); await q.goto(HOME); await expect(q.locator('.home')).toBeVisible(); await fresh(page); await page.reload(); await expect(page.locator('.home')).toBeVisible();
+});
+test('排到一半去看別的：首頁看得到還在寫、寫好了，點進去就是完整的', async ({ page }) => {
+  await ask(page, '台南三天兩夜'); await expect(page.locator('.wait')).toBeVisible(); await fresh(page); await expect(page.locator('.home .open').first()).toContainText('正在寫');
+  await expect(page.locator('.home .open').first()).toContainText('寫好了', { timeout: 40_000 }); await page.locator('.home .open').first().click(); await whole(page);
+  await again(page);
+  // 還在寫就刪掉：主機也停下來
+  const run = page.waitForRequest(r => r.url().endsWith('/api/chat')); await ask(page, '花蓮'); const { run: id } = (await run).postDataJSON(); await expect(page.locator('.grow .done').first()).toBeVisible(); await page.getByRole('button', { name: '我的行程' }).click(); await page.locator('#list .icon').first().click(); await page.getByRole('button', { name: '確定刪除' }).click(); await expect(page.locator('.home')).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get(`${HOME}api/chat/${id}/state`)).json()).done).toBe(true); expect(await left(page)).toBe(0);
+});
+test('排到一半斷線：不會跳錯誤，連上了就從斷掉的地方接著寫', async ({ page }) => {
+  const net = await wobbly(); await page.goto(net.url); await ask(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓');
+  net.cut(); await expect(page.locator('.wait')).toContainText('連線斷了，正在接回來'); await page.waitForTimeout(2500); await expect(page.locator('.bad')).toHaveCount(0); await expect(page.locator('.wait')).toBeVisible();
+  net.mend(); await whole(page); await expect(page.locator('.bad')).toHaveCount(0); net.close();
+});
+test('手機切出去太久，回來的連線是死的：自己重接，不用等它逾時', async ({ page }) => {
+  const from: string[] = []; page.on('request', r => { if (/\/api\/chat\/[^/]+\?from=/.test(r.url())) from.push(r.url()); });
+  await page.addInitScript(() => { let h = false; Object.defineProperty(document, 'hidden', { get: () => h }); (window as any).leave = (x: boolean) => { h = x; document.dispatchEvent(new Event('visibilitychange')); }; }); await page.reload();
+  await ask(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); await page.evaluate(() => (window as any).leave(true)); await page.waitForTimeout(3200); await page.evaluate(() => (window as any).leave(false));
+  await whole(page); expect(from.length).toBeLessThanOrEqual(1);
+});
+test('按停止就真的停，重新整理也不會自己又寫起來；只問問題不會留下空的行程', async ({ page }) => {
+  await ask(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); await page.getByRole('button', { name: '停止' }).click(); await idle(page); expect(await left(page)).toBe(0); await page.reload(); await expect(page.locator('.did')).toBeVisible(); await expect(page.locator('.wait')).toHaveCount(0); await again(page);
+  await expect(page.locator('.home .open').first()).toContainText('台南 3 天 2 夜'); await expect(page.locator('.home .soon', { hasText: '寫' })).toHaveCount(0); await fresh(page); await ask(page, '你會做什麼？'); await idle(page); await expect(page.locator('.log .bot').last()).toContainText('先說要去哪'); const n = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length); expect(n).toBe(1);
 });

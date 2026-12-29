@@ -8,6 +8,8 @@ const json = (s: string | undefined, name: string) => { if (!s) return undefined
 const url = (s: string | undefined) => s?.replace(/\/+$/, '') || undefined;
 
 const pair = (clientId?: string, clientSecret?: string) => (clientId && clientSecret ? { clientId, clientSecret } : undefined);
+/** 寄登入信用的信箱。Google 給的應用程式密碼中間有空格，貼上來就好，不用自己拿掉 */
+const mailbox = (user?: string, pass?: string, at = env.MAIL_HOST || 'smtp.gmail.com') => { if (!user || !pass) return undefined; const [host, port] = at.split(':'); return { host, port: Number(port || 465), user, pass: /gmail|google/.test(host) ? pass.replace(/\s/g, '') : pass, from: env.MAIL_FROM || `TripCraft <${user}>` }; };
 const count = (s: string | undefined, or: number) => { const n = Number(s); return s && Number.isInteger(n) && n >= 0 ? n : or; };
 
 export const config = {
@@ -22,6 +24,7 @@ export const config = {
   maxOutputTokens: Number(env.LLM_MAX_OUTPUT_TOKENS || 16384) || undefined, // 0 是不限制
   extraBody: json(env.LLM_EXTRA_BODY, 'LLM_EXTRA_BODY'),
   thinkPrefilled: env.LLM_THINK_PREFILLED === '1',
+  polish: env.LLM_POLISH !== 'off',
   searxng: url(env.SEARXNG_URL),
   tavily: env.TAVILY_API_KEY || undefined,
   nominatim: url(env.NOMINATIM_URL) ?? 'https://nominatim.openstreetmap.org',
@@ -31,6 +34,7 @@ export const config = {
   dataDir: env.DATA_DIR || 'data',
   login: (['off', 'required'].includes(env.LOGIN ?? '') ? env.LOGIN : 'optional') as 'off' | 'optional' | 'required',
   signupCode: env.SIGNUP_CODE || undefined,
+  mail: mailbox(env.MAIL_USER, env.MAIL_PASS),
   google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
   line: pair(env.LINE_CLIENT_ID, env.LINE_CLIENT_SECRET),
   // 別台機器連得到這個埠的話，標頭誰都能假造，所以只在聽本機的時候信

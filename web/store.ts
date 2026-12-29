@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { slim, type Msg } from '../shared/chat.ts';
+import type { sceneOf } from '../shared/money-talk.ts';
 import type { Op, Trip } from '../shared/trip.ts';
 import type { Collection } from './claude.d.ts';
 import { openCloud } from './platform.ts';
@@ -8,7 +9,10 @@ export interface Rec {
   id: string; updatedAt: number; trip: Trip | null; messages: Msg[]; chips: string[]; synced?: boolean; example?: boolean;
   // 以下是自架版登入後才有的，見 cloud.ts：雲端版號、對話存檔時間、我的身分、誰的行程、幾個人一起編、還沒送出的修改
   rev?: number; chatAt?: number; role?: 'owner' | 'edit'; by?: string; others?: number; pending?: Op[];
+  /** 主機正在寫、還沒收完的那一輪 */ run?: Run;
 }
+/** 一輪寫到哪裡了。頁面被關掉再打開時，靠這個接回去：n 是已經套用過幾個修改，before 是動手之前的樣子 */
+export interface Run { id: string; n: number; before: { trip: Trip | null; example: boolean }; example: boolean; fresh: boolean; expect: number; did: string[]; says: string[]; /** 送出去時的帳本，模型回的編號要照這個對 */ book: ReturnType<typeof sceneOf> | null }
 const KEY = 'tpw:trip:';
 /** 行程頁上的勾選和打卡，一趟一份 */
 export const PAGE_KEY = 'tpw:page:';
@@ -24,11 +28,11 @@ const parse = (s: string | null) => { try { return s ? JSON.parse(s) : null; } c
 
 // 第一版 artifact 存的是 chat: [{role,text}]，讀進來時轉成現在的訊息格式
 function upgrade(r: any): Rec | null {
-  if (!r?.id || !r.trip?.days) return null;
+  if (!r?.id || !(r.trip?.days || r.run)) return null;
   const messages: Msg[] = r.messages ?? (r.chat ?? []).filter((m: any) => m.role !== 'note').map((m: any, i: number) => ({
     id: `${r.id}-${i}`, role: m.role, parts: [{ type: 'text', text: (m.pick ? `（針對${m.pick}）` : '') + m.text }, ...(m.did ? [{ type: 'data-did', data: m.did }] : [])],
   }));
-  return { id: r.id, updatedAt: r.updatedAt ?? 0, trip: r.trip, messages, chips: r.chips ?? [], synced: r.synced, ...(r.rev && { rev: r.rev, chatAt: r.chatAt, role: r.role, by: r.by, others: r.others, pending: r.pending }) };
+  return { id: r.id, updatedAt: r.updatedAt ?? 0, trip: r.trip, messages, chips: r.chips ?? [], synced: r.synced, ...(r.rev && { rev: r.rev, chatAt: r.chatAt, role: r.role, by: r.by, others: r.others, pending: r.pending }), ...(r.run && { run: r.run }) };
 }
 
 const all = new Map<string, Rec>();
@@ -51,7 +55,7 @@ export function writeDoc(id: string, make: () => object | null, done = () => {})
 const push = (id: string) => writeDoc(id, () => { const r = all.get(id); return r ? { ...r, synced: true } : null; }, () => { const r = all.get(id); if (r) { r.synced = true; local(id); } });
 
 /** erase：刪除時順便刪雲端的（cloud.ts）。book、shut：讀到雲端的帳本、行程從這台拿掉（money.ts） */
-export const hooks: { erase?: (id: string) => void; book?: (docs: any[]) => void; shut?: (id: string) => void } = {};
+export const hooks: { /** 刪掉還在寫的那份：叫主機停 */ halt?: (run: string) => void; erase?: (id: string) => void; book?: (docs: any[]) => void; shut?: (id: string) => void } = {};
 export const store = {
   get: (id: string) => all.get(id),
   all: () => [...all.values()],
@@ -60,13 +64,15 @@ export const store = {
   drop(id: string) { all.delete(id); for (const k of [KEY, PAGE_KEY, MONEY_KEY]) ls.del(k + id); hooks.shut?.(id); changed(); },
   /** 登出：雲端有的從這台拿掉，只留還沒上傳的 */
   forget() { for (const r of [...all.values()]) if (r.rev) this.drop(r.id); },
+  /** 主機還在寫的時候，每套用一個修改就記一次。只記在這台 */
+  keep(r: Pick<Rec, 'id' | 'trip' | 'chips'> & { run: Run; messages?: Msg[] }) { const old = all.get(r.id); all.set(r.id, { updatedAt: Date.now(), ...old, id: r.id, trip: r.trip, chips: r.chips, run: r.run, messages: r.messages ? slim(r.messages) : old?.messages ?? [] }); local(r.id); changed(); },
   /** 回傳 false 代表哪裡都沒存成 */
   save(r: Rec) {
-    if (r.example || !r.trip?.days.length) return true;
-    all.set(r.id, { ...all.get(r.id), id: r.id, updatedAt: Date.now(), trip: r.trip, messages: slim(r.messages), chips: r.chips, synced: all.get(r.id)?.synced ?? false });
+    if (r.example || !r.trip?.days.length) { if (all.get(r.id)?.run) this.drop(r.id); return true; } // 只是問個問題，沒有排成行程就不留
+    all.set(r.id, { ...all.get(r.id), run: undefined, id: r.id, updatedAt: Date.now(), trip: r.trip, messages: slim(r.messages), chips: r.chips, synced: all.get(r.id)?.synced ?? false });
     const ok = local(r.id); push(r.id); changed(); return ok || !!cloud;
   },
-  remove(id: string) { const had = all.get(id)?.rev; this.drop(id); push(id); if (__ARTIFACT__) writeDoc(MONEY_DOC + id, () => null); if (had) hooks.erase?.(id); },
+  remove(id: string) { const had = all.get(id)?.rev, run = all.get(id)?.run; if (run) hooks.halt?.(run.id); this.drop(id); push(id); if (__ARTIFACT__) writeDoc(MONEY_DOC + id, () => null); if (had) hooks.erase?.(id); },
   async load() {
     try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEY)) { const r = upgrade(parse(ls.get(k))); if (r) all.set(r.id, r); } } catch { /* 瀏覽器不給用 */ }
     changed();

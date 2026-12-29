@@ -1,0 +1,21 @@
+# 用到別人的東西
+
+套件的授權在各自的 `node_modules` 裡，`skill/` 的在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。這裡列的是直接寫進程式碼的。
+
+## speak-human-tw（說人話）
+
+`shared/words.ts` 的用語對照、空話清單，和 `shared/prompt.ts` 裡寫行程的規矩，取自這個 skill。
+
+> MIT License
+>
+> Copyright (c) 2026 Raymond Hou (雷蒙三十)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## OpenCC
+
+`shared/words.ts` 的簡繁對照表，從 [OpenCC](https://github.com/BYVoid/OpenCC) 的 `STCharacters.txt` 挑出常用、一對一的八百多個字，部分改成台灣慣用的寫法。Apache License 2.0，Copyright 2010-2024 Carbo Kuo and contributors。

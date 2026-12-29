@@ -2,26 +2,30 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { engine } from '../shared/engine.ts';
+import { dress } from '../shared/look.ts';
 import type { Trip } from '../shared/trip.ts';
 
 const read = (f: string) => readFileSync(new URL('../skill/' + f, import.meta.url), 'utf8');
-const TEMPLATE = read('assets/template.html'), SCRIPT = read('assets/map.js') + '\n' + read('assets/page.js'), VERSION = read('VERSION').split(' ')[0];
+const LOOK = readFileSync(new URL('../shared/look.css', import.meta.url), 'utf8');
+export const TEMPLATE = dress(read('assets/template.html'), LOOK), SCRIPT = read('assets/map.js') + '\n' + read('assets/page.js'), VERSION = read('VERSION').split(' ')[0];
+/** 樣子改了，開著的分享頁也要知道有新的 */
+const LOOKS = createHash('sha1').update(TEMPLATE + SCRIPT).digest('hex').slice(0, 8);
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-export const etag = (rev: number) => `"${createHash('sha1').update(VERSION + ':' + rev).digest('hex').slice(0, 16)}"`;
+export const etag = (rev: number) => `"${createHash('sha1').update(LOOKS + ':' + rev).digest('hex').slice(0, 16)}"`;
 
 /** 頁面自己會載地圖套件和圖磚，其他一律不准 */
 export const CSP = ["default-src 'none'", "script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net", "style-src 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://fonts.googleapis.com", 'font-src https: data:', "img-src 'self' https: data: blob:", "connect-src 'self' https:", 'worker-src \'self\' blob:', "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ');
 
-const BAR = `<style>.tc{position:sticky;bottom:0;z-index:9;display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;padding:10px 16px;background:#1d1c24;color:#fff;font:700 15px/1.4 system-ui,sans-serif}.tc a,.tc button{color:#1d1c24;background:#fff;border:0;border-radius:10px;padding:9px 14px;font:inherit;text-decoration:none;cursor:pointer}.tc[hidden]{display:none}@media print{.tc{display:none}}</style>`;
+const BAR = `<style>.tc{position:sticky;bottom:0;z-index:9;display:flex;gap:10px;justify-content:center;padding:0 16px calc(16px + env(safe-area-inset-bottom,0px));margin-top:-20px;pointer-events:none}.tc a,.tc button{pointer-events:auto;display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border:0;border-radius:999px;background:#0071e3;color:#fff;font:inherit;font-weight:600;text-decoration:none;cursor:pointer;box-shadow:0 4px 18px rgb(0 0 0 / .22)}.tc button{background:var(--text);color:var(--bg)}.tc [hidden]{display:none}@media print{.tc{display:none}}</style>`;
 // 開著的時候每分鐘看一次有沒有改版；離線時由 sw.js 給上次看到的那份
-const WATCH = (tag: string) => `<script>(function(){var bar=document.getElementById('tc-new');function look(){if(document.hidden)return;fetch(location.href,{method:'HEAD',cache:'no-store'}).then(function(r){var t=r.headers.get('etag');if(r.ok&&t&&t.replace('W/','')!==${JSON.stringify(tag)})bar.hidden=false}).catch(function(){})}
+const WATCH = (tag: string) => `<script>(function(){var bar=document.getElementById('tc-go');function look(){if(document.hidden)return;fetch(location.href,{method:'HEAD',cache:'no-store'}).then(function(r){var t=r.headers.get('etag');if(r.ok&&t&&t.replace('W/','')!==${JSON.stringify(tag)})bar.hidden=false}).catch(function(){})}
 setInterval(look,60000);document.addEventListener('visibilitychange',look);document.getElementById('tc-go').onclick=function(){location.reload()};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/t/sw.js').catch(function(){})})()</script>`;
 
 export function tripPage(t: Trip, o: { rev: number; url: string; cover: string; copy?: string }): string {
   // 標題和說明樣板自己有，這裡補上傳到 LINE、FB 時要用的圖和網址
   const head = `<meta name="robots" content="noindex"><meta property="og:url" content="${esc(o.url)}"><meta property="og:image" content="${esc(o.cover)}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/t/icon-192.png"><link rel="apple-touch-icon" href="/t/apple-touch-icon.png">`;
-  const foot = `${BAR}${o.copy ? `<div class="tc"><span>用 TripCraft 排的</span><a href="${esc(o.copy)}">複製一份來改</a></div>` : ''}<div class="tc" id="tc-new" hidden><span>行程有更新</span><button type="button" id="tc-go">看最新的</button></div>${WATCH(etag(o.rev))}`;
+  const foot = `${BAR}<aside class="tc" aria-label="TripCraft"><button type="button" id="tc-go" hidden>有更新，看最新的</button>${o.copy ? `<a href="${esc(o.copy)}">複製一份來改</a>` : ''}</aside>${WATCH(etag(o.rev))}`;
   return engine.buildHTML(TEMPLATE, t, SCRIPT, VERSION).replace(/<link rel="icon"[^>]*>\n?/, '').replace('</head>', () => head + '\n</head>').replace(/<\/body>(?![\s\S]*<\/body>)/, () => foot + '\n</body>');
 }
-export const GONE = `<!DOCTYPE html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>這個連結不能用了</title><body style="font:16px/1.7 system-ui,sans-serif;max-width:28em;margin:20vh auto;padding:0 20px"><h1 style="font-size:26px">這個連結不能用了</h1><p>分享的人可能收回了連結，或刪掉了行程。跟他要一個新的。</p></body></html>`;
+export const GONE = `<!DOCTYPE html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>這個連結不能用了</title><style>:root{color-scheme:light dark}body{max-width:26em;margin:24vh auto 0;padding:0 24px;text-align:center;font:17px/1.55 -apple-system,BlinkMacSystemFont,"PingFang TC","Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;background:#fff;color:#1d1d1f}h1{margin:0;font-size:28px;line-height:1.3}p{margin:10px 0 0;color:#68686d}@media(prefers-color-scheme:dark){body{background:#000;color:#f5f5f7}p{color:#a1a1a6}}</style><h1>這個連結不能用了</h1><p>分享的人可能收回了連結，或刪掉了行程。跟他要一個新的。</p></html>`;

@@ -1,12 +1,14 @@
 // npm run try -- "台南兩天一夜，想吃小吃"：不開網頁，直接用你的模型排一趟，看它每一步做了什麼。
 // 排好的行程存成 trip.html，瀏覽器直接打開。
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import type { Msg } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { applyOp, check, plain, type Trip } from '../shared/trip.ts';
+import { hollow } from '../shared/words.ts';
 import { runAgent } from './agent.ts';
 import { config } from './config.ts';
 import { getModel, pickModel } from './model.ts';
+import { SCRIPT, TEMPLATE, VERSION } from './page.ts';
 
 const ask = process.argv.slice(2).join(' ') || '台南兩天一夜，想吃小吃，兩個人', id = await pickModel();
 if (!id) { console.error(`連不到 ${config.baseURL}，先跑 npm run doctor`); process.exit(1); }
@@ -33,7 +35,7 @@ if (!done || !days.length) { console.log('沒有排出行程'); process.exit(1);
 for (const [i, d] of days.entries()) console.log(`第 ${i + 1} 天 ${d.date ?? ''}  ${d.slots.map(s => `${s.time ?? ''} ${s.name}`).join('｜')}`);
 const { errors, warnings } = check(done);
 console.log(errors.length ? `\n檢核還有 ${errors.length} 個衝突：\n` + errors.map(e => '- ' + plain(e)).join('\n') : `\n檢核通過${warnings.length ? `，${warnings.length} 個提醒` : ''}`);
-const asset = (f: string) => readFileSync(new URL('../skill/assets/' + f, import.meta.url), 'utf8');
-writeFileSync('trip.html', engine.buildHTML(asset('template.html'), done, asset('map.js') + '\n' + asset('page.js'), asset('../VERSION').split(' ')[0]));
+const dull = hollow(done); if (dull.length) console.log(`還有 ${dull.length} 句寫得太空：\n` + dull.map(s => '- ' + s).join('\n'));
+writeFileSync('trip.html', engine.buildHTML(TEMPLATE, done, SCRIPT, VERSION));
 console.log('已存成 trip.html');
 process.exit(failed ? 1 : 0);

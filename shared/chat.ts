@@ -1,9 +1,10 @@
 import type { UIMessage } from 'ai';
 import type { Talk } from './money-talk.ts';
 import type { Op } from './trip.ts';
+import { chat } from './words.ts';
 
 /** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 是這輪改了什麼；pass 是自動檢核後又跑了一次的分界；money 是聽懂的帳（過場），cost 是畫面記好後寫上去的那幾行 */
-export type Data = { op: Op; status: string; did: string; pass: number; money: Talk; cost: string };
+export type Data = { op: Op; status: string; /** 連線斷了，正在重接（過場，畫面這邊自己加的） */ lost: boolean; did: string; pass: number; money: Talk; cost: string };
 export type Msg = UIMessage<never, Data>;
 
 /** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
@@ -20,7 +21,7 @@ export function textOf(m: Msg): string {
     else if (p.type.startsWith('tool-') || p.type === 'dynamic-tool') fresh = false;
     else if (p.type === 'text') { const t = clean(p.text); if (!t) continue; says[says.length - 1] = fresh && says.at(-1) ? says.at(-1) + '\n\n' + t : t; fresh = true; }
   }
-  return says.filter(Boolean).join('\n\n');
+  const all = says.filter(Boolean).join('\n\n'); return m.role === 'assistant' ? chat(all) : all;
 }
 export const didOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-did'); return p?.type === 'data-did' ? p.data : ''; };
 export const costOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-cost'); return p?.type === 'data-cost' ? p.data : ''; };

@@ -1,12 +1,15 @@
-// 誰在用。帳號密碼、Google、LINE 交給 Better Auth；從 Tailscale 連進來的，直接用 Tailscale 告訴我們的身分，不用再登入一次。
-import { betterAuth } from 'better-auth';
-import { APIError } from 'better-auth/api';
+// 誰在用。用信箱收登入信，或 Google、LINE，登入之後交給 Better Auth 管；從 Tailscale 連進來的，直接用 Tailscale 告訴我們的身分，不用再登入一次。
+import { betterAuth, type BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthEndpoint } from 'better-auth/api';
+import { setSessionCookie } from 'better-auth/cookies';
 import { getMigrations } from 'better-auth/db/migration';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { config } from './config.ts';
 import type { DB } from './db.ts';
+import { makeTickets, type Tickets } from './ticket.ts';
 
 export interface User { id: string; name: string; email: string; image?: string | null }
 type Heads = { get(k: string): string | null };
@@ -21,32 +24,46 @@ function secret(dir: string): string {
 export const unQ = (s: string) => s.replace(/=\?utf-8\?q\?([^?]*)\?=\s*/gi, (_, x: string) => { try { return decodeURIComponent(x.replace(/%/g, '%25').replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, '%$1')); } catch { return x; } });
 const cookie = (h: Heads, k: string) => decodeURIComponent(new RegExp(`(?:^|;\\s*)${k}=([^;]*)`).exec(h.get('cookie') ?? '')?.[1] ?? '');
 
+/** 按了信裡的連結、或輸入信裡的數字之後，在這裡真的登入。沒有帳號就順便開一個：信寄得出去就代表已經准他進來了 */
+const mailIn = (tickets: Tickets) => ({ id: 'mail-in', endpoints: { mailIn: createAuthEndpoint('/mail-in', { method: 'POST', body: z.object({ token: z.string().max(80).optional(), email: z.string().max(200).optional(), code: z.string().max(12).optional() }) }, async ctx => {
+  const { token, email = '', code = '' } = ctx.body, got = token ? { email: tickets.byLink(token) } : tickets.byCode(email.trim().toLowerCase(), code.trim());
+  if ('bad' in got || !got.email) throw new APIError('BAD_REQUEST', { code: 'bad' in got ? got.bad : 'LINK_OLD' });
+  const a = ctx.context.internalAdapter; let user = (await a.findUserByEmail(got.email))?.user;
+  if (user && !user.emailVerified) user = await prove(a, user.id);
+  user ??= await a.createUser({ email: got.email, name: got.email.split('@')[0], emailVerified: true }, { method: 'mail' } as never);
+  await setSessionCookie(ctx, { session: await a.createSession(user!.id), user: user! }); return ctx.json({ ok: true });
+}) } }) satisfies BetterAuthPlugin;
+type Inner = Awaited<ReturnType<typeof betterAuth>['$context']>['internalAdapter'];
+/** 有人先用這個信箱開過帳號，但沒證明過信箱是他的。現在本人來了，之前的登入全部作廢 */
+async function prove(a: Inner, id: string) { await a.deleteUserSessions(id); await a.deleteAccounts(id); return a.updateUser(id, { emailVerified: true }); }
+
 /** invited：手上這張邀請連結是不是真的，是的話不用註冊碼也能開帳號 */
 export async function makeAuth(db: DB, dir: string, invited: (token: string) => boolean) {
+  const tickets = makeTickets(db);
   const auth = betterAuth({
     database: db, secret: secret(dir), basePath: '/api/auth', telemetry: { enabled: false },
-    // 沒有寄信的功能，所以不驗證信箱；忘記密碼請管理的人跑 npm run user -- reset <信箱>
-    emailAndPassword: { enabled: true, minPasswordLength: 8 },
+    plugins: [mailIn(tickets)],
     socialProviders: { ...(config.google && { google: config.google }), // LINE 的信箱要另外申請權限，很多人的 LINE 也沒填。沒有就用他的 LINE 代號頂著，才不會登不進來
       ...(config.line && { line: { ...config.line, mapProfileToUser: (p: { sub: string; email?: string }) => (p.email ? {} : { email: `${p.sub.toLowerCase()}@line.invalid` }) } }) },
     session: { expiresIn: 90 * 86400, updateAge: 86400 },
-    rateLimit: { enabled: true, window: 60, max: 100, customRules: { '/sign-in/email': { window: 60, max: 10 }, '/sign-up/email': { window: 60, max: 10 } } },
+    rateLimit: { enabled: true, window: 60, max: 100, customRules: { '/mail-in': { window: 60, max: 10 } } },
     advanced: { cookiePrefix: 'tripcraft', useSecureCookies: !!config.publicUrl?.startsWith('https:') },
-    logger: { level: 'error', log: (_, m) => { if (!/Invalid (password|origin)|User not found/i.test(m)) console.error('[login]', m); } },
+    logger: { level: 'error', log: (_, m) => { if (!/Invalid origin|User not found/i.test(m)) console.error('[login]', m); } },
+    // 用 Google、LINE 開帳號的在這裡擋；用信箱的在寄信之前就擋掉了，見 app.ts 的 /api/login
     databaseHooks: { user: { create: { before: async (_, c) => {
       const code = c ? cookie(c.headers ?? new Headers(), 'signup_code') : '';
-      if (c && config.signupCode && code !== config.signupCode && !invited(code)) throw new APIError('FORBIDDEN', { code: 'NEED_CODE', message: '要有註冊碼才能開帳號' });
+      if (c && c.path !== '/mail-in' && config.signupCode && code !== config.signupCode && !invited(code)) throw new APIError('FORBIDDEN', { code: 'NEED_CODE', message: '要有註冊碼才能開帳號' });
     } } } },
   });
   await (await getMigrations(auth.options)).runMigrations();
+  db.exec("delete from account where providerId='credential'"); // 以前用密碼登入，現在不用了，密碼不要留著
   const inner = (await auth.$context).internalAdapter, seen = new Map<string, User>();
   const pick = (u: any): User => ({ id: u.id, name: u.name, email: u.email, image: u.image });
 
   async function fromTailscale(login: string, name: string, image: string | null): Promise<User> {
     const had = seen.get(login); if (had) return had;
     const old = (await inner.findUserByEmail(login.toLowerCase()))?.user;
-    // 有人先用這個信箱註冊過，但沒證明過信箱是他的。Tailscale 說了算，之前那組密碼和登入都作廢
-    if (old && !old.emailVerified) { await inner.deleteUserSessions(old.id); await inner.deleteAccounts(old.id); await inner.updateUser(old.id, { emailVerified: true }); }
+    if (old && !old.emailVerified) await prove(inner, old.id);
     const u = pick(old ?? (await inner.createUser({ email: login.toLowerCase(), name: name || login.split('@')[0], image, emailVerified: true }, { method: 'tailscale' } as any)));
     seen.set(login, u); return u;
   }
@@ -58,17 +75,9 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
       const login = config.trustTailscale && !h.get('cf-ray') ? h.get('tailscale-user-login') : null;
       return login ? { user: await fromTailscale(login, unQ(h.get('tailscale-user-name') ?? ''), h.get('tailscale-user-profile-pic')), auto: true } : null;
     },
-    /** 幫自己設一組密碼：平常用 Tailscale 或 Google 進來的人，在外面才有辦法登入。原本就有密碼的要先給舊的 */
-    async setPassword(id: string, next: string, old?: string, force = false): Promise<string> {
-      if (next.length < 8 || next.length > 128) return '密碼要 8 個字以上';
-      const { password } = await auth.$context, had = await inner.findCredentialAccount(id);
-      if (had?.password && !force && !(old && (await password.verify({ hash: had.password, password: old })))) return '目前的密碼不對';
-      const hash = await password.hash(next);
-      if (had) await inner.updatePassword(id, hash); else await inner.linkAccount({ userId: id, providerId: 'credential', accountId: id, password: hash } as any);
-      return '';
-    },
-    hasPassword: async (id: string) => !!(await inner.findCredentialAccount(id))?.password,
-    forget: () => seen.clear(),
+    tickets,
+    known: async (email: string) => !!(await inner.findUserByEmail(email)),
+    async rename(id: string, name: string) { await inner.updateUser(id, { name }); seen.clear(); },
   };
 }
 export type Auth = Awaited<ReturnType<typeof makeAuth>>;

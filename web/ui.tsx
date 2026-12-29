@@ -1,12 +1,17 @@
-import { Fragment, type ReactNode } from 'react';
+import { createContext, Fragment, type ReactNode } from 'react';
 
 const PATHS = {
-  menu: 'M4 7h16M4 12h16M4 17h10', plus: 'M12 5v14M5 12h14', send: 'M12 19V5M6 11l6-6 6 6', down: 'M12 4v11M7 11l5 5 5-5M5 20h14', up: 'M12 16V5M7 9l5-5 5 5M5 20h14',
+  menu: 'M4 8h16M4 16h16', next: 'm9 5 7 7-7 7', write: 'M12 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-5M18.1 3.9a1.5 1.5 0 0 1 2.1 2.1l-8 8-3 .9.9-3z', plus: 'M12 5v14M5 12h14', send: 'M12 19V5M6 11l6-6 6 6', down: 'M12 4v11M7 11l5 5 5-5M5 20h14', up: 'M12 16V5M7 9l5-5 5 5M5 20h14',
   globe: 'M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0', x: 'M6 6l12 12M18 6 6 18', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   food: 'M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 12.5V21M17 21V3c-2 1-3 3.5-3 6.5V13h3', ride: 'M7 4h10a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2M5 11h14M9 14.5v.01M15 14.5v.01M8.5 18 7 21M15.5 18l1.5 3', stay: 'M3 19V6M3 15h18v4M21 15v-2a4 4 0 0 0-4-4h-6v6M7 12a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 7 12', fun: 'M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4zM14.5 6.5v2M14.5 11v2M14.5 15.5v2', shop: 'M6 8h12l1 12H5zM9 8V7a3 3 0 0 1 6 0v1', other: 'M5 12h.01M12 12h.01M19 12h.01', lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3', to: 'M4 12h15M13 6l6 6-6 6',
   check: 'M5 12.5 10 17l9-10', warn: 'M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.2', cal: 'M6 6h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2M4 11h16M8 3.5V8M16 3.5V8', stop: 'M8 8h8v8H8z', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 20.5c0-4 3.5-6 7.5-6s7.5 2 7.5 6', people: 'M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 19.5c0-3.5 3-5 6.5-5s6.5 1.5 6.5 5M16 4.8a3.4 3.4 0 0 1 0 6.4M18 14.9c2.2.7 3.5 2.2 3.5 4.6', grip: 'M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01', share: 'M12 15V4M8 7.5l4-4 4 4M6 11H5v9h14v-9h-1', link: 'M9 15 15 9M10 6l1-1a4.2 4.2 0 0 1 6 6l-1 1M14 18l-1 1a4.2 4.2 0 0 1-6-6l1-1',
 };
 export const Icon = ({ n }: { n: keyof typeof PATHS }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[n]} fill={n === 'stop' ? 'currentColor' : undefined} strokeWidth={n === 'other' ? 3.2 : undefined} /></svg>;
+
+/** 等待中的轉圈 */
+export const Spin = () => <svg className="spin" viewBox="0 0 24 24" aria-hidden="true">{[...Array(8)].map((_, i) => <path key={i} d="M12 3.2v4.4" transform={`rotate(${i * 45} 12 12)`} opacity={0.2 + i * 0.1} />)}</svg>;
+/** 畫面上剛跳出來的那句提示。面板打開時外面的東西讀螢幕的軟體都唸不到，所以面板裡要再放一份 */
+export const Said = createContext('');
 
 function inline(s: string): ReactNode[] {
   const out: ReactNode[] = []; let last = 0;

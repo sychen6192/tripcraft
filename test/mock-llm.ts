@@ -38,6 +38,7 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
   const script = tainanScript();
   return mockLLM([], { ...o, fallback: body => {
     const book = demoMoney(String(body.messages.at(-1)?.content ?? '')); if (book) return { text: book };
+    if (/會做什麼/.test(String(body.messages.at(-1)?.content ?? ''))) return { text: '排行程、改行程、記帳。先說要去哪、幾天。' };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
     return script[step] ?? { text: '好了。' };

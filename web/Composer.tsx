@@ -8,7 +8,10 @@ export interface ComposerProps {
 }
 export function Composer(p: ComposerProps) {
   const ta = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { const t = ta.current!; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 180) + 'px'; }, [p.value]);
+  // 跟著字數長高。分頁藏著的時候量不到，等它露出來（寬度變了）再量一次
+  const grow = () => { const t = ta.current; if (!t) return; t.style.height = 'auto'; if (t.scrollHeight) t.style.height = Math.min(t.scrollHeight, 180) + 'px'; };
+  useEffect(grow, [p.value]);
+  useEffect(() => { let w = 0; const o = new ResizeObserver(([e]) => { if (e.contentRect.width !== w) { w = e.contentRect.width; grow(); } }); o.observe(ta.current!); return () => o.disconnect(); }, []);
   useEffect(() => { if (p.focusKey) { const t = ta.current!; t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, [p.focusKey]);
   const models = p.models && p.models.list.length > 1 ? p.models : null;
   const send = () => { if (p.busy) p.onStop?.(); else if (p.value.trim()) p.onSend(p.value.trim()); };
@@ -22,7 +25,7 @@ export function Composer(p: ComposerProps) {
       <div className="r">
         {p.web && <button type="button" className="tog" aria-pressed={p.web.on} onClick={p.web.toggle}><Icon n="globe" />上網查證</button>}
         {models && <select className="pick-model" aria-label="模型" value={models.value} onChange={e => models.set(e.target.value)}>{models.list.map(m => <option key={m}>{m}</option>)}</select>}
-        <button className="go" aria-label={p.busy ? '停止' : '送出'} disabled={!p.busy && !p.value.trim()}><Icon n={p.busy ? 'stop' : 'send'} /></button>
+        <button className="go" aria-label={p.busy ? '停止' : '送出'} disabled={!p.busy && !p.value.trim()}><span><Icon n={p.busy ? 'stop' : 'send'} /></span></button>
       </div>
     </form>
   </div>;

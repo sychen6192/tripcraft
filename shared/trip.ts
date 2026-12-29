@@ -2,6 +2,7 @@
 // 所以「AI 看到的行程」和「使用者看到的行程」永遠是同一份。
 import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
+import { neat, tw } from './words.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
@@ -107,8 +108,8 @@ export const check = (t: Trip | null, today = todayISO()) => (t?.days.length ? e
 /** 檢核說的是「少了資料」，不是「互相矛盾」。自己加的站常常還沒有座標，不要當成衝突嚇人 */
 export const lacking = (e: string) => e.startsWith('缺 ');
 
-const FIELD: Record<string, string> = { lat: '座標', lng: '座標', name: '名稱', period: '時段', openingHours: '營業時間', closedDays: '公休日', leadDays: '提前天數', timezone: '時區', kind: '種類' };
-const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結只能釘座標', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };
+const FIELD: Record<string, string> = { lat: '地圖位置', lng: '地圖位置', name: '名稱', period: '時段', openingHours: '營業時間', closedDays: '公休日', leadDays: '提前天數', timezone: '時區', kind: '種類' };
+const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結可能找不到店', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };
 /** validate.js 的訊息帶欄位路徑，給模型看剛好；給使用者看要換成人話 */
 export const plain = (s: string) => s
   .replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
@@ -123,14 +124,18 @@ const BOOKED = /[訂買](好|了|完|到)|已經?[訂買]|[車機船]票|車次|
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; private today: string;
-  constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
+  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; /** 這一輪開始前的樣子 */ readonly start: Trip | null; private today: string;
+  constructor(trip: Trip | null, today = todayISO()) { this.trip = this.start = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
   /** 使用者到目前為止說過的話 */
   heard = '';
-  /** 沒人說訂了，模型卻寫「已預訂」（小模型會照抄契約裡的示範車次）。班次改放待選，車次和座位拿掉；住宿拿掉標記 */
-  guard(op: Op): Op {
-    if ('reset' in op) return { reset: true };
+  /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
+  guard(raw: Op): Op {
+    if ('reset' in raw) return { reset: true };
+    if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)) : raw.chips };
+    // 先照欄位表收好再整理，寫錯欄位名的句子才不會漏掉
+    const spec = 'insert' in raw || ('set' in raw && raw.set === 'day') ? DAY : 'set' in raw ? engine.TRIP[raw.set] : undefined, v0 = spec && 'value' in raw ? fit(raw.value, spec) : undefined;
+    const op = v0 === undefined ? raw : ({ ...raw, value: 'set' in raw && ['title', 'tips'].includes(raw.set) ? neat(v0, 'tips') : neat(v0) } as Op);
     if (!('set' in op) || BOOKED.test(this.heard)) return op;
     const v = op.value as any, list = (x: unknown) => (Array.isArray(x) ? x.filter(isObj) : []);
     if (op.set === 'transport' && list(v?.booked).length && !this.trip?.transport?.booked?.length) return { ...op, value: { ...v, booked: [], candidates: [...list(v.booked).map(({ code, note, ...x }) => x), ...list(v.candidates)] } };
@@ -158,7 +163,7 @@ export class Turn {
   /** 跑完還是沒寫滿，要老實跟使用者說 */
   get shortfall(): string {
     const have = this.trip?.days.length ?? 0;
-    return !this.idle && this.expect <= have ? '' : have ? `說好 ${this.expect} 天，模型只寫到第 ${have} 天。說「把剩下的寫完」再試一次。` : '模型說了行程，但沒有真的寫進右邊的行程頁。再試一次；常這樣的話，換大一點的模型。';
+    return !this.idle && this.expect <= have ? '' : have ? `說好 ${this.expect} 天，AI 只寫到第 ${have} 天。跟它說「把剩下的寫完」就會接著寫。` : 'AI 只用講的，沒有真的排進行程。再試一次；常這樣的話，換大一點的模型。';
   }
   get did() {
     if (!this.touched.size || !this.trip || (this.wasNew && !this.trip.days.length)) return '';

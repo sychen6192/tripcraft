@@ -1,12 +1,14 @@
-import { DefaultChatTransport, generateId, type ChatTransport, type UIMessageChunk } from 'ai/ui';
+import { generateId, type ChatTransport, type UIMessageChunk } from 'ai/ui';
 import { history, slim, textOf, type Msg } from '../shared/chat.ts';
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, todayLabel } from '../shared/prompt.ts';
 import { textTurn } from '../shared/text-turn.ts';
 import type { Trip } from '../shared/trip.ts';
+import { polish } from '../shared/words.ts';
 import { contract, guide } from './files.ts';
+import { follow } from './follow.ts';
 
-export interface Live { id: string; trip: Trip | null; model: string; web: boolean; /** 帳本的現況；還沒有行程就還不能記 */ money: Scene | null }
+export interface Live { id: string; trip: Trip | null; model: string; web: boolean; /** 帳本的現況；還沒有行程就還不能記 */ money: Scene | null; /** 這份工作在主機上的代號，和已經套用過幾個修改 */ run: { id: string; n: number } | null }
 export const samplePromise = __ARTIFACT__ ? window.claude?.use('sample').catch(() => null) ?? Promise.resolve(null) : Promise.resolve(null);
 
 const ERR: Record<string, string> = {
@@ -17,10 +19,10 @@ const ERR: Record<string, string> = {
 
 /** artifact 版的「後端」：直接問瀏覽者自己的 Claude，轉成跟伺服器一樣的串流，畫面完全不用知道差別 */
 class ArtifactTransport implements ChatTransport<Msg> {
-  private live: () => Live;
-  constructor(live: () => Live) { this.live = live; }
+  private live: () => Live; private sent: (m: Msg[]) => void;
+  constructor(live: () => Live, sent: (m: Msg[]) => void) { this.live = live; this.sent = sent; }
   async sendMessages({ messages, abortSignal }: Parameters<ChatTransport<Msg>['sendMessages']>[0]) {
-    const { trip, web, money } = this.live();
+    const { trip, web, money } = this.live(); this.sent(messages);
     return new ReadableStream<UIMessageChunk>({
       start: async c => {
         const put = (x: object) => { try { c.enqueue(x as UIMessageChunk); } catch { /* 已經停止 */ } };
@@ -46,6 +48,7 @@ class ArtifactTransport implements ChatTransport<Msg> {
             },
           });
           if (id) put({ type: 'text-end', id });
+          await polish(turn, async prompt => (await sample([{ role: 'user', content: prompt }], { cache: false, signal: abortSignal })).text, { op: data => put({ type: 'data-op', data, transient: true }), status: data => put({ type: 'data-status', data, transient: true }) }, () => !!abortSignal?.aborted);
           if (turn.did) put({ type: 'data-did', data: turn.did });
           if (turn.shortfall) put({ type: 'error', errorText: turn.shortfall });
           put({ type: 'finish' });
@@ -57,7 +60,15 @@ class ArtifactTransport implements ChatTransport<Msg> {
   async reconnectToStream() { return null; }
 }
 
-export const makeTransport = (live: () => Live): ChatTransport<Msg> => __ARTIFACT__ ? new ArtifactTransport(live)
-  : new DefaultChatTransport<Msg>({ api: './api/chat', prepareSendMessagesRequest: ({ messages }) => { const { id, trip, model, money } = live(); return { body: { messages: slim(messages, 17), id, trip, model, money } }; }, fetch: async (u, o) => {
-    const r = await fetch(u, o).catch(e => { if (o?.signal?.aborted) throw e; throw new Error('連不到主機。看一下網路或 Tailscale，連上後按「再試一次」。'); }); if (r.ok) return r; const j = await r.json().catch(() => null); throw new Error(j?.error ?? '伺服器出錯了，等一下再試。');
-  } });
+/** 自架版：請主機寫，自己只負責收。連線斷了主機還在寫，follow 會接回去。sent：送出去的那一刻，把問了什麼記下來 */
+class HostTransport implements ChatTransport<Msg> {
+  private live: () => Live; private sent: (m: Msg[]) => void; private left: () => Live['run'];
+  constructor(live: () => Live, sent: (m: Msg[]) => void, left: () => Live['run']) { this.live = live; this.sent = sent; this.left = left; }
+  async sendMessages({ messages, abortSignal: signal }: Parameters<ChatTransport<Msg>['sendMessages']>[0]) {
+    const { id, trip, model, money, run } = this.live(); this.sent(messages);
+    const body = JSON.stringify({ messages: slim(messages, 17), id, trip, model, money, run: run!.id });
+    return follow(run!.id, { signal, send: signal => fetch('./api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal }) });
+  }
+  async reconnectToStream({ abortSignal: signal }: Parameters<ChatTransport<Msg>['reconnectToStream']>[0]) { const run = this.left(); return run && follow(run.id, { signal, skip: run.n }); }
+}
+export const makeTransport = (live: () => Live, /** 送出去的那一刻 */ sent: (m: Msg[]) => void, /** 還沒收完的那一輪 */ left: () => Live['run']): ChatTransport<Msg> => (__ARTIFACT__ ? new ArtifactTransport(live, sent) : new HostTransport(live, sent, left));

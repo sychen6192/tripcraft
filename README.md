@@ -2,7 +2,7 @@
 
 # TripCraft
 
-跟 AI 說想去哪，行程就在旁邊一天一天長出來；哪一站不滿意直接講，畫面跟著改。也能自己拖拉、傳連結給朋友看、拉人一起排，路上花的錢順手記、順手分。
+跟 AI 說想去哪，行程就在旁邊一天一天長出來。哪一站不滿意直接講，畫面跟著改。也能自己拖拉、傳連結給朋友看、拉人一起排，路上花的錢順手記、順手分。
 
 AI 可以是**你自己的地端模型**，也可以整個打包成 **artifact**，讓別人用自己的 Claude 開。
 
@@ -75,15 +75,17 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 ## 它會做什麼
 
 - **一天一天寫**：寫完一天畫面就更新一天，不用等整份跑完。改行程時會捲到改過的地方。
+- **離開也會寫完**：手機切出去、鎖螢幕、換到別份行程，主機都會把那一輪寫完，回來從斷掉的地方接著看。按停止才會停。網頁被手機收掉再打開，也會回到剛才那一頁，打到一半的字還在。
 - **自己檢查**：每次修改都檢核公休日、時間順序、營業時間、交通來不來得及。有衝突直接回報給模型，要它當場修。
 - **座標用查的**：從 OpenStreetMap 查，不讓模型憑印象寫。天氣查 Open-Meteo。
 - **上網查證（選填）**：接自架的 SearXNG 或 Tavily，查營業時間和公休日。
 - **步行、開車時間也用查的**：問 OpenStreetMap 的路線服務，AI 猜得太離譜就換掉。大眾運輸查不到，維持 AI 寫的。
-- 按「改這站」「改這天」指定要動哪裡；改錯可以復原。
+- **寫得像人話**：簡體字、中國用語、半形標點、表情符號，寫進行程前都會換掉。「必訪」「充滿⋯⋯氣息」這種空話會請模型重寫一次，不想多花那幾秒就設 `LLM_POLISH=off`。
+- 每一天、每一站都有「請 AI 改」，按了再說要改什麼，它就只動那裡。改錯可以復原。
 - **不想用講的就自己來**：按「自己排」拖拉順序、改時間、搬到別天、加減景點，後面的時間會跟著挪。
 - 可以貼上現成行程，或匯入之前的檔案接著改。
 - 行程頁跟 travel-plan-tw 做出來的是同一套：每日時間軸、地圖、待辦倒數、打卡，旅途中會顯示現在和下一站。
-- 匯出單檔網頁（文字離線可讀）、`.ics` 行事曆，或發布成 artifact。
+- 可以下載成單檔網頁（文字離線可讀）和 `.ics` 行事曆。
 - 裝到手機主畫面，沒有網路也能打開看、自己改、記帳，連上再補存；請 AI 改和地圖要有網路。
 
 地端模型常見的狀況也先擋掉了：
@@ -123,19 +125,31 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 | 怎麼登入 | 要設什麼 |
 | :-- | :-- |
 | 從 Tailscale 網址進來 | 安裝腳本會設好，打開就是登入的 |
-| 信箱和密碼 | 不用設。沒有寄信的功能，忘記密碼就跑 `npm run user -- reset 信箱` 換一組 |
+| 信箱 | 填信箱，按信裡的連結就登入，沒有密碼。要先給它一個寄信的信箱，見下面 |
 | Google、LINE | 到它們的開發者後台申請，把 ID 和密鑰填進 `.env` |
+
+**寄登入信**用你自己的信箱就行。Gmail 的話，先開兩步驟驗證，到 [應用程式密碼](https://myaccount.google.com/apppasswords) 產生一組 16 碼的，填進 `.env` 再重新啟動：
+
+```bash
+MAIL_USER=你的帳號@gmail.com
+MAIL_PASS=xxxx xxxx xxxx xxxx
+```
+
+`npm run doctor` 會試著登入那個信箱，不會真的寄信。別家信箱多填一個 `MAIL_HOST`。
+
+信裡還有一組 6 位數。裝在 iPhone 主畫面的 app 跟 Safari 的登入是分開的，連結會開到 Safari 去，這時候輸入數字就好。不想設定寄信，跑 `npm run user -- link 信箱` 印出一個登入連結，自己傳給他。
 
 **放到公開網址**（例如 Cloudflare Tunnel）讓朋友也能用，`.env` 至少要設這幾個，不然誰都能用你的模型：
 
 ```bash
 LOGIN=required            # 登入才能請 AI 排
-SIGNUP_CODE=自己想一個     # 開帳號要填，拿邀請連結來的人不用
+SIGNUP_CODE=自己想一個     # 第一次登入要填，拿邀請連結來的人不用
 DAILY_LIMIT=30            # 每人每天請 AI 幾次
 PUBLIC_URL=https://你的網址
+# MAIL_USER、MAIL_PASS 也要填，朋友才收得到登入信
 ```
 
-同一時間只服務一個人，後面的會看到前面還有幾個人在排；模型撐得住就調高 `LLM_CONCURRENCY`。
+同一時間只寫一份，後面的會看到前面還有幾份在排。模型撐得住就調高 `LLM_CONCURRENCY`。
 
 **資料都在 `data/`**（Docker 是名叫 `data` 的 volume），一個 SQLite 檔，每天自動備份、留 14 份。要還原：
 
@@ -147,10 +161,9 @@ systemctl --user start tripcraft
 
 ## 部署成 artifact
 
-- **整個 app**：`npm run build:artifact` 產出一個 HTML，丟給 Claude 發布。不用主機，打開的人用自己的 Claude。
-- **一份行程**：在 app 裡按「分享 → 發布成 artifact」。
+`npm run build:artifact` 產出一個 HTML，丟給 Claude 發布。不用主機，打開的人用自己的 Claude。
 
-做法和兩者的差別見 [ARTIFACT.md](ARTIFACT.md)。不想自己 build，[每次 CI](../../actions/workflows/ci.yml) 都有附打包好的檔案。
+做法和跟自架版的差別見 [ARTIFACT.md](ARTIFACT.md)。不想自己 build，[每次 CI](../../actions/workflows/ci.yml) 都有附打包好的檔案。
 
 ## 架構
 
@@ -172,13 +185,15 @@ systemctl --user start tripcraft
 
 **同步和一起編輯也是它。** 瀏覽器先套用再把 `Op` 送上去，伺服器照收到的順序套在最新那份、版號加一，再廣播給其他開著的人（`web/cloud.ts`、`server/trips.ts`）。
 
+**寫的是主機，手機只是在看。** 一輪對話開始後就跟連線脫鉤，寫出來的東西先記在主機（`server/runs.ts`），手機斷線、重新整理，都從收到的那一段接著拿（`web/follow.ts`）。主機重開就沒了，畫面會請你再試一次。
+
 **帳是另外一份。** 一筆一張卡片，兩邊都改過就留晚改的那張，不走 `Op`（`shared/money.ts`、`server/money.ts`）。所以復原行程、分享行程、把行程給 AI 看，都碰不到帳。
 
 | 目錄 | 內容 |
 | :-- | :-- |
 | `shared/` | 行程狀態、檢核、記帳的算法、給模型的規則、文字協定。純函式，前後端共用。工具參數的格式從 skill 的欄位表產生，不另外列 |
-| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），還有 `doctor`、`try`、`hear`、`user` |
-| `web/` | React 前端。兩種部署的差別在 `transport.ts`、`platform.ts`、`cloud.ts` |
+| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），寄登入信，還有 `doctor`、`try`、`hear`、`user` |
+| `web/` | React 前端。兩種部署的差別在 `transport.ts`、`platform.ts`，還有只給自架版的 `follow.ts`、`cloud.ts` |
 | `skill/` | [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔：版面、頁面腳本、檢核、行事曆、資料契約。用 `npm run sync:skill` 更新，不要手改 |
 
 ## 參考了哪些專案
@@ -192,13 +207,12 @@ systemctl --user start tripcraft
 | [Better Auth](https://github.com/better-auth/better-auth) | 27.8k 星（4 月） | 直接用：帳號、登入、Google 和 LINE |
 | [TREK](https://github.com/mauriceboe/TREK) | 15.4k 星 | 自架行程規劃裡查到星數最高的。借它的地圖與天氣來源、AI 改完可以復原。它是 AGPL，這裡沒有用到它的程式碼 |
 
-**該不該直接用 TREK？** 要打包清單、旅行日誌，用它，它也能接 OpenAI 相容的端點。TripCraft 小很多，換到的是台灣在地的規則（公休撞期、高鐵早鳥、夜市開市日）、單檔離線行程頁，還有能丟成 artifact。
+**該不該直接用 TREK？** 要打包清單、旅行日誌就用它，它也能接 OpenAI 相容的端點。TripCraft 小很多，有的是台灣在地的規則（公休撞期、高鐵早鳥、夜市開市日）、單檔離線行程頁，還有 artifact 版。
 
 ## 還沒有的
 
 - 不查即時票價、不代訂，也沒有接大眾運輸的時刻表。
 - 記帳不能拍收據，也不接信用卡和電子發票。
-- 不會寄信，所以沒有信箱驗證和「忘記密碼」信。
 - 地點和路線都用公用的免費服務，每秒一次。很多人一起用請自架，設 `NOMINATIM_URL`、`OSRM_URL`。
 
 ## 開發
@@ -213,4 +227,4 @@ npm run test:e2e      # 開瀏覽器把兩種部署各走一遍（先 build 和 
 
 ## 授權
 
-MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。行程頁的圖示是 Lucide（ISC），授權全文在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。
+MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。行程頁的圖示是 Lucide（ISC），授權全文在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。用字的規矩來自 speak-human-tw（MIT），簡繁對照來自 OpenCC（Apache-2.0），見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。畫面的顏色、字級和元件寫在 [DESIGN.md](DESIGN.md)。

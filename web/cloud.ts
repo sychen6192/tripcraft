@@ -6,11 +6,11 @@ import { hooks, ls, store, type Rec } from './store.ts';
 
 export interface Person { id: string; name: string; image?: string | null; role?: 'owner' | 'edit' }
 export interface Me extends Person { email: string }
-export interface LoginConf { required: boolean; code: boolean; google: boolean; line: boolean; url: string | null; share: string | null }
-interface State { me: Me | null; /** 從 Tailscale 進來，不用也不能登出 */ auto: boolean; password: boolean; conf: LoginConf | null; ready: boolean }
+export interface LoginConf { required: boolean; /** 寄得出登入信 */ mail: boolean; google: boolean; line: boolean; url: string | null; share: string | null }
+interface State { me: Me | null; /** 從 Tailscale 進來，不用也不能登出 */ auto: boolean; conf: LoginConf | null; ready: boolean }
 interface Full { id: string; rev: number; at: number; trip: Trip; chatAt: number; messages: Msg[]; chips: string[]; role: 'owner' | 'edit' }
 
-let state: State = { me: null, auto: false, password: false, conf: null, ready: false }; const subs = new Set<() => void>();
+let state: State = { me: null, auto: false, conf: null, ready: false }; const subs = new Set<() => void>();
 const set = (x: Partial<State>) => { state = { ...state, ...x }; subs.forEach(f => f()); };
 export const useCloud = () => useSyncExternalStore(f => (subs.add(f), () => subs.delete(f)), () => state);
 let met = false;
@@ -24,8 +24,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
   const j = await r.json().catch(() => null); if (!r.ok) throw new Failed(j?.error ?? SAY[j?.code] ?? (r.status === 429 ? '試太多次了，等一分鐘再來' : j?.message) ?? '伺服器出錯了，等一下再試', r.status, j?.code); return j;
 }
 const SAY: Record<string, string> = {
-  INVALID_EMAIL_OR_PASSWORD: '信箱或密碼不對', USER_ALREADY_EXISTS: '這個信箱已經有帳號了，直接登入就好', USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: '這個信箱已經有帳號了，直接登入就好',
-  PASSWORD_TOO_SHORT: '密碼要 8 個字以上', PASSWORD_TOO_LONG: '密碼太長了', INVALID_EMAIL: '信箱格式不對', NEED_CODE: '註冊碼不對。跟管理這個網站的人要',
+  CODE_BAD: '數字不對', CODE_OLD: '這組數字過期了，再寄一次', LINK_OLD: '登入連結過期了，再寄一次',
 };
 
 /** 帳本的那一半在 money.ts，由它掛上來：上了雲端、連上了、別人記了一筆、對一次、登出 */
@@ -36,19 +35,24 @@ const ME = 'tpw:me', kept = (): Me | null => { try { return JSON.parse(ls.get(ME
 /** conf 是 null 代表這個網站沒開帳號功能；undefined 是連不上，先當作還是原本那個人，離線改的才記得要補上去 */
 export async function hello(conf: LoginConf | null | undefined) {
   if (conf === undefined) return set({ me: kept(), ready: true });
-  met = true; set({ conf }); if (!conf) return set({ ready: true });
-  const m = await api<{ user: Me | null; auto?: boolean; password?: boolean }>('me').catch(() => null);
-  if (!m) set({ me: kept() }); else { if (m.user) ls.set(ME, JSON.stringify(m.user)); else ls.del(ME); set({ me: m.user, auto: !!m.auto, password: !!m.password }); if (m.user) await pull().catch(() => {}); }
+  met = true; if (!conf) return set({ conf, ready: true });
+  const m = await api<{ user: Me | null; auto?: boolean }>('me').catch(() => null);
+  if (!m) set({ conf, me: kept() }); else { if (m.user) ls.set(ME, JSON.stringify(m.user)); else ls.del(ME); set({ conf, me: m.user, auto: !!m.auto }); if (m.user) await pull().catch(() => {}); }
   set({ ready: true });
 }
 const code = (s: string) => { document.cookie = `signup_code=${encodeURIComponent(s)}; path=/; max-age=900; samesite=lax`; };
-export async function enter(o: { mode: 'in' | 'up'; email: string; password: string; name: string; code: string }) {
-  if (o.mode === 'up') { if (o.code) code(o.code); await api('auth/sign-up/email', 'POST', { name: o.name, email: o.email, password: o.password }); } else await api('auth/sign-in/email', 'POST', { email: o.email, password: o.password });
-  await hello(state.conf);
-}
+/** 剛寄出去、還沒登入的那個信箱。iPhone 去收信再回來，網頁常常已經重開了，要接得回輸入數字那一步 */
+const SENT = 'tpw:sent';
+export const sent = { get(): string { const [at, email] = (ls.get(SENT) ?? '').split(' '); return Date.now() - Number(at) < 15 * 60_000 ? email ?? '' : ''; }, clear: () => ls.del(SENT) };
+/** 寄登入信，回傳幾秒後可以再寄。code 是註冊碼，join 是手上的邀請連結 */
+export async function mailMe(email: string, o: { code?: string; join?: string }): Promise<number> { const { wait } = await api<{ wait: number }>('login', 'POST', { email, ...o }); ls.set(SENT, `${Date.now()} ${email}`); return wait; }
+/** 用信裡的連結或數字登入 */
+export async function enter(o: { token: string } | { email: string; code: string }) { await api('auth/mail-in', 'POST', o); sent.clear(); await hello(state.conf); }
+export async function rename(name: string) { await api('me', 'POST', { name }); await hello(state.conf); }
+// 在別的分頁按了登入信的連結，這一頁也跟著登入
+addEventListener('storage', e => { if (e.key === ME && e.newValue && !state.me && state.conf) void hello(state.conf); });
 export async function social(provider: 'google' | 'line', invite: string) { if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); location.href = r.url; }
-export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); if (state.me) books.left(state.me.id); ls.del(ME); set({ me: null, auto: false, password: false }); }
-export async function savePassword(next: string, old: string) { await api('me/password', 'POST', { next, old }); set({ password: true }); }
+export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); if (state.me) books.left(state.me.id); ls.del(ME); set({ me: null, auto: false }); }
 
 // —— 對一次雲端：比較新的拿下來，還沒上去的送上去 ——
 const GONE = 'tpw:gone', gone = (): string[] => { try { return JSON.parse(ls.get(GONE) ?? '[]'); } catch { return []; } };
@@ -67,7 +71,7 @@ async function sync(): Promise<number> {
     if (r.rev && !have.has(r.id)) store.drop(r.id); // 在別的裝置刪掉了，或被移出共編
     else if (!r.rev && r.trip?.days.length && r.id !== open?.id) { await create(r).then(() => up++, e => { if (e.status === 0) throw e; }); }
   }
-  for (const m of list) { const f = fresh.get(m.id), old = store.get(m.id); if (f && m.id !== open?.id) store.put({ ...full(f), role: m.role, by: m.by, others: m.others }); else if (old) store.put({ ...old, role: m.role, by: m.by, others: m.others }); }
+  for (const m of list) { const f = fresh.get(m.id), old = store.get(m.id); if (f && m.id !== open?.id) store.put({ ...full(f), role: m.role, by: m.by, others: m.others, ...(old?.run && { run: old.run, messages: old.messages }) }); else if (old) store.put({ ...old, role: m.role, by: m.by, others: m.others }); }
   if (open) {
     const f = fresh.get(open.id), r = store.get(open.id);
     if (f && r && f.chatAt > (r.chatAt ?? 0)) { store.put({ ...r, chatAt: f.chatAt, messages: f.messages, chips: f.chips }); open.talked(f.messages, f.chips); }

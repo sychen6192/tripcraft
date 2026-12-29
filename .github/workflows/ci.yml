@@ -43,7 +43,7 @@ jobs:
       - name: 帳號、行程、記的帳在容器重建後還在
         run: |
           api() { curl -sf -b jar -c jar -H 'content-type: application/json' "$@"; }
-          api localhost:8787/api/auth/sign-up/email -d '{"name":"小明","email":"ming@example.com","password":"correct horse"}' >/dev/null
+          api localhost:8787/api/auth/mail-in -d "{\"token\":\"$(docker exec app node server/user.ts link ming@example.com | sed -n 's/.*#in=//p')\"}" >/dev/null
           api -X PUT localhost:8787/api/trips/docker1 -d '{"trip":{"days":[{"title":"第一天在台南","slots":[]}]}}'
           api localhost:8787/api/trips/docker1/money -d '{"rows":[{"k":"cost","id":"c_ci","name":"牛肉湯","amt":180,"cur":"TWD","date":"2027-03-05","by":"p_1","to":["p_1"],"m":1}]}' >/dev/null
           docker rm -f app && docker run -d --name app -p 8787:8787 -v data:/data -e LLM_BASE_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none tripcraft

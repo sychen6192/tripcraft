@@ -1,31 +1,39 @@
 // 行程頁：版面、內文、頁面腳本都直接用 skill 的原檔，關在 shadow root 裡，跟外殼互不干擾。
 import runPage from '../skill/assets/page.js?page';
 import { engine, type Point } from '../shared/engine.ts';
-import type { Trip } from '../shared/trip.ts';
-import { template } from './files.ts';
+import { withFallback } from '../shared/look.ts';
+import { todayISO, type Trip } from '../shared/trip.ts';
+import { look, template } from './files.ts';
 import { ls, PAGE_KEY } from './store.ts';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; onIcs: (() => void) | null }
-export interface Section { label: string; sel: string }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 改日期、換顏色 */ onLook(): void; onIcs: (() => void) | null }
+export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 const EXTRA = `
+:host([data-theme]){color-scheme:inherit}
 .cq{container:trip/inline-size;background:var(--bg);min-height:100%}
 .nav,.skip,.foot{display:none}
-.hero{padding-top:26px;padding-bottom:32px}
+.hero{padding-top:22px}.wrap{padding-bottom:48px}
 .map-box{top:16px}
-.day,.sec,.stop,.map-box{scroll-margin-top:14px}
-.ed{font-size:15px;font-weight:700;line-height:1.3;color:var(--accent);background:var(--accent-soft);border-radius:999px;min-height:42px;padding:4px 14px}
-.day__date{flex-grow:1}.eds{display:flex;gap:6px}.eds .ed{font-size:14px;padding:4px 12px}.day__progress{margin-left:0}
-.flash{outline:3px solid transparent;outline-offset:8px;border-radius:var(--radius);animation:flash 2.2s ease-out}
-@keyframes flash{0%,45%{outline-color:var(--accent)}100%{outline-color:transparent}}
-.soon{border:2px dashed var(--border);border-radius:var(--radius);padding:18px 16px;color:var(--text-dim);margin-top:20px;font-weight:700}
-.eg{background:var(--accent-soft);border-radius:var(--radius);padding:10px 14px;font-size:14px;margin-top:20px}
+.day,.sec,.stop,.map-box{scroll-margin-top:12px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.acts .btn{margin-top:0;background:var(--bg-card)}
+.ed{min-height:44px;padding:4px 15px;border-radius:999px;background:var(--bg-card);color:var(--accent);font-size:15px;font-weight:600;line-height:1.3}.links .ed{background:var(--fill)}
+@media (hover:hover){.ed:hover,.acts .btn:hover{background:var(--border)}}.ed:active,.btn:active{opacity:.55}
+.day__date{flex-grow:1}.eds{order:1;display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.eds .day__route{padding:4px 15px;border-radius:999px;background:var(--bg-card)}.day__progress{margin-left:0}
+@container trip (min-width:560px){.eds{order:0;margin-top:0}}
+.flash{border-radius:var(--radius);animation:flash 1.8s ease-out}
+@keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
+.soon{margin-top:20px;padding:16px;border-radius:var(--radius);background:var(--bg-card);color:var(--text-dim);font-weight:600}
+.eg{margin-top:18px;color:var(--text-dim);font-size:15px}
 .broken{padding:24px 16px}`;
 // 樣板是給整頁用的：html、body 換成這裡的外框，看視窗寬度的改成看行程欄的寬度
 const scope = (css: string) => css
   .replace(/:root\s*\{/g, ':host{').replace(/html\[data-theme="(\w+)"\]/g, ':host([data-theme="$1"])').replace(/html\[data-theme\]/g, ':host').replace(/html:not\(\.js\)/g, ':host(:not(.js))')
   .replace(/(^|[\s}])html\s*\{/g, '$1:host{').replace(/(^|[\s}])body\s*\{/g, '$1.body{')
   .replace(/@media\s*\(min-width:/g, '@container trip (min-width:');
+// 樣板裡每種配色的寫法比較具體，這份要一樣具體才蓋得過去
+const LOOK = scope(withFallback(look).replace(/html\[data-theme\]/g, ':host([data-theme])'));
 const WIDE = 1024; // 樣板切成左右兩欄的寬度
 
 // skill 挑的圖磚載不到（或那一帶要向量圖，這裡沒帶）時的退路
@@ -37,7 +45,7 @@ export class TripView {
   private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null;
   constructor(host: HTMLElement) {
     this.host = host; this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-    this.root.innerHTML = `<style>${scope(/<style>([\s\S]*?)<\/style>/.exec(template)![1])}${EXTRA}</style><div class="cq"><div class="body"></div></div>`;
+    this.root.innerHTML = `<style>${scope(/<style>([\s\S]*?)<\/style>/.exec(template)![1])}${LOOK}${EXTRA}</style><div class="cq"><div class="body"></div></div>`;
     // 頁內連結要自己捲：瀏覽器找不到 shadow root 裡的錨點
     this.root.addEventListener('click', e => {
       const a = (e.target as Element).closest('a'), to = a?.getAttribute('href') ?? '';
@@ -51,11 +59,16 @@ export class TripView {
   go(sel: string) { this.q(sel)?.scrollIntoView({ block: 'start' }); }
   /** 頁面上有哪些區塊可以跳，照頁內導覽的順序 */
   sections(): Section[] {
-    const all = [{ label: '頁首', sel: '.hero' }, ...this.qa('.nav a').map(a => ({ label: a.textContent!, sel: a.getAttribute('href')! }))], day = all.findIndex(s => s.sel === '#day-1');
+    const today = todayISO(), all: Section[] = [{ label: '頁首', sel: '.hero' }, ...this.qa('.nav a').map(a => { const sel = a.getAttribute('href')!, on = this.q(sel)?.dataset.date === today; return { label: a.textContent!, sel, ...(on && { today: true }) }; })], day = all.findIndex(s => s.sel === '#day-1');
     if (this.q('#map-sec') && day > 0) all.splice(day, 0, { label: '地圖', sel: '#map-sec' });
     return all.slice(1);
   }
-  /** 捲到剛改過的地方並框一下，讓人一眼看到 AI 動了哪裡 */
+  /** 現在讀到哪一塊 */
+  at(list: Section[]): string {
+    const box = this.host.parentElement!, top = box.getBoundingClientRect().top + 72; if (box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) return list.at(-1)?.sel ?? '';
+    return list.findLast(s => { const n = this.q(s.sel); return n && n.getBoundingClientRect().top <= top; })?.sel ?? list[0]?.sel ?? '';
+  }
+  /** 捲到剛改過的地方並標一下，讓人一眼看到 AI 動了哪裡 */
   flash(sel: string, i = 0) {
     const el = this.qa(sel)[i]; if (!el) return;
     const box = this.host.parentElement!.getBoundingClientRect(), y = el.getBoundingClientRect().top;
@@ -68,8 +81,9 @@ export class TripView {
     // 記住正在看哪一天，上方長出新區塊時畫面才不會跳
     const at = this.qa('.day').map((d, i) => [i, d.getBoundingClientRect().top - top]).filter(([, y]) => y < 200).at(-1);
     this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.stop();
-    try { body.innerHTML = engine.pageBody(t); } catch (e) { console.error(e); body.replaceChildren(make('p', 'broken', '這份行程有欄位壞掉，畫不出來。跟 AI 說「重新整理行程資料」試試。')); return; }
-    const wrap = this.q('.wrap')!, ics = this.q('.btn--hero'); if (ics) ics.hidden = !o.onIcs;
+    try { body.innerHTML = engine.pageBody(t).replace(/<main\b/, '<div').replace('</main>', '</div>'); /* 一頁只能有一個 main，外殼已經有了 */ } catch (e) { console.error(e); body.replaceChildren(make('p', 'broken', '這份行程有欄位壞掉，畫不出來。跟 AI 說「重新整理行程資料」試試。')); return; }
+    const wrap = this.q('.wrap')!, ics = this.q('.btn--hero'), acts = make('div', 'acts'); if (ics) ics.hidden = !o.onIcs;
+    if (ics) acts.append(ics); if (!o.busy) acts.append(make('button', 'btn', '改日期、換顏色', () => o.onLook())); this.q('.hero__in')?.append(acts);
     if (o.example) wrap.prepend(make('p', 'eg', '範例行程，內容是示範用的，不要直接照著走。'));
     if (__ARTIFACT__) this.qa('.photo, .map-note .js-only').forEach(n => n.remove()); // 這裡不能載外部圖片和圖磚
     if (o.busy && o.expect > t.days.length) {
@@ -78,8 +92,8 @@ export class TripView {
     }
     this.qa('.day').forEach((d, i) => {
       const name = `第 ${i + 1} 天`;
-      const two = make('div', 'eds'); two.append(make('button', 'ed', '改這天', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); d.querySelector('.day__date')?.after(two);
-      d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '改這站', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
+      const two = make('div', 'eds'); two.append(make('button', 'ed', '請 AI 改', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); const way = d.querySelector('.day__route'); if (way) two.prepend(way); d.querySelector('.day__date')?.after(two);
+      d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '請 AI 改', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
     });
     this.script(t, o);
     if (at) { const d = this.qa('.day')[at[0]]; if (d) scroller.scrollTop += d.getBoundingClientRect().top - top - at[1]; }

@@ -4,12 +4,12 @@ import test, { before } from 'node:test';
 import type { Cost, Row } from '../shared/money.ts';
 import { mockLLM, sample, type Mock } from './mock-llm.ts';
 
-let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, asked: string[] = [], down = false; const day = new Date().toISOString().slice(0, 10);
+let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, tickets: import('../server/ticket.ts').Tickets, asked: string[] = [], down = false; const day = new Date().toISOString().slice(0, 10);
 const bank = createServer((q, s) => { asked.push(q.url!); if (down) return s.writeHead(503).end('x'); const cur = q.url!.split('/')[3]; if (cur === 'ZZZ') return s.writeHead(422).end('{"status":422}'); s.setHeader('content-type', 'application/json'); s.end(JSON.stringify({ date: day, base: cur, quote: 'TWD', rate: { JPY: 0.2037, KRW: 0.0231 }[cur] ?? 32.5 })); });
 before(async () => {
   await new Promise<void>(r => bank.listen(0, '127.0.0.1', r)); llm = await mockLLM();
   Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'off', RATES_URL: `http://127.0.0.1:${(bank.address() as any).port}` });
-  const { openDB } = await import('../server/db.ts'); app = await (await import('../server/app.ts')).createApp({ db: openDB(':memory:'), dir: ':memory:' });
+  const db = (await import('../server/db.ts')).openDB(':memory:'); app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' }); tickets = (await import('../server/ticket.ts')).makeTickets(db);
 });
 test.after(async () => { await llm.close(); bank.closeAllConnections(); bank.close(); });
 
@@ -20,8 +20,8 @@ async function call(me: Me | null, method: string, path: string, body?: unknown)
   let json: any = null; try { json = JSON.parse(text); } catch { /* 不是 JSON */ } return { status: r.status, json, text };
 }
 async function signUp(name: string): Promise<Me> {
-  const r = await app.fetch(new Request(at + '/api/auth/sign-up/email', { method: 'POST', headers: { 'content-type': 'application/json', origin: at, 'x-forwarded-for': '10.0.1.' + ++n }, body: JSON.stringify({ name, email: `m${n}@example.com`, password: 'correct horse' }) }));
-  const cookie = r.headers.get('set-cookie')!.split(';')[0]; return { cookie, id: (await call({ cookie, id: '' }, 'GET', '/api/me')).json.user.id };
+  const r = await app.fetch(new Request(at + '/api/auth/mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: at, 'x-forwarded-for': '10.0.1.' + ++n }, body: JSON.stringify({ token: tickets.give(`m${n}@example.com`).token }) }));
+  const cookie = r.headers.get('set-cookie')!.split(';')[0]; await call({ cookie, id: '' }, 'POST', '/api/me', { name }); return { cookie, id: (await call({ cookie, id: '' }, 'GET', '/api/me')).json.user.id };
 }
 const cost = (id: string, by: string, to: string[], x: Partial<Cost> = {}) => ({ k: 'cost', id, name: '晚餐', amt: 900, cur: 'TWD', rate: 1, date: '2027-03-13', cat: 'food', by, to, at: 1, m: Date.now(), ...x });
 /** 小明的行程，小美一起編 */
@@ -38,6 +38,10 @@ test('帳本：共編的人自動在名單裡；自己的帳別人看不到，�
   await call(mei, 'POST', url, { rows: [cost('c2', mei.id, [mei.id], { name: '亂改', m: Date.now() + 9999 }), { id: 'c2', gone: true, m: Date.now() + 9999 }] }); assert.ok(names((await call(ming, 'GET', url)).json.rows).includes('秘密禮物'));
   const { token } = (await call(ming, 'POST', '/api/trips/led-one/share', { role: 'view' })).json.links.view; for (const p of ['/t/' + token, '/api/copy/' + token, '/api/trips/led-one']) assert.doesNotMatch((await call(p.startsWith('/api/trips') ? ming : null, 'GET', p)).text, /燒肉|秘密禮物|23456/, p);
   assert.equal((await call(await signUp('路人'), 'GET', url)).status, 404); assert.equal((await call(null, 'GET', url)).status, 401); assert.equal((await call(ming, 'POST', url, { rows: [] })).status, 400);
+});
+test('改了名字，帳本上的也跟著改', async () => {
+  const { ming, mei, url } = await pair('led-name'), n = (await call(ming, 'GET', url)).json.n; await call(mei, 'POST', '/api/me', { name: '小美美' });
+  assert.deepEqual(names((await call(ming, 'GET', `${url}?since=${n}`)).json.rows), ['@小美美']); assert.deepEqual(names((await call(ming, 'GET', url)).json.rows), ['@小明', '@小美美']);
 });
 test('帳本：改得晚的算數；刪掉的別台裝置也會知道；改成自己的，別人那邊就消失', async () => {
   const { ming, mei, url } = await pair('led-two'), t = Date.now(); await call(ming, 'POST', url, { rows: [cost('c1', ming.id, [ming.id, mei.id], { m: t }), cost('c3', ming.id, [ming.id, mei.id], { name: '門票', m: t })] });

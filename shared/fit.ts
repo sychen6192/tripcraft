@@ -35,7 +35,7 @@ export function fit(v: unknown, spec: Spec): any {
 }
 
 const HINT: Record<string, string> = {
-  time: '24 小時制，起訖都寫，例如 09:00–10:30', lat: 'WGS-84，小數四位', review: '一兩句，到了要看什麼',
+  time: '24 小時制，起訖都寫，例如 09:00–10:30', lat: 'WGS-84，小數四位', review: '一兩句：到了看什麼、吃什麼、要注意什麼。不寫「必訪」「充滿氣息」這種空話',
   openingHours: '例如 08:30–17:30；沒有限制寫 全天開放', closedDays: '例如 週一休；查過沒有公休寫 無休，沒查到寫 公休待確認',
   hours: '營業時間和公休，例如 11:00–20:00，週二休', stay: '今晚住哪，還沒訂就寫片區', slots: '2 到 4 個，依時間先後',
 };

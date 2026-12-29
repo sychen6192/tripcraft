@@ -1,7 +1,8 @@
 import { getToolName, isToolUIPart } from 'ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import { costOf, didOf, textOf, type Msg } from '../shared/chat.ts';
-import { Markdown } from './ui.tsx';
+import type { Trip } from '../shared/trip.ts';
+import { Icon, Markdown, Spin } from './ui.tsx';
 
 const SECTION: Record<string, string> = { preTrip: '行前須知', transport: '交通票券', hotelAreas: '住宿', budget: '預算', reminders: '待辦', tips: '提醒' };
 /** 從最後一個 part 看 agent 現在在做什麼 */
@@ -20,31 +21,39 @@ function doing(m: Msg | undefined, status: string): string {
   }
   return status || '正在想';
 }
+/** 這一輪改了什麼：第一次是「排好了，3 天、9 個點」，之後是「改了第 2 天、預算」 */
+const tell = (did: string) => did && (/^完整行程/.test(did) ? did.replace(/^完整行程（(.+)）$/, '排好了，$1') : `改了${did}`);
 function Waiting({ label }: { label: string }) {
   const [s, set] = useState(0);
   useEffect(() => { const t = setInterval(() => set(x => x + 1), 1000); return () => clearInterval(t); }, []);
-  return <div className="wait"><i /><span>{label}{s > 4 ? `（${s} 秒）` : ''}</span></div>;
+  return <div className="wait"><Spin /><span>{label}{s > 4 && <small>{s} 秒</small>}</span></div>;
+}
+/** 第一次排的時候，手機看不到旁邊的行程頁，在這裡看它一天一天長出來 */
+function Growing({ trip, total }: { trip: Trip; total: number }) {
+  return <ol className="grow">{Array.from({ length: total }, (_, i) => { const d = trip.days[i]; return <li key={i} className={d ? 'done' : i === trip.days.length ? 'on' : ''}><span className="n">{d ? <Icon n="check" /> : i + 1}</span><span className="t"><b>第 {i + 1} 天</b>{d && <small>{d.slots.map(s => s.name).filter(Boolean).join('、')}</small>}</span></li>; })}</ol>;
 }
 
-export function Log(p: { messages: Msg[]; busy: boolean; status: string; error?: string; intro?: string; wide: boolean; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; onRetry(): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
-  const box = useRef<HTMLOListElement>(null), stick = useRef(true);
+export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; onRetry(): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
+  const box = useRef<HTMLDivElement>(null), stick = useRef(true);
   const n = p.messages.length;
   useEffect(() => { stick.current = true; }, [n]);
   useEffect(() => { const b = box.current!; if (stick.current) b.scrollTop = b.scrollHeight; });
-  const last = p.messages.at(-1);
-  return <ol className="log scroll-y" ref={box} aria-live="polite" onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 90; }}>
+  const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
+  // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
+  const loud = p.busy ? label : last?.role === 'assistant' ? [textOf(last), tell(didOf(last)), costOf(last)].filter(Boolean).join('。') : '';
+  return <div className="scroll-y" ref={box} onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 90; }}><ol className="log">
     {p.intro && !n && <li className="bot"><div className="txt"><p>{p.intro}</p></div></li>}
     {p.messages.map(m => {
       const text = textOf(m), did = didOf(m), cost = costOf(m), src = m.parts.filter(x => x.type === 'source-url').filter(s => /^https?:\/\//i.test(s.url));
       if (m.role === 'user') return <li key={m.id} className="user"><div className="txt">{text}</div></li>;
       return <li key={m.id} className="bot">
         {text && <div className="txt"><Markdown text={text} /></div>}
-        {did && <div className="did"><span>行程已更新：{did}</span>{!p.wide && <button type="button" onClick={p.onSeeTrip}>看行程</button>}{p.undoable.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUndo(m.id)}>復原</button>}</div>}
+        {did && <div className="did"><span>{tell(did)}</span>{!p.wide && <button type="button" className={m === last ? 'see' : ''} onClick={p.onSeeTrip}>看行程</button>}{p.undoable.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUndo(m.id)}>復原</button>}</div>}
         {cost && <div className="did cost"><span>{cost.split('\n').map((s, i) => <span key={i}>{s}</span>)}</span><button type="button" onClick={p.onSeeMoney}>看帳</button>{p.unbook.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUnbook(m.id)}>復原</button>}</div>}
         {src.length > 0 && <details className="src"><summary>查了 {src.length} 個網頁</summary><ul>{src.map(s => <li key={s.sourceId}><a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a></li>)}</ul></details>}
       </li>;
     })}
-    {p.busy && <li className="bot"><Waiting label={doing(last, p.status)} /></li>}
-    {p.error && <li className="bot"><p className="bad">{p.error}</p><div className="did"><span>剛才那句還沒處理完</span><button type="button" onClick={p.onRetry}>再試一次</button></div></li>}
-  </ol>;
+    {p.busy && <li className="bot">{p.growing && <Growing {...p.growing} />}<Waiting label={label} /></li>}
+    {p.error && <li className="bot"><p className="bad" role="alert">{p.error}</p><button className="btn retry" type="button" onClick={p.onRetry}>再試一次</button></li>}
+  </ol><p className="sr" role="status">{loud}</p></div>;
 }

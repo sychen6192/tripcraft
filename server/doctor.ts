@@ -2,9 +2,10 @@
 // 全部走串流，跟 app 實際的用法一樣：有些推論伺服器非串流正常，一串流 tool call 就壞。
 import { isStepCount, streamText, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
-import { explain, rules } from './agent.ts';
+import { DOWN, explain, rules } from './agent.ts';
 import { canSearch, config } from './config.ts';
 import { hear, SAYINGS } from './hear.ts';
+import { canMail, tryMail } from './mail.ts';
 import { getModel, listModels, pickModel } from './model.ts';
 import { rateOf } from './rates.ts';
 import { legs } from './route.ts';
@@ -12,6 +13,7 @@ import { webSearch } from './search.ts';
 
 const line = (ok: boolean | null, name: string, note = '') => console.log(`${ok === null ? '－' : ok ? '✓' : '✗'} ${name}${note ? '　' + note : ''}`);
 console.error = () => {}; // 錯誤下面會用人話講
+const human = (e: unknown) => { const s = explain(e); return s === DOWN ? '問到一半斷線。看推論伺服器的紀錄' : s; };
 
 console.log(`端點 ${config.baseURL}`);
 const ids = await listModels(), id = await pickModel(process.argv[2]);
@@ -35,7 +37,7 @@ try {
   line(true, '串流', `首字 ${(r.first / 1000).toFixed(1)} 秒，全部 ${(r.all / 1000).toFixed(1)} 秒`);
   leak = r.text.includes('</think>');
   if (leak) line(false, '思考內容', '混在回覆裡。app 會自己學著藏起來，但第一次還是看得到；在 .env 加 LLM_THINK_PREFILLED=1 就乾淨了');
-} catch (e) { line(false, '串流', explain(e)); process.exit(1); }
+} catch (e) { line(false, '串流', human(e)); process.exit(1); }
 
 // 巢狀資料的 tool call：這個 app 最吃的能力
 let good = 0, why = ''; const N = 3;
@@ -44,7 +46,7 @@ for (let i = 0; i < N; i++) try {
   await ask('用 set_day 工具寫入第 2 天，放兩個台南的景點，附座標。', { set_day: tool({
     description: '寫入第 n 天', inputSchema: z.object({ n: z.number(), day: z.object({ slots: z.array(z.object({ name: z.string(), lat: z.number(), lng: z.number() })) }) }), execute: x => { got = x; return { ok: true }; } }) });
   if (got?.n === 2 && got.day.slots.length === 2) good++; else why ||= got ? '內容不對' : '沒有呼叫工具，或參數格式不對';
-} catch (e) { why ||= explain(e); }
+} catch (e) { why ||= human(e); }
 line(good === N, 'tool calling', `${good}/${N} 次正確${why && '，' + why}`);
 
 // 規則加行程會吃掉一萬多 token。context 開太小時，推論伺服器常常默默砍掉開頭，表面上看不出來
@@ -53,7 +55,7 @@ console.log('… 長 context 測試中，機器慢的話要等幾分鐘');
 try {
   ctx = (await ask(`通關密語是「鳳梨酥 7788」。\n\n${rules('tools').repeat(2)}\n\n最前面說的通關密語是什麼？只回答密語。`)).text.includes('7788');
   line(ctx, '長 context', ctx ? '開頭的內容還記得' : '開頭可能被截掉了。把 context 調到 32K 以上（Ollama 是 OLLAMA_CONTEXT_LENGTH=32768）');
-} catch (e) { line(false, '長 context', explain(e)); }
+} catch (e) { line(false, '長 context', human(e)); }
 const got = await hear(model, SAYINGS.slice(0, 3)), right = got.filter(x => x.ok).length; line(right === 3, '用講的記帳', `${right}/3 句聽對${right < 3 ? '。跑 npm run hear 看它聽成什麼；手動記不受影響' : ''}`);
 if (!canSearch) line(null, '上網查證', '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對');
 else try {
@@ -67,6 +69,7 @@ else try {
 if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');
 else { console.warn = () => {}; const [leg] = await legs([{ lat: 22.9974, lng: 120.2025 }, { lat: 22.9918, lng: 120.2045 }], 'foot'); line(!!leg, '路線時間', leg ? '查得到' : '查不到，步行和開車時間先由 AI 估'); }
 if (!config.rates) line(null, '匯率', '關掉了，外幣要自己填匯率'); else { console.warn = () => {}; const q = await rateOf('JPY'); line(!!q, '匯率', q ? `查得到，1 日圓約 ${q.rate} 元台幣` : '查不到，外幣先自己填匯率'); }
+if (config.login !== 'off') { const why = canMail ? await tryMail() : ''; line(canMail ? !why : null, '寄登入信', !canMail ? '沒設 MAIL_USER、MAIL_PASS，沒辦法用信箱登入' : why || `用 ${config.mail!.user} 寄`); }
 
 console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
 console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');

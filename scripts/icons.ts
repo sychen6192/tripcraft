@@ -1,5 +1,5 @@
 // npm run icons：從這裡的圖形產生所有尺寸的圖示和分享時的封面圖。改了圖示才需要跑，產出的檔案要一起 commit。
-// 圖案是茄芷袋的格子加一根圖釘，圖釘中間是行李吊牌的扣眼，跟首頁同一套。
+// 圖案是茄芷袋的格子加一根圖釘，圖釘中間是行李吊牌的扣眼。
 import { chromium } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -30,7 +30,6 @@ const at = (n: number, corner: number) => icon(corner).replace('<svg ', `<svg wi
 await shot(192, 192, at(192, 116), 'icon-192.png', true); await shot(512, 512, at(512, 116), 'icon-512.png', true);
 // 系統會自己裁形狀的，要給滿版
 await shot(512, 512, at(512, 0), 'icon-mask.png'); await shot(180, 180, at(180, 0), 'apple-touch-icon.png');
-const bag = plaid().replaceAll('512', '1260');
-await shot(1200, 630, `<div style="position:relative;width:1200px;height:630px;overflow:hidden;font-family:'Noto Sans CJK TC','Noto Sans TC',sans-serif"><svg viewBox="0 0 512 269" width="1200" height="630" style="position:absolute">${bag}</svg>
-<div style="position:absolute;inset:0;display:grid;place-items:center"><div style="position:relative;background:#fff;border-radius:28px 56px 56px 28px;padding:62px 90px 64px 156px;box-shadow:0 18px 40px #0a143055"><i style="position:absolute;left:54px;top:50%;width:46px;height:46px;margin-top:-23px;border-radius:50%;background:${BLUE};box-shadow:0 0 0 14px ${RING}"></i><b style="display:block;font-size:104px;line-height:1.1;color:#1d1c24;font-weight:900">行程排好了</b><span style="display:block;margin-top:18px;font-size:42px;color:#625f6b">點進來看每天怎麼走</span></div></div></div>`, 'cover.png');
+// 傳連結時看到的圖。跟 app 一樣的淺灰底，圖示放小小一個
+await shot(1200, 630, `<div style="width:1200px;height:630px;display:grid;place-content:center;justify-items:center;background:#f5f5f7;color:#1d1d1f;font-family:Inter,'Noto Sans CJK TC','Noto Sans TC',sans-serif">${at(136, 116)}<b style="margin-top:44px;font-size:104px;line-height:1.15;font-weight:700">行程排好了</b><span style="margin-top:18px;font-size:42px;color:#68686d">點進來看每天怎麼走</span></div>`, 'cover.png');
 await b.close(); console.log('圖示都產生好了');

@@ -48,6 +48,10 @@ export function makeTrips(db: DB) {
     get, role, full, here, tell,
     link(token: string, want: LinkRole) { const l = /^[\w-]{20,40}$/.test(token) ? (s.link.get(token) as { trip: string; role: string } | undefined) : undefined; return l?.role === want ? get(l.trip) : undefined; },
     seen: (token: string) => void s.seen.run(token),
+    /** 邀請連結上寫的是哪一份、誰的 */
+    invite(token: string) { const r = api.link(token, 'edit'); return r ? { title: (JSON.parse(r.data) as Trip).title || '還沒取名的行程', by: (s.people.all(r.id) as { name: string; role: string }[]).find(x => x.role === 'owner')?.name ?? '朋友' } : null; },
+    /** 改了名字：正在看的人、帳本上的名單都要跟著換 */
+    renamed(user: string, name: string) { for (const [id, room] of rooms) if ([...room].filter(x => x.user.id === user).map(x => { x.user = { ...x.user, name }; }).length) tell(id, 'people', here(id)); for (const w of money.renamed(user, name)) told(w.trip, w); },
     join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
     /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事 */
     write(id: string, ops: Op[], cid: string, by: string, key = ''): { rev: number; trip: Trip; was: number } | null {

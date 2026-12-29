@@ -207,6 +207,7 @@ UNIT
 
   printf '\n\033[1m✓ 裝好了\033[0m\n'
   if [ -n "$url" ]; then echo "  手機、筆電連上 Tailscale，打開 $url"; else echo "  在這台上打開 http://127.0.0.1:$port"; fi
+  if [ -z "$(get_env MAIL_USER)" ]; then echo '  登入信  還沒設定。想讓沒有 Tailscale 的人用信箱登入，在 .env 填 MAIL_USER、MAIL_PASS'; fi
   cat <<END
   改設定  $DIR/.env，改完跑 systemctl --user restart tripcraft
   看紀錄  journalctl --user -u tripcraft -f

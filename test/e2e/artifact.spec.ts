@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { ask, cards, days, idle, ops, quiet, tab, trip } from './helpers.ts';
+import { again, ask, cards, days, fresh, idle, ops, quiet, tab, trip } from './helpers.ts';
 
 type Reply = { text?: string; cut?: boolean; code?: string; sources?: { url: string; title: string }[]; ms?: number };
 /** 模擬 artifact 裡的 window.claude：照劇本串流回覆，存檔放在記憶體 */
@@ -39,7 +38,7 @@ test('排行程：截斷會續寫、來源只留 http、不用外部地圖', asy
   await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.leaflet-container')).toHaveCount(0); await expect(page.locator('.map-sketch')).toBeVisible(); await expect(page.locator('.map-note')).not.toContainText('可縮放');
 });
 test('改行程：衝突自動修，畫面捲到改過的那天', async ({ page }) => {
-  await page.locator('.home .open').first().click(); await expect(page.locator('.log')).toContainText('（針對第 2 天）舊的對話'); // 第一版的存檔格式也要讀得進來
+  await page.locator('.home .open').first().click(); await expect(page.locator('.log')).toContainText('（針對第 2 天）舊的對話'); await tab(page, '對話'); // 第一版的存檔格式也要讀得進來
   const bad = structuredClone(days[1]); bad.slots[0].closedDays = '週六休';
   await script(page, { text: '換好了。' + ops({ set: 'day', n: 2, value: bad }) }, { text: '那間週六公休，改回來了。' + ops({ set: 'day', n: 2, value: days[1] }) });
   await ask(page, '換一間'); await idle(page); await expect(page.locator('.log')).toContainText('改回來了'); expect((await calls(page))[1].last).toContain('公休');
@@ -53,28 +52,25 @@ test('出錯可以重試、可以停止、惡意內容不會執行', async ({ pa
   await script(page, { text: '<b onclick=1>hi</b> [x](javascript:alert(1))' + ops({ set: 'title', value: '</script><img src=x onerror=window.pwned=1>' }, { set: 'day', n: 1, value: evil }) }); await ask(page, 'z'); await idle(page); await page.waitForTimeout(200);
   expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
 });
+test('排到一半去看別份：在背後寫完；頁面被關掉的話說沒寫完，按一下就重來', async ({ page }) => {
+  const first = page.locator('.home .open').first(), start = async () => { await script(page, { text: full, ms: 120 }); await ask(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); }, whole = async () => { await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); };
+  await start(); await fresh(page); await expect(first).toContainText('正在寫'); await first.click(); await expect(page.locator('.wait')).toBeVisible(); await idle(page); await whole();
+  await fresh(page); await start(); await fresh(page); await expect(page.locator('.toast')).toHaveText('「台南 3 天 2 夜」寫好了'); await expect(first).not.toContainText('正在寫'); await first.click(); await expect(page.locator('.did')).toContainText('排好了，3 天、9 個點'); await whole();
+  await fresh(page); await start(); await page.reload(); await expect(page.locator('.log .user')).toHaveText('台南三天兩夜'); await expect(page.locator('.bad')).toHaveText('剛才那句沒寫完。'); await script(page, { text: full }); await page.getByRole('button', { name: '再試一次' }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0); await whole();
+});
 test('自己加一站：這裡查不到座標，說的是「要補」不是「衝突」，按一下就請 AI 補', async ({ page }) => {
-  await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('檢核通過'); await page.getByRole('button', { name: '自己排' }).first().click();
+  await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('沒有衝突'); await page.getByRole('button', { name: '自己排' }).first().click();
   await page.getByLabel('加一站').fill('神農街'); await page.getByRole('button', { name: '加進來' }).click(); await expect(page.locator('li.row')).toHaveCount(4); await page.getByRole('button', { name: '關閉' }).click();
-  await page.getByRole('button', { name: '1 處要補' }).click(); await expect(page.locator('.pop li')).toHaveText(['第 1 天「神農街」還沒有座標']);
-  await script(page, { text: '補好了。' }); await page.getByRole('button', { name: '請 AI 補' }).click(); await idle(page); expect((await calls(page))[0].last).toContain('「神農街」還沒有座標');
+  await page.getByRole('button', { name: '1 處要補' }).click(); await expect(page.locator('.says li')).toHaveText(['第 1 天「神農街」還沒有地圖位置']);
+  await script(page, { text: '補好了。' }); await page.getByRole('button', { name: '請 AI 補' }).click(); await idle(page); expect((await calls(page))[0].last).toContain('「神農街」還沒有地圖位置');
 });
 test('記帳：存在自己的雲端，換裝置還在；外幣自己填匯率；用講的也行', async ({ page }) => {
-  await page.locator('.home .open').first().click(); await tab(page, '記帳'); const row = (t: string) => page.locator('.day-c button', { hasText: t }), save = () => page.locator('.sheet .btn.red').click();
+  await page.locator('.home .open').first().click(); await tab(page, '記帳'); const row = (t: string) => page.locator('.day-c button', { hasText: t }), save = () => page.locator('.sheet .btn.main').click();
   await page.getByRole('button', { name: '記一筆' }).click(); await page.getByLabel('金額').fill('120'); await page.getByLabel('項目').fill('碗粿'); await save(); await expect(row('碗粿')).toContainText('NT$120');
   await page.getByRole('button', { name: '記一筆' }).click(); await page.getByLabel('幣別').selectOption('JPY'); await page.getByLabel('金額').fill('1000'); await page.getByLabel('項目').fill('拉麵'); await expect(page.locator('.sheet .hint').first()).toContainText('還沒有匯率'); await save(); await expect(row('拉麵')).toContainText('還沒有匯率'); await page.getByRole('button', { name: '填匯率' }).click(); await page.getByLabel('¥1 等於幾元台幣').fill('0.21'); await save(); await expect(row('拉麵')).toContainText('NT$210');
   await tab(page, '對話'); await script(page, { text: '{"add":[{"name":"牛肉湯","amount":150,"currency":"台幣"}]}' }); await ask(page, '牛肉湯 150 台幣'); await idle(page); await expect(page.locator('.did.cost')).toContainText('記好了：牛肉湯 NT$150'); expect((await calls(page))[0].last).not.toContain('<trip-ops>');
   // 排行程的那位也認得是在講帳，會轉過去記
   await script(page, { text: '好。\n<trip-ops>\n{"ledger":"飲料那個也算進去，剛才說的 65"}\n</trip-ops>' }, { text: '{"add":[{"name":"飲料","amount":65}]}' }); await ask(page, '飲料那個也算進去'); await idle(page); await expect(page.locator('.did.cost').last()).toContainText('飲料 NT$65', { timeout: 5000 }); expect((await calls(page)).length).toBe(2);
-  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.docs)['money-told']?.cards.length)).toBe(6); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.locator('.home .open').first().click(); await tab(page, '記帳'); await expect(page.locator('.day-c li')).toHaveCount(4); await row('碗粿').click(); await page.getByRole('button', { name: '刪掉這筆' }).click(); await page.getByRole('button', { name: '再按一次就刪掉' }).click();
-  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.docs)['money-told'].cards.filter((c: any) => c.gone).length)).toBe(1); await page.reload(); await page.locator('.home .open').first().click(); await tab(page, '記帳'); await expect(page.locator('.day-c li')).toHaveCount(3); await expect(page.locator('.home .open')).toHaveCount(0);
-});
-test('匯出的行程 artifact：配色不被 Claude 的深色蓋掉，沒有外部資源，行事曆能存', async ({ page, context }) => {
-  await page.locator('.home .open').first().click(); await tab(page, '行程'); await page.getByRole('button', { name: '匯出' }).click(); await page.getByRole('button', { name: '發布成 artifact' }).click(); await page.getByRole('button', { name: '下載 artifact 版' }).click();
-  const f = await page.evaluate(() => (window as any).saved.at(-1)); expect(f.filename).toBe('台南 3 天 2 夜-artifact.html');
-  const v = await context.newPage(), bad = await quiet(v); await v.addInitScript(fakeClaude, old);
-  await v.route('**/one', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: f.data, headers: { 'content-security-policy': /CSP = "([^"]+)"/.exec(readFileSync('test/e2e/static.ts', 'utf8'))![1] } }));
-  await v.goto('http://127.0.0.1:8898/one'); await v.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  expect(await v.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 245, 236)'); await expect(v.locator('[src^=http], link[href^=http]')).toHaveCount(0); await expect(v.locator('.map-sketch')).toBeVisible(); await v.locator('.map-sketch').scrollIntoViewIfNeeded(); await v.waitForTimeout(300);
-  await v.locator('.btn--hero').click(); await expect.poll(() => v.evaluate(() => (window as any).saved.at(-1)?.data?.slice(0, 15))).toBe('BEGIN:VCALENDAR'); expect(bad).toEqual([]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.docs)['money-told']?.cards.length)).toBe(6); await page.evaluate(() => localStorage.clear()); await again(page); await page.locator('.home .open').first().click(); await tab(page, '記帳'); await expect(page.locator('.day-c li')).toHaveCount(4); await row('碗粿').click(); await page.getByRole('button', { name: '刪掉這筆' }).click(); await page.getByRole('button', { name: '再按一次就刪掉' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.docs)['money-told'].cards.filter((c: any) => c.gone).length)).toBe(1); await again(page); await page.locator('.home .open').first().click(); await tab(page, '記帳'); await expect(page.locator('.day-c li')).toHaveCount(3); await expect(page.locator('.home .open')).toHaveCount(0);
 });

@@ -5,6 +5,7 @@ import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
+import { polish } from '../shared/words.ts';
 import { canSearch, config } from './config.ts';
 import { reason } from './model.ts';
 import { timed } from './route.ts';
@@ -36,12 +37,14 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       let spoke = false, errored = false; // 這輪有沒有說出半個字、有沒有報過錯
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
-      /** 記帳另外用一段很短的提示問，不帶行程和規則：小模型也聽得懂，回得也快。聽懂了就交給畫面去寫 */
+      /** 另外問模型一件小事，不帶行程和規則：提示很短，小模型也聽得懂，回得也快 */
+      const quick = async (messages: Plain[]) => {
+        let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
+        for await (const d of s.textStream) full += d; if (error) throw error; return unthink(full);
+      };
+      /** 聽懂了就交給畫面去寫 */
       const book = money && (async (said: string) => {
-        status('正在記帳'); const r = await talk(async messages => {
-          let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
-          for await (const d of s.textStream) full += d; if (error) throw error; return full;
-        }, money, said); if (!r || r.other) return false;
+        status('正在記帳'); const r = await talk(quick, money, said); if (!r || r.other) return false;
         writer.write({ type: 'data-money', data: r, transient: true }); writer.write({ type: 'data-cost', data: '' }); return true;
       });
 
@@ -118,8 +121,9 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         }
         // 文字模式寫的時候沒辦法查路線，寫完再一起對。用工具寫的當場就對過了
         if (wrote && !signal?.aborted) for (const l of [...turn.touched]) { const n = Number(/第 (\d+) 天/.exec(l)?.[1]), d = n && turn.trip?.days[n - 1], fix = d ? await timed(d, signal) : null; if (fix) { const o = { set: 'day', n, value: fix.day }; if (turn.apply(o)) op(o); } }
+        if (config.polish) await polish(turn, prompt => quick([{ role: 'user', content: prompt }]), { op, status }, () => !!signal?.aborted);
         if (turn.did) writer.write({ type: 'data-did', data: turn.did });
-        const bad = !spoke && !turn.touched.size && !turn.noted ? '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' : turn.shortfall;
+        const bad = !spoke && !turn.touched.size && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。' : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
       } finally { clearInterval(beat); leave(); }
@@ -127,16 +131,18 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
   });
 }
 
+/** 連不上的時候，用的人和管主機的人要看的不一樣，兩句都講 */
+export const DOWN = 'AI 連不上，等一下再試。在主機上跑 npm run doctor 看得到原因。';
 export function explain(e: unknown): string {
   const m = reason(e);
   if (/abort/i.test(m)) return '已停止。';
   // 工具參數寫壞是小模型的日常，它看得到原因、會自己重來，記一行就好
   if (/^Invalid input for tool/.test(m)) { const s = '工具參數格式不對：' + (/Error message: ([\s\S]*)/.exec(m)?.[1] ?? m).replace(/\s+/g, ' ').slice(0, 200); console.warn('[agent]', s); return s; }
   console.error('[agent]', m);
-  if (/timeout|timed out/i.test(m)) return '模型太久沒有回應。可能是機器太忙，或中間的代理伺服器先斷線了。';
-  if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) return `連不到模型（${config.baseURL}）。確認推論伺服器有開，還有 LLM_BASE_URL 設對了。`;
+  if (/timeout|timed out/i.test(m)) return 'AI 太久沒有回應，等一下再試。';
+  if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) { console.error(`[agent] 連不到 ${config.baseURL}`); return DOWN; }
   if (NO_TOOLS.test(m)) return '推論伺服器沒有開 tool calling，或模型不支援。vLLM 要加 --enable-auto-tool-choice 和 --tool-call-parser，舊版 llama.cpp 要加 --jinja。';
-  if (/context|too long|maximum.*tokens/i.test(m)) return '超過模型的 context 長度。把推論伺服器的 context 調到 32K 以上，或開一個新行程。';
+  if (/context|too long|maximum.*tokens/i.test(m)) return '行程加上對話太長，模型讀不完。開一個新行程，或把主機的 context 調到 32K 以上。';
   if (/not found|404/i.test(m)) return '端點上找不到這個模型。跑 npm run doctor 看有哪些可用。';
   return '模型回應出錯：' + m.slice(0, 200);
 }

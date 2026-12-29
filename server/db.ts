@@ -21,7 +21,9 @@ const STEPS = [`
   // 記帳。mine 是只有本人看得到；shown 是曾經給大家看過；data 空的是刪掉了；trip.money 是帳本的版號
   `alter table trip add column money integer not null default 0;
   create table money (trip text not null references trip(id) on delete cascade, id text not null, n integer not null, user text not null, mine integer not null, shown integer not null, m integer not null, data text, primary key (trip, id)) without rowid;
-  create index money_n on money(trip, n);`];
+  create index money_n on money(trip, n);`,
+  // 登入信，見 ticket.ts
+  `create table login (email text primary key, token text not null unique, code text not null, until integer not null, tries integer not null, used integer not null) without rowid;`];
 
 /** dir 給 ':memory:' 就只放在記憶體，測試用 */
 export function openDB(dir: string): DB {

@@ -6,6 +6,8 @@ import { together, type DB } from './db.ts';
 interface Line { id: string; n: number; user: string; mine: number; shown: number; m: number; data: string | null }
 const MAX = 3000, SKEW = 60_000;
 
+const called = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 20) || '朋友';
+
 export function makeMoney(db: DB) {
   const q = (sql: string) => db.prepare(sql);
   const s = {
@@ -39,8 +41,12 @@ export function makeMoney(db: DB) {
     },
     /** 有帳號的人自動在分帳名單裡，不用一個個加 */
     seat(trip: string, who: { id: string; name: string }[], back = '') {
-      const m = Date.now(), add = who.flatMap(u => { const l = one(trip, u.id), w = l?.data ? (JSON.parse(l.data) as Who) : null; return !w || (w.out && back === u.id) ? [{ k: 'who', id: u.id, name: u.name.replace(/\s+/g, ' ').trim().slice(0, 20) || '朋友', m } satisfies Who] : []; });
+      const m = Date.now(), add = who.flatMap(u => { const l = one(trip, u.id), w = l?.data ? (JSON.parse(l.data) as Who) : null; return !w || (w.out && back === u.id) ? [{ k: 'who', id: u.id, name: called(u.name), m } satisfies Who] : []; });
       return add.length ? write(trip, put => add.forEach(w => put({ id: w.id, user: w.id, mine: 0, shown: 1, m, data: JSON.stringify(w) }))) : null;
+    },
+    /** 改了名字，每一本帳上的也跟著改 */
+    renamed(user: string, name: string) {
+      return q('select trip from money where id=? and data is not null').all(user).map(r => { const trip = String(r.trip), l = one(trip, user)!, m = Date.now(); return { trip, ...write(trip, put => put({ ...l, m, data: JSON.stringify({ ...JSON.parse(l.data!), name: called(name), m }) })) }; });
     },
     /** 退出共編：帳上沒提到他就拿掉，有的話名字留著，只是之後不再預設要分 */
     leave(trip: string, user: string) {

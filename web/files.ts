@@ -2,13 +2,14 @@ import version from '../skill/VERSION?raw';
 import mapJs from '../skill/assets/map.js?raw';
 import pageJs from '../skill/assets/page.js?raw';
 import template from '../skill/assets/template.html?raw';
+import look from '../shared/look.css?raw';
 import contract from '../skill/references/page-contract.md?raw';
 import guide from '../skill/references/research-guide.md?raw';
 import okinawa from '../skill/samples/okinawa-4d3n.trip.json';
 import tainan from '../skill/samples/tainan-3d2n.trip.json';
 import type { Trip } from '../shared/trip.ts';
 
-export { contract, guide, template };
+export { contract, guide, look, template };
 /** 成品頁內聯的腳本，跟 skill 的 build.js 接法一樣 */
 export const script = mapJs + '\n' + pageJs;
 export const skillVersion = version.split(' ')[0];
