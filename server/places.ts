@@ -2,8 +2,8 @@ import { config } from './config.ts';
 import { spaced } from './polite.ts';
 
 export interface Place { name: string; address: string; lat: number; lng: number; type: string; openingHours?: string }
-/** 對名字用的，多帶兩樣：其他叫法（英文、舊名），和它佔的範圍 [南, 北, 西, 東] */
-export interface Spot extends Place { also: string[]; box?: [number, number, number, number] }
+/** 對名字用的，多帶幾樣：其他叫法（英文、舊名），它佔的範圍 [南, 北, 西, 東]，是不是一條路 */
+export interface Spot extends Place { also: string[]; box?: [number, number, number, number]; road?: true }
 export interface Pt { lat: number; lng: number }
 const UA = `tripcraft/0.1 (${config.contact})`;
 const cache = new Map<string, Spot[]>();
@@ -26,14 +26,14 @@ export async function locate(raw: string, signal?: AbortSignal, near?: Pt, later
     const out = ((await r.json()) as any[]).map((p): Spot => ({
       name: p.name || String(p.display_name).split(',')[0], address: p.display_name, lat: +(+p.lat).toFixed(5), lng: +(+p.lon).toFixed(5), type: p.type,
       ...(p.extratags?.opening_hours && { openingHours: p.extratags.opening_hours }),
-      also: [...new Set(Object.values(p.namedetails ?? {}).map(String))], ...(p.boundingbox?.length === 4 && { box: p.boundingbox.map(Number) }),
+      also: [...new Set(Object.values(p.namedetails ?? {}).map(String))], ...(p.boundingbox?.length === 4 && { box: p.boundingbox.map(Number) }), ...(p.category === 'highway' && { road: true as const }),
     }));
     if (cache.size > 2000) cache.clear();
     cache.set(key, out);
     return out;
   }, signal, later);
 }
-/** 給模型和畫面看的，不用帶那兩樣 */
-export const lean = ({ also, box, ...p }: Spot): Place => p;
+/** 給模型和畫面看的，不用帶那幾樣 */
+export const lean = ({ also, box, road, ...p }: Spot): Place => p;
 /** 使用者在畫面上自己查的 */
 export const searchPlace = async (raw: string, signal?: AbortSignal) => (await locate(raw, signal, undefined, true)).map(lean);

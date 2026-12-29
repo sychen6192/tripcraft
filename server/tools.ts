@@ -78,7 +78,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   const run = (...raw: Op[]) => settle(put(...raw), raw);
   const record = () => { const mark = atlas.mark(); if (mark && turn.apply(mark)) emit.op(mark); };
   /** 查不到的跟模型說。同一天、同一塊只提醒一次，不然小模型會一直換來換去 */
-  const unsure = (at: number | string, lost: string[]) => (lost.length > 0 && !hinted.has(at) && hinted.add(at) ? { PLACES: `查不到${lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；連你也不確定有沒有這個地方，就換成查得到的；確定有就留著，app 會請使用者先確認` } : {});
+  const unsure = (at: number | string, lost: string[]) => (lost.length > 0 && !hinted.has(at) && hinted.add(at) ? { PLACES: `查不到${lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；可能只是前面多寫了地區，或國外的譯名不同，換成地圖上的名字再查一次；連你也不確定有沒有這個地方，就換成查得到的；確定有就留著，app 會請使用者先確認` } : {});
   /** 寫一天：地點拿去地圖上對過，站跟站之間的步行、開車時間換成查到的，再檢核 */
   const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
     const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), seen = await atlas.day(turn.trip!.days[n - 1], signal); if (seen.day) put({ set: 'day', n, value: seen.day });
@@ -123,14 +123,14 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
       },
     }),
     search_places: tool({
-      description: '查地點的正確座標和地址（OpenStreetMap）。一次把同一天的點都放進來。店名加上城市比較準，例如「赤崁樓 台南」。',
+      description: '查地點的正確座標和地址（OpenStreetMap）。一次把同一天的點都放進來。前面加上城市比較準，例如「台南 赤崁樓」；國外的用當地文字查，例如「東京スカイツリー」「Siam Paragon」。',
       inputSchema: lenient(z.object({ queries: z.array(z.string()).min(1).max(12) })),
       execute: async ({ queries }, { abortSignal }) => {
         if (!config.nominatim || broke > 1) return NO_MAP; const out: Record<string, unknown> = {}; let ok = 0;
         for (const q of queries) {
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
-          out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放地名加城市，例如「赤崁樓 台南」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(lean); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
+          out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(lean); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
         }
         // 小模型看到失敗會一查再查，慢的機器一次要好幾分鐘。整批失敗兩次就叫它往下寫
         if (!Object.keys(out).length) return AGAIN; broke = ok ? 0 : broke + 1; return broke > 1 ? NO_MAP : nudge(out);

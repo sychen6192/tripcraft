@@ -45,7 +45,7 @@ export function tilesFrom(t: { url: string; credit: string }) { const b = docume
 const make = (tag: string, cls: string, text = '', click?: () => void) => { const n = document.createElement(tag); n.className = cls; n.textContent = text; if (tag === 'button') (n as HTMLButtonElement).type = 'button'; if (click) n.addEventListener('click', click); return n; };
 
 export class TripView {
-  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null;
+  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null; /** 上次寫完時標著「查不到」的 */ private lost: string[] = [];
   constructor(host: HTMLElement) {
     this.host = host; this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     this.root.innerHTML = `<style>${scope(bigger(/<style>([\s\S]*?)<\/style>/.exec(template)![1]))}${LOOK}${bigger(EXTRA)}</style><div class="cq"><div class="body"></div></div>`;
@@ -100,8 +100,10 @@ export class TripView {
       const two = make('div', 'eds'); two.append(make('button', 'ed', '請 AI 改', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); const way = d.querySelector('.day__route'); if (way) two.prepend(way); d.querySelector('.day__date')?.after(two);
       d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '請 AI 改', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
     });
-    if (t.doubt) this.qa('.day .stop__name, .day .side:not(.side--ride):not(.side--stay) h4, .hotel__name').forEach(h => {
-      const it = h.textContent!, inn = h.closest('.hotel'); if (!t.doubt!.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', inn ? '查不到這間，訂之前先確認' : '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
+    // 正在寫的時候不標新的：名字寫得跟地圖上不一樣很常見，等整份寫完、問過正式名稱才算數。中途按停止就照已經知道的標
+    const lost = (t.doubt ?? []).filter(x => !o.busy || this.lost.includes(x)); if (!o.busy) this.lost = lost;
+    if (lost.length) this.qa('.day .stop__name, .day .side:not(.side--ride):not(.side--stay) h4, .hotel__name').forEach(h => {
+      const it = h.textContent!, inn = h.closest('.hotel'); if (!lost.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', inn ? '查不到這間，訂之前先確認' : '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
       if (inn) inn.append(box); else { const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links')); }
     });
     this.script(t, o);
