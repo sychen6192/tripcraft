@@ -1,7 +1,8 @@
 // 自架版的雲端：登入、同步、共編。artifact 版不走這裡（它用 Claude 自己的帳號和資料庫）。
 import { useSyncExternalStore } from 'react';
 import type { Msg } from '../shared/chat.ts';
-import { applyOp, isObj, type Edit, type Op, type Trip } from '../shared/trip.ts';
+import { flat } from '../shared/merge.ts';
+import { applyOp, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { hooks, ls, newKey, store, type Rec } from './store.ts';
 
 export interface Person { id: string; name: string; image?: string | null; role?: 'owner' | 'edit' }
@@ -119,8 +120,6 @@ type Got = Pick<Whole, 'rev'> & Partial<Whole>;
 const less = (all: Edit[] | undefined, got: Edit[]) => { const has = new Set(got.map(o => o.k)); return (all ?? []).filter(o => !has.has(o.k)); };
 /** 主機給了整份：扣掉已經在裡面的，剩下的疊上去 */
 const left = (x: Whole, all: Edit[]) => { const pending = all.filter(o => !x.took?.includes(o.k)); return { trip: play(x.trip, pending), pending }; };
-/** 比內容，不管欄位的順序：主機存的和這台的順序不一定一樣 */
-const flat = (x: unknown) => JSON.stringify(x, (_, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 /** 沒開著的那幾份：把離線時改的補上去 */
 async function send(r: Rec) {
   for (let now: Rec | undefined = r; now?.pending?.length && !held(r.id);) { // 送到一半被打開了，剩下的由它接著送

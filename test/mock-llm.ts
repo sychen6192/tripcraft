@@ -60,12 +60,12 @@ function demoMoney(prompt: string): string | null {
 }
 
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
-/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店 */
+/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店，最後一天慢慢寫，才來得及看寫到一半的樣子 */
 export function tainanScript(start?: string, odd = false): Step[] {
   const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d); if (odd) days[0].slots[1].name = '沒有這間咖啡館';
   return [
     { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, destination: t.destination, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
-    ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
+    ...days.map((day: any, i: number) => ({ ...(odd && i === days.length - 1 && { wait: 2500 }), calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
     { calls: ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(section => ({ name: 'set_section', args: { section, value: t[section] } })) },
     { calls: [{ name: 'suggest_replies', args: { replies: ['第二天鬆一點', '加一間咖啡廳'] } }] },
     { text: `${short(t.startDate)}出發。\n- 第 1 天：赤崁樓、林百貨、大東夜市\n- 第 2 天：安平、花園夜市\n- 第 3 天：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，${+engine.addDays(t.startDate, -28).slice(5, 7)}/${+engine.addDays(t.startDate, -28).slice(8)} 零點開賣。` },

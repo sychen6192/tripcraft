@@ -49,9 +49,10 @@ const packed = (): Plugin => ({
   writeBundle({ dir }) { writeFileSync(join(dir!, LICENSES), notices(dir!)); for (const f of readdirSync(join(dir!, 'assets')).filter(f => /\.(js|css)$/.test(f))) { const at = join(dir!, 'assets', f), raw = readFileSync(at); writeFileSync(at + '.br', brotliCompressSync(raw)); writeFileSync(at + '.gz', gzipSync(raw, { level: 9 })); } },
 });
 
-// 自架版可以裝到手機桌面；artifact 只有一個檔，沒有這些
+// 自架版可以裝到手機桌面；artifact 只有一個檔，沒有這些。
+// 用到才載的（地圖）也列在首頁：瀏覽器有空就先抓，sw.js 也照這份清單存。沒列的話，還沒看過地圖就離線的人沒有地圖；換版的時候開著的頁面，舊檔名也已經抓不到了
 const installable = (): Plugin => ({
-  name: 'installable', transformIndexHtml: html => html.replace('</head>', '<link rel="manifest" href="./manifest.webmanifest">\n<link rel="apple-touch-icon" href="./apple-touch-icon.png">\n<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">\n<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">\n<meta name="apple-mobile-web-app-capable" content="yes">\n</head>'),
+  name: 'installable', transformIndexHtml: { order: 'post', handler: (html, { bundle }) => html.replace('</head>', Object.values(bundle ?? {}).filter(f => f.type === 'chunk' && f.isDynamicEntry).map(f => `<link rel="prefetch" href="./${f.fileName}">\n`).join('') + '<link rel="manifest" href="./manifest.webmanifest">\n<link rel="apple-touch-icon" href="./apple-touch-icon.png">\n<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">\n<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">\n<meta name="apple-mobile-web-app-capable" content="yes">\n</head>') },
 });
 
 export default defineConfig(({ mode }) => {

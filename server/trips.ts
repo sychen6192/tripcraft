@@ -86,7 +86,7 @@ export function makeTrips(db: DB) {
     /** 給他帶走的：行程、自己跟 AI 的對話、看得到的帳 */
     takeout: (user: string) => (s.mine.all(user) as { id: string; owner: string; ownerName: string }[]).map(t => { const { trip, messages } = full(get(t.id)!, user); return { ...(t.owner !== user && { by: t.ownerName }), trip, messages, money: money.pull(t.id, user).rows }; }),
     join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
-    /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因。was 是 -1 就是有幾個早就套過了。key 是舊版頁面送的，整批一個代號 */
+    /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因。was 是 -1 就是有幾個早就套過了、或套不上。key 是舊版頁面送的，整批一個代號 */
     write(id: string, ops: (Op & { k?: string })[], cid: string, by: string, key = ''): Wrote | string | null {
       const good: Op[] = [], w = together(db, (): Wrote | string | null => {
         const r = get(id); if (!r) return null; let trip = JSON.parse(r.data) as Trip, was = r.rev; const took = new Set(tookOf(r));
@@ -94,7 +94,7 @@ export function makeTrips(db: DB) {
           if (!isObj(op)) return; const k = mark(op.k) || mark(key && `${key}:${i}`);
           // 回應在路上掉了，手機會再送一次；開兩個分頁，兩邊都會送。「插入一天」套兩次就多一天，舊的「第 1 天」再套一次會蓋掉新的
           if (k && took.has(k)) { was = -1; return; } if (k) took.add(k);
-          const x = applyOp(trip, op); if (x) { trip = x.trip; good.push(op); }
+          const x = applyOp(trip, op); if (x) { trip = x.trip; good.push(op); } else was = -1; // 手機那邊已經套了，給它整份才會一樣
         });
         const last = [...took].slice(-TOOK); if (!good.length) return { rev: r.rev, trip, was, took: last };
         const data = JSON.stringify(trip); if (data.length > MAX_TRIP) return BIG; if (!fits(r.owner, Buffer.byteLength(data) - Buffer.byteLength(r.data))) return FULL;

@@ -4,7 +4,7 @@ import { amend, asking, gist, hear as listen, known, lack, merge, need, propose,
 import { askOf, didOf, slim, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
-import { applyOp, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
+import { act, applyOp, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { AskCard } from './Ask.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
@@ -176,9 +176,9 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const doUndo = (mid: string) => {
     const u = undo.current.get(mid); if (!u || held) return;
     const none = !u.trip?.days.length || u.example; if (none && costs(rowsOf(id.current)).length) return p.toast('已經記了帳，不能退回空白');
-    undo.current.delete(mid);
+    undo.current.delete(mid); const on = sum(live.current);
     setTrip(u.trip); setExample(u.example); state.current.example = u.example;
-    if (none) { store.remove(id.current); link.current?.blank(); } else { link.current?.push({ reset: true, value: u.trip }); save(chat.messages); }
+    if (none) { store.remove(id.current); link.current?.blank(); } else { link.current?.push({ reset: true, value: u.trip, on }); save(chat.messages); }
     p.toast('已復原');
   };
   /** 不經過 AI 的修改（出發日、配色），走的是同一個 applyOp */
@@ -190,10 +190,10 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原 */
   const [hand, setHand] = useState(0);
   const byHand = (ops: Op[]): Trip | null => {
-    if (held || !live.current) return null; const was = live.current; let t = was; const good = ops.filter(o => { const r = applyOp(t, o); if (r) t = r.trip; return r; }); if (!good.length) return null;
+    if (held || !live.current) return null; const was = live.current; let t = was; const good = ops.filter(o => { const r = act(t, o); if (r) t = r.trip; return r; }); if (!good.length) return null;
     past.current = [...past.current.slice(-29), was]; setSteps(past.current.length); undo.current.clear(); setTrip(t); setExample(false); state.current.example = false; good.forEach(o => link.current?.push(o)); save(chat.messages); return t;
   };
-  const back = () => { if (held) return; const t = past.current.pop(); if (!t) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t }); save(chat.messages); };
+  const back = () => { if (held) return; const t = past.current.pop(), on = sum(live.current); if (!t) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t, on }); save(chat.messages); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
   const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); };
   // 按正在看的那一頁：行程、記帳回到最上面，對話回到最後一句
