@@ -16,7 +16,7 @@ export interface Out {
 export interface Left { missing: string[]; errors: string[]; rest: string[] }
 /** 收尾：還沒寫完、有衝突、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次 */
 export async function finish(turn: Turn, asked: string, said: () => string, again: (kind: 'nudge' | Left, status: string) => Promise<boolean>, all = false) {
-  const mute = !said().trim(), has = !!turn.trip?.days.length; turn.idle = false;
+  const mute = !said().trim(), has = !!turn.trip?.days.length; turn.idle = false; if (turn.noted && !turn.touched.size) return;
   if (!turn.touched.size && (mute || claims(said(), asked, has)) && !(await again('nudge', mute ? '模型沒有回答，再問一次' : '行程還沒真的更新，再做一次'))) return;
   if (!turn.touched.size) { turn.idle = !has && unwritten(said(), asked); return; }
   for (let k = 0, seen = ''; k < 3; k++) {
@@ -28,16 +28,17 @@ export async function finish(turn: Turn, asked: string, said: () => string, agai
   }
 }
 
-export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean }): Promise<Turn> {
+export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean; /** 他在講帳：把原話交出去記 */ money?: (text: string) => Promise<unknown> }): Promise<Turn> {
   const turn = o.turn ?? new Turn(o.trip, o.today.slice(0, 10)), { out } = o;
   turn.heard = [...o.past.filter(m => m.role === 'user').map(m => m.content), o.asked ?? o.text].join('\n');
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
-    const ops = new OpsStream(raw => { const op = turn.guard(raw); if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
+    const notes: string[] = [], ops = new OpsStream(raw => { if ('ledger' in raw) { if (o.money && notes.length < 3) notes.push(String(raw.ledger)); return; } const op = turn.guard(raw); if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
     const content = buildTurn({ today: o.today, web, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text, mode: 'text' });
     const r = await o.call([{ role: 'user', content: o.rules }, ...past, { role: 'user', content }], {
       web, onText: full => { show(ops.feed(full)); const last = [...turn.touched].at(-1); if (ops.inside) out.status('正在寫行程' + (last ? `（${last}好了）` : '')); },
     });
     const prose = ops.feed(r.text, true); show(prose);
+    for (const t of notes) if (await o.money!(t)) turn.noted = true;
     r.sources?.forEach(s => /^https?:\/\//i.test(s.url) && out.source(s.url, s.title || s.url));
     return { prose, cut: r.truncated || ops.inside, count: ops.count };
   };

@@ -1,6 +1,7 @@
 import { createUIMessageStream, generateId, isStepCount, streamText, ToolLoopAgent, toUIMessageStream, type LanguageModel } from 'ai';
 import { readFileSync } from 'node:fs';
 import { history, leaked, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
+import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
@@ -13,7 +14,7 @@ const ref = (f: string) => readFileSync(new URL('../skill/references/' + f, impo
 const RULES = { contract: ref('page-contract.md'), guide: ref('research-guide.md') };
 export const rules = (mode: Mode) => buildRules(mode, RULES.contract, RULES.guide);
 
-export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | null; signal?: AbortSignal; mode?: Mode; today?: string; /** 排隊：輪到了才回來，回傳的函式是「我好了」 */ enter?: (tell: (s: string) => void) => Promise<() => void> }
+export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | null; signal?: AbortSignal; mode?: Mode; today?: string; /** 帳本的現況。沒有就是還不能記帳 */ money?: Scene; /** 排隊：輪到了才回來，回傳的函式是「我好了」 */ enter?: (tell: (s: string) => void) => Promise<() => void> }
 
 /** 試過才知道不支援 tool calling 的模型，記下來，之後直接走文字模式 */
 const textOnly = new Set<string>();
@@ -24,7 +25,7 @@ const stuck = (steps: { toolCalls: { invalid?: boolean }[] }[]) => steps.length 
 const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
 
 /** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
-export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel(), enter }: RunInput) {
+export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel(), enter, money }: RunInput) {
   const trip = raw ? tidy(raw) : null, last = messages.at(-1), text = last ? textOf(last) : '', past = history(messages.slice(0, -1));
   const id = typeof model === 'string' ? model : model.modelId;
   return createUIMessageStream<Msg>({
@@ -35,10 +36,19 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       let spoke = false, errored = false; // 這輪有沒有說出半個字、有沒有報過錯
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
+      /** 記帳另外用一段很短的提示問，不帶行程和規則：小模型也聽得懂，回得也快。聽懂了就交給畫面去寫 */
+      const book = money && (async (said: string) => {
+        status('正在記帳'); const r = await talk(async messages => {
+          let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
+          for await (const d of s.textStream) full += d; if (error) throw error; return full;
+        }, money, said); if (!r || r.other) return false;
+        writer.write({ type: 'data-money', data: r, transient: true }); writer.write({ type: 'data-cost', data: '' }); return true;
+      });
+
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
       const withTools = async (): Promise<Turn | null> => {
         const turn = new Turn(trip, today.slice(0, 10)); turn.heard = [...past.filter(m => m.role === 'user').map(m => m.content), text].join('\n');
-        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source }), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
+        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
           const content = buildTurn({ today, web: canSearch, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text: t, mode: 'tools' });
@@ -88,7 +98,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         };
         const block = generateId(); let sent = ''; wrote = true;
         writer.write({ type: 'text-start', id: block });
-        const turn = await textTurn({ call, rules: rules('text'), past, text, ...half, trip, web: false, today, aborted: () => !!signal?.aborted, out: {
+        const turn = await textTurn({ call, rules: rules('text'), past, text, ...half, trip, web: false, today, ...(book && { money: book }), aborted: () => !!signal?.aborted, out: {
           op, status, source, text: full => { spoke ||= !!full.trim(); if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
         } });
         writer.write({ type: 'text-end', id: block });
@@ -100,6 +110,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       const beat = setInterval(() => status(''), 20_000); let leave = () => {}, wrote = false;
       try {
         leave = (await enter?.(status)) ?? leave;
+        if (book && aboutMoney(text) && (await book(text))) return void writer.write({ type: 'finish' });
         let turn = mode === 'tools' && !textOnly.has(id) ? await withTools() : null;
         if (!turn) {
           if (mode === 'tools' && !textOnly.has(id)) { textOnly.add(id); console.warn(`[agent] ${id} 用不了 tool calling，改走文字模式`); }
@@ -108,7 +119,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         // 文字模式寫的時候沒辦法查路線，寫完再一起對。用工具寫的當場就對過了
         if (wrote && !signal?.aborted) for (const l of [...turn.touched]) { const n = Number(/第 (\d+) 天/.exec(l)?.[1]), d = n && turn.trip?.days[n - 1], fix = d ? await timed(d, signal) : null; if (fix) { const o = { set: 'day', n, value: fix.day }; if (turn.apply(o)) op(o); } }
         if (turn.did) writer.write({ type: 'data-did', data: turn.did });
-        const bad = !spoke && !turn.touched.size ? '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' : turn.shortfall;
+        const bad = !spoke && !turn.touched.size && !turn.noted ? '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
       } finally { clearInterval(beat); leave(); }

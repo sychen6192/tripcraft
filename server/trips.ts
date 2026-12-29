@@ -1,4 +1,4 @@
-// 雲端的行程：存檔、同步、共編、分享連結。
+// 雲端的行程：存檔、同步、共編、分享連結。帳本在 money.ts，這裡只負責送和收。
 // 同步靠 Op：每一批修改依到達順序套在最新的行程上，版號加一，再廣播給其他開著的人。畫面和伺服器走的是同一個 applyOp。
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -8,6 +8,7 @@ import type { Msg } from '../shared/chat.ts';
 import { applyOp, isObj, tidy, type Op, type Trip } from '../shared/trip.ts';
 import type { User } from './auth.ts';
 import { together, type DB } from './db.ts';
+import { makeMoney } from './money.ts';
 
 export type Role = 'owner' | 'edit';
 export type LinkRole = 'view' | 'edit';
@@ -28,12 +29,14 @@ export function makeTrips(db: DB) {
     chat: q('select data, at from chat where trip=? and user=?'), say: q('insert into chat (trip, user, data, at) values (?,?,?,?) on conflict do update set data=excluded.data, at=excluded.at'),
     links: q('select token, role, at, seen from link where trip=?'), link: q('select * from link where token=?'), addLink: q('insert into link (token, trip, role, at) values (?,?,?,?)'), dropLink: q('delete from link where trip=? and role=?'), seen: q('update link set seen=seen+1 where token=?'),
   };
-  const get = (id: string) => s.get.get(id) as Row | undefined;
+  const get = (id: string) => s.get.get(id) as Row | undefined, money = makeMoney(db);
   const role = (r: Row | undefined, user: string): Role | null => (!r ? null : r.owner === user ? 'owner' : s.member.get(r.id, user) ? 'edit' : null);
 
   // —— 誰正開著哪一份 ——
   const rooms = new Map<string, Set<Seat>>(), done = new Set<string>();
   const tell = (id: string, event: string, data: unknown, but?: string) => rooms.get(id)?.forEach(x => x.cid !== but && x.send(event, data));
+  /** 帳本變了：每個人各自拿看得到的那些 */
+  const told = (id: string, w: { was: number; n: number } | null, by = '', but?: string) => { if (w && w.n !== w.was) rooms.get(id)?.forEach(x => x.cid !== but && x.send('money', { ...w, by, rows: money.pull(id, x.user.id, w.was).rows })); };
   const here = (id: string) => [...new Map([...(rooms.get(id) ?? [])].map(x => [x.user.id, { id: x.user.id, name: x.user.name, image: x.user.image ?? null }])).values()];
   const drop = (id: string, user?: string) => rooms.get(id)?.forEach(x => { if (!user || x.user.id === user) { rooms.get(id)!.delete(x); x.close(); } });
 
@@ -45,7 +48,7 @@ export function makeTrips(db: DB) {
     get, role, full, here, tell,
     link(token: string, want: LinkRole) { const l = /^[\w-]{20,40}$/.test(token) ? (s.link.get(token) as { trip: string; role: string } | undefined) : undefined; return l?.role === want ? get(l.trip) : undefined; },
     seen: (token: string) => void s.seen.run(token),
-    join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); } return r.id; },
+    join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
     /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事 */
     write(id: string, ops: Op[], cid: string, by: string, key = ''): { rev: number; trip: Trip; was: number } | null {
       // 回應在路上掉了，手機會把同一批再送一次。「插入一天」這種套兩次就多一天，所以認得出來就不再套
@@ -101,7 +104,7 @@ export function makeTrips(db: DB) {
     });
     app.delete('/:id', c => {
       const m = mine(c); if (!m) return lost(c);
-      if (m.as === 'owner') { drop(m.r.id); s.del.run(m.r.id); } else { drop(m.r.id, c.get('me').id); s.leave.run(m.r.id, c.get('me').id); tell(m.r.id, 'people', here(m.r.id)); }
+      if (m.as === 'owner') { drop(m.r.id); s.del.run(m.r.id); } else { drop(m.r.id, c.get('me').id); s.leave.run(m.r.id, c.get('me').id); tell(m.r.id, 'people', here(m.r.id)); told(m.r.id, money.leave(m.r.id, c.get('me').id)); }
       return c.json({ ok: true });
     });
 
@@ -113,11 +116,19 @@ export function makeTrips(db: DB) {
         let end = () => {}; const over = new Promise<void>(r => { end = r; });
         const seat: Seat = { user, cid, close: () => void out.writeSSE({ event: 'gone', data: '1' }).catch(() => {}).then(end), send: (event, data) => void out.writeSSE({ event, data: JSON.stringify(data) }).catch(() => end()) };
         const room = rooms.get(id) ?? new Set<Seat>(); rooms.set(id, room); room.add(seat); out.onAbort(() => end());
-        seat.send('hello', { rev: get(id)?.rev ?? 0 }); tell(id, 'people', here(id));
+        seat.send('hello', { rev: get(id)?.rev ?? 0, money: money.version(id) }); tell(id, 'people', here(id));
         const beat = setInterval(() => seat.send('beat', 1), 25_000);
         await over; clearInterval(beat); room.delete(seat);
         if (room.size) tell(id, 'people', here(id)); else rooms.delete(id);
       });
+    });
+
+    // —— 帳本。拿之後變過的；送上來的寫完，也回之後變過的 ——
+    const seats = (id: string) => told(id, money.seat(id, s.people.all(id) as { id: string; name: string }[]));
+    app.get('/:id/money', c => { const m = mine(c); if (!m) return lost(c); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, Number(c.req.query('since')) || 0)); });
+    app.post('/:id/money', async c => {
+      const m = mine(c), b = await body(c); if (!m) return lost(c); if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 500) return c.json({ error: '格式不對' }, 400);
+      told(m.r.id, money.push(m.r.id, c.get('me').id, b.rows), c.get('me').name, String(b.cid ?? '')); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, Number(b.since) || 0));
     });
 
     const share = (id: string) => ({ links: Object.fromEntries((s.links.all(id) as { role: string; token: string; seen: number }[]).map(l => [l.role, { token: l.token, seen: l.seen }])), people: s.people.all(id) });
@@ -130,7 +141,7 @@ export function makeTrips(db: DB) {
     app.delete('/:id/share/:role', c => { const m = mine(c); if (!m) return lost(c); s.dropLink.run(m.r.id, c.req.param('role')); return c.json({ ...share(m.r.id), role: m.as }); });
     app.delete('/:id/people/:user', c => {
       const m = mine(c); if (!m) return lost(c); if (m.as !== 'owner') return c.json({ error: '只有建立行程的人能移除別人' }, 403);
-      const user = c.req.param('user'); drop(m.r.id, user); s.leave.run(m.r.id, user); tell(m.r.id, 'people', here(m.r.id)); return c.json({ ...share(m.r.id), role: m.as });
+      const user = c.req.param('user'); drop(m.r.id, user); s.leave.run(m.r.id, user); tell(m.r.id, 'people', here(m.r.id)); told(m.r.id, money.leave(m.r.id, user)); return c.json({ ...share(m.r.id), role: m.as });
     });
     return app;
   };

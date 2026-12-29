@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { enter, leave, savePassword, social, useCloud, type Person } from './cloud.ts';
 import { Icon } from './ui.tsx';
 
-export function Sheet(p: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
+/** go：手機鍵盤會蓋住表單最下面的按鈕，標題旁邊再放一顆 */
+export function Sheet(p: { title: string; onClose(): void; children: ReactNode; wide?: boolean; go?: { form: string; label: string } }) {
   const d = useRef<HTMLDialogElement>(null); useEffect(() => { d.current!.showModal(); (d.current!.querySelector<HTMLElement>('[data-first]') ?? d.current!.querySelector('h2'))?.focus(); }, []);
   return <dialog className={p.wide ? 'sheet wide' : 'sheet'} ref={d} onClose={p.onClose} onClick={e => e.target === d.current && p.onClose()} aria-label={p.title}><div className="in">
-    <header><h2 tabIndex={-1}>{p.title}</h2><button className="icon" type="button" aria-label="關閉" onClick={p.onClose}><Icon n="x" /></button></header>{p.children}
+    <header><h2 tabIndex={-1}>{p.title}</h2>{p.go && <button className="link quick" type="submit" form={p.go.form}>{p.go.label}</button>}<button className="icon" type="button" aria-label="關閉" onClick={p.onClose}><Icon n="x" /></button></header>{p.children}
   </div></dialog>;
 }
 export const Face = ({ who }: { who: Person }) => <span className="face" title={who.name} aria-label={who.name}>{who.image && /^https:/.test(who.image) ? <img src={who.image} alt="" referrerPolicy="no-referrer" /> : [...who.name][0]?.toUpperCase()}</span>;

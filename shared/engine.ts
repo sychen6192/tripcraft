@@ -42,6 +42,8 @@ export const engine = {
   /** 「步行」「計程車」這些字是哪一種；看不出來是空字串 */
   travelModeOf: map.travelModeOf as (mode: unknown) => '' | 'walking' | 'driving' | 'bicycling' | 'transit',
   collectPoints: map.collectPoints as (t: Trip) => Point[],
+  /** 整串點都在同一個時區才推得出來，不然是空字串 */
+  inferTimezone: map.inferTimezone as (p: { lat: number; lng: number }[]) => string,
   pickBaseLayers: map.pickBaseLayers as (p: Point[]) => object[],
   initTravelMap: map.initTravelMap as (el: HTMLElement, p: Point[], o: object) => { map: { remove(): void }; showDay(d: number): void },
 };

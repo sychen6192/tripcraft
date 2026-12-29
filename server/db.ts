@@ -17,7 +17,11 @@ const STEPS = [`
   create table chat (trip text not null references trip(id) on delete cascade, user text not null references "user"(id) on delete cascade, data text not null, at integer not null, primary key (trip, user)) without rowid;
   create table link (token text primary key, trip text not null references trip(id) on delete cascade, role text not null, at integer not null, seen integer not null default 0, unique (trip, role)) without rowid;
   create table used (who text not null, day text not null, n integer not null, primary key (who, day)) without rowid;
-  create index trip_owner on trip(owner); create index member_user on member(user);`];
+  create index trip_owner on trip(owner); create index member_user on member(user);`,
+  // 記帳。mine 是只有本人看得到；shown 是曾經給大家看過；data 空的是刪掉了；trip.money 是帳本的版號
+  `alter table trip add column money integer not null default 0;
+  create table money (trip text not null references trip(id) on delete cascade, id text not null, n integer not null, user text not null, mine integer not null, shown integer not null, m integer not null, data text, primary key (trip, id)) without rowid;
+  create index money_n on money(trip, n);`];
 
 /** dir 給 ':memory:' 就只放在記憶體，測試用 */
 export function openDB(dir: string): DB {

@@ -1,18 +1,7 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ask, cards, idle, quiet, tab } from './helpers.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { ask, cards, device, HOME, idle, quiet, signIn, signUp, stored, tab } from './helpers.ts';
 
-const HOME = 'http://127.0.0.1:8899/'; let n = 0;
-/** 一台新的裝置，各有各的位址：同一個位址一分鐘內只能開幾個帳號 */
-async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }) { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': `10.7.${process.pid % 250}.${++n}` }, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); await p.goto(url); return { c, p, errors }; }
-async function signUp(p: Page, name: string, open = true) {
-  const email = `${name.length}${Date.now()}${++n}@example.com`; if (open) { await p.getByRole('button', { name: '登入', exact: true }).click(); await p.getByRole('button', { name: '還沒有帳號' }).click(); }
-  await p.getByLabel('怎麼稱呼你').fill(name); await p.getByLabel('信箱').fill(email); await p.getByLabel('密碼').fill('correct horse'); await p.getByRole('button', { name: '開帳號' }).click(); await expect(p.getByRole('dialog')).toHaveCount(0); return email;
-}
-async function signIn(p: Page, email: string) { await p.getByRole('button', { name: '登入', exact: true }).click(); await p.getByLabel('信箱').fill(email); await p.getByLabel('密碼').fill('correct horse'); await p.locator('.sheet .btn.red').click(); await expect(p.getByRole('dialog')).toHaveCount(0); }
 const share = (p: Page) => p.getByRole('button', { name: '分享', exact: true }).click();
-/** 等這份行程真的存上雲端 */
-const stored = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).every(k => { const r = JSON.parse(localStorage[k]); return r.rev && !r.pending?.length; }))).toBe(true);
-const names = (p: Page, day: number) => p.locator(`#day-${day} .stop h4, #day-${day} .stop .stop__name`).allTextContents();
 
 test('換裝置：先排好再登入會自動上傳，另一台登入就看得到，改了這邊馬上更新', async ({ browser }) => {
   const a = await device(browser); await ask(a.p, '台南'); await idle(a.p); await a.p.getByRole('button', { name: '開新行程' }).click();

@@ -15,6 +15,6 @@ if (what === 'list') {
 } else if (what === 'reset') {
   const u = find(), next = randomBytes(9).toString('base64url'); await auth.setPassword(u.id, next, undefined, true); db.prepare('delete from session where userId=?').run(u.id);
   console.log(`${u.name} 的新密碼：${next}\n他在每台裝置上都要重新登入。登入後可以在選單裡自己改。`);
-} else if (what === 'remove') { const u = find(); db.prepare('delete from "user" where id=?').run(u.id); console.log(`刪掉 ${u.name} 了，他的行程和分享連結也一起刪了。`); }
+} else if (what === 'remove') { const u = find(); db.prepare('delete from money where user=? and mine=1').run(u.id); db.prepare('delete from "user" where id=?').run(u.id); console.log(`刪掉 ${u.name} 了，他的行程、分享連結和自己的帳也一起刪了。`); }
 else { console.error('只有 list、reset <信箱>、remove <信箱>'); process.exit(1); }
 db.close();

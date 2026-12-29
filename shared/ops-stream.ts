@@ -3,7 +3,7 @@ import { isObj, type Op } from './trip.ts';
 
 // 文字協定：模型在對話文字後面接 <trip-ops>，一行一個 JSON。邊串流邊讀，湊齊一個就套用一個。
 // 給沒有（或不穩）tool calling 的模型，以及 artifact 用；換任何一家的模型都能跑。
-const OPEN = '<trip-ops>', CLOSE = '</trip-ops>', NEXT_OP = /\n(?=\s*\{\s*"(?:set|insert|remove|reset|chips)")/;
+const OPEN = '<trip-ops>', CLOSE = '</trip-ops>', NEXT_OP = /\n(?=\s*\{\s*"(?:set|insert|remove|reset|chips|ledger)")/;
 const parse = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 
 export class OpsStream {

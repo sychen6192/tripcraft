@@ -4,7 +4,9 @@ import { isStepCount, streamText, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { explain, rules } from './agent.ts';
 import { canSearch, config } from './config.ts';
+import { hear, SAYINGS } from './hear.ts';
 import { getModel, listModels, pickModel } from './model.ts';
+import { rateOf } from './rates.ts';
 import { legs } from './route.ts';
 import { webSearch } from './search.ts';
 
@@ -52,6 +54,7 @@ try {
   ctx = (await ask(`通關密語是「鳳梨酥 7788」。\n\n${rules('tools').repeat(2)}\n\n最前面說的通關密語是什麼？只回答密語。`)).text.includes('7788');
   line(ctx, '長 context', ctx ? '開頭的內容還記得' : '開頭可能被截掉了。把 context 調到 32K 以上（Ollama 是 OLLAMA_CONTEXT_LENGTH=32768）');
 } catch (e) { line(false, '長 context', explain(e)); }
+const got = await hear(model, SAYINGS.slice(0, 3)), right = got.filter(x => x.ok).length; line(right === 3, '用講的記帳', `${right}/3 句聽對${right < 3 ? '。跑 npm run hear 看它聽成什麼；手動記不受影響' : ''}`);
 if (!canSearch) line(null, '上網查證', '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對');
 else try {
   const n = (await webSearch('台南 旅遊')).length;
@@ -63,6 +66,7 @@ else try {
 
 if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');
 else { console.warn = () => {}; const [leg] = await legs([{ lat: 22.9974, lng: 120.2025 }, { lat: 22.9918, lng: 120.2045 }], 'foot'); line(!!leg, '路線時間', leg ? '查得到' : '查不到，步行和開車時間先由 AI 估'); }
+if (!config.rates) line(null, '匯率', '關掉了，外幣要自己填匯率'); else { console.warn = () => {}; const q = await rateOf('JPY'); line(!!q, '匯率', q ? `查得到，1 日圓約 ${q.rate} 元台幣` : '查不到，外幣先自己填匯率'); }
 
 console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
 console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');

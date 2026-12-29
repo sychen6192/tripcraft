@@ -16,6 +16,7 @@
     "doctor": "node server/doctor.ts",
     "try": "node server/try.ts",
     "user": "node server/user.ts",
+    "hear": "node server/hear.ts",
     "build": "vite build",
     "build:artifact": "vite build --mode artifact",
     "typecheck": "tsc -p .",

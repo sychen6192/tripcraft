@@ -39,6 +39,7 @@ export const config = {
   shareUrl: url(env.SHARE_URL), // 分享連結的網址，跟上面不同才要填
   concurrency: count(env.LLM_CONCURRENCY, 1),
   dailyLimit: count(env.DAILY_LIMIT, 0), // 0 是不限制
+  rates: env.RATES_URL === 'off' ? undefined : url(env.RATES_URL) ?? 'https://api.frankfurter.dev',
   osrm: env.OSRM_URL === 'off' ? undefined : url(env.OSRM_URL) ?? 'https://routing.openstreetmap.de/routed-{profile}',
 };
 export const canSearch = !!(config.searxng || config.tavily);

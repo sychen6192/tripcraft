@@ -3,8 +3,9 @@ import { createUIMessageStreamResponse, type LanguageModel } from 'ai';
 import { Hono, type Context } from 'hono';
 import { basicAuth } from 'hono/basic-auth';
 import { bodyLimit } from 'hono/body-limit';
-import type { Msg } from '../shared/chat.ts';
+import { textOf, type Msg } from '../shared/chat.ts';
 import { fit } from '../shared/fit.ts';
+import { aboutMoney, readScene } from '../shared/money-talk.ts';
 import { DAY, isObj, type Day, type Trip } from '../shared/trip.ts';
 import { runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
@@ -14,6 +15,7 @@ import { makeGate, spend } from './gate.ts';
 import { getModel, listModels, pickModel } from './model.ts';
 import { CSP, etag, GONE, tripPage } from './page.ts';
 import { searchPlace } from './places.ts';
+import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
 import { makeTrips } from './trips.ts';
 
@@ -78,6 +80,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     if (!(await allowed(c))) return login(c); const q = (c.req.query('q') ?? '').trim().slice(0, 80); if (!q) return c.json([]);
     try { return c.json(await searchPlace(q, c.req.raw.signal)); } catch { return c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502); }
   });
+  app.get('/api/rate/:cur', async c => { if (!(await allowed(c))) return login(c); const cur = c.req.param('cur'); if (!/^[A-Z]{3}$/.test(cur)) return c.json({ error: '格式不對' }, 400); return c.json((await rateOf(cur)) ?? {}); });
   // 手動改過順序之後，把步行、開車時間換成真的
   app.post('/api/route', bodyLimit({ maxSize: 65_536 }), async c => {
     if (!(await allowed(c))) return login(c); const day = fit(((await c.req.json().catch(() => null)) as any)?.day, DAY) as Day | undefined; if (!Array.isArray(day?.slots) || day.slots.length > 25) return c.json({ error: '格式不對' }, 400);
@@ -88,16 +91,16 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     // 只收 JSON：瀏覽器跨站送 JSON 會先被擋，別的網站就不能偷用你的模型
     if (!c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: '只收 application/json' }, 415);
     const ok = await allowed(c); if (!ok) return login(c);
-    const b = (await c.req.json().catch(() => null)) as { messages?: Msg[]; trip?: Trip; model?: string; id?: string } | null;
+    const b = (await c.req.json().catch(() => null)) as { messages?: Msg[]; trip?: Trip; model?: string; id?: string; money?: unknown } | null;
     if (!b || !Array.isArray(b.messages) || !b.messages.length || !b.messages.every(m => Array.isArray(m?.parts))) return c.json({ error: '格式不對' }, 400);
     const id = await pickModel(b.model);
     if (!id) return c.json({ error: `連不到模型端點 ${config.baseURL}，也沒有設定 LLM_MODEL。` }, 503);
     if (!spend(db, ok.me?.id ?? 'ip:' + ipOf(c), config.dailyLimit)) return c.json({ error: `今天的 ${config.dailyLimit} 次用完了，明天再來。` }, 429);
-    const trip = isObj(b.trip) && Array.isArray(b.trip.days) ? b.trip : null;
+    const trip = isObj(b.trip) && Array.isArray(b.trip.days) ? b.trip : null, money = readScene(b.money);
     // 一起編輯的人要看得到「誰正在請 AI 改」，免得同時改同一天
-    const room = ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
+    const room = !(money && aboutMoney(textOf(b.messages.at(-1)!))) && ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
     return createUIMessageStreamResponse({
-      stream: runAgent({ model: resolve(id), messages: b.messages, trip, signal: c.req.raw.signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 個人在用，輪到你會自動開始`), c.req.raw.signal); busy(true); return () => { leave(); busy(false); }; } }),
+      stream: runAgent({ model: resolve(id), messages: b.messages, trip, money, signal: c.req.raw.signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 個人在用，輪到你會自動開始`), c.req.raw.signal); busy(true); return () => { leave(); busy(false); }; } }),
       headers: { 'x-accel-buffering': 'no' },
     });
   });

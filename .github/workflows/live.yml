@@ -15,6 +15,10 @@ on:
         description: 排完再跑一次 doctor（多花十幾分鐘）
         type: boolean
         default: false
+      only_hear:
+        description: 只測聽不聽得懂記帳，不排行程
+        type: boolean
+        default: false
       skip_model:
         description: 只查外部服務，不跑模型（一分鐘內）
         type: boolean
@@ -31,19 +35,21 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: 地點、天氣、路線時間
+      - name: 地點、天氣、路線時間、匯率
         run: |
           cat > check.ts <<'EOF'
           import { addDays } from './shared/trip.ts';
           import { searchPlace } from './server/places.ts';
           import { getWeather } from './server/weather.ts';
           import { legs } from './server/route.ts';
+          import { rateOf } from './server/rates.ts';
           const today = new Date().toISOString().slice(0, 10);
           const place = await searchPlace('赤崁樓 台南'); console.log(place[0]);
           if (Math.abs(place[0].lat - 22.997) > 0.01) throw new Error('座標不對');
           for (const ahead of [3, 60]) { const w = await getWeather(22.99, 120.2, addDays(today, ahead), 3); console.log(w); if (w.daily.length !== 3 || !isFinite(w.daily[0].high)) throw new Error('天氣格式不對'); }
           const pts = [{ lat: 22.99747, lng: 120.20255 }, { lat: 22.99048, lng: 120.20430 }, { lat: 23.00160, lng: 120.16060 }];
           for (const how of ['foot', 'car'] as const) { const l = await legs(pts, how); console.log(how, l); if (l.length !== 2 || !l[0] || !l[1] || l[0].min < 2 || l[1].min < l[0].min) throw new Error('路線時間不對'); }
+          for (const [cur, lo, hi] of [['JPY', 0.1, 0.4], ['USD', 20, 45], ['THB', 0.5, 2], ['VND', 0.0005, 0.003]] as const) { const q = await rateOf(cur); console.log(cur, q); if (!q || q.rate < lo || q.rate > hi || !/^\d{4}-\d\d-\d\d$/.test(q.date)) throw new Error('匯率不對'); }
           EOF
           node check.ts
 
@@ -77,7 +83,11 @@ jobs:
           OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > ollama.log 2>&1 &
           for i in $(seq 30); do curl -sf localhost:11434/api/version && break; sleep 1; done
           ollama pull "$LLM_MODEL"
+      - name: 聽不聽得懂記帳
+        run: npm run hear
+        continue-on-error: true
       - name: 排一趟
+        if: ${{ !inputs.only_hear }}
         run: npm run try -- "$ASK"
       - name: Ollama 的紀錄
         if: always()

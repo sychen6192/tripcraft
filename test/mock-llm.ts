@@ -37,10 +37,20 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
 export function demoLLM(o: { port?: number; delay?: number } = {}) {
   const script = tainanScript();
   return mockLLM([], { ...o, fallback: body => {
+    const book = demoMoney(String(body.messages.at(-1)?.content ?? '')); if (book) return { text: book };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
     return script[step] ?? { text: '好了。' };
   } });
+}
+
+/** 示範模式也聽得懂最基本的記帳：「晚餐 1200 我付，三個人分」「剛剛那筆改成 900」「花了多少」 */
+function demoMoney(prompt: string): string | null {
+  if (!prompt.startsWith('你負責聽懂')) return null; const text = prompt.split('【使用者說】\n')[1] ?? '', say = JSON.stringify;
+  const amount = Number(/\d[\d,]*/.exec(text)?.[0].replace(/,/g, '')), names = /一起的人：(.+?)。/.exec(prompt)![1].split('、'), payer = names.find(n => text.includes(n + '付')), last = [...prompt.matchAll(/^(\d+)\. /gm)].length;
+  if (!amount && /多少|誰|結清|剩/.test(text)) return say({ ask: { what: /誰|結清|欠/.test(text) ? 'settle' : /預算|剩/.test(text) ? 'budget' : 'total' } });
+  if (/剛剛|剛才|那筆/.test(text) && last) return say(/刪|取消/.test(text) ? { remove: [last] } : { edit: [{ i: last, ...(amount && { amount }), ...(payer && { payer }) }] });
+  return amount ? say({ add: [{ name: text.replace(/[\d¥$].*$/, '').trim(), amount, ...(payer && { payer }), ...(/人分|平分|大家/.test(text) && { split: names }), ...(/自己/.test(text) && { split: '自己' }) }] }) : '{"other":true}';
 }
 
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));

@@ -9,7 +9,7 @@ import { canSave as canSaveP } from './platform.ts';
 import { ls, newId, store, useStore, type Rec } from './store.ts';
 import { samplePromise } from './transport.ts';
 import { Icon } from './ui.tsx';
-import { Workspace, type Session } from './Workspace.tsx';
+import { Workspace, type Session, type Tab } from './Workspace.tsx';
 
 type Open = { rec: Rec; first?: string; draft?: string };
 type Conf = { models: string[]; model: string; login?: LoginConf | null };
@@ -19,6 +19,7 @@ const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : locati
 const FAILED: Record<string, string> = { NEED_CODE: '第一次登入要有註冊碼。在下面填好，再按一次。', account_not_linked: '這個信箱已經用密碼開過帳號了，請用密碼登入。', access_denied: '你剛才取消了登入。' };
 const tidyUrl = () => history.replaceState(null, '', location.pathname);
 const media = matchMedia('(min-width:880px)');
+const TABS: Record<Tab, string> = { chat: '對話', trip: '行程', money: '記帳' };
 /** 圖示已經寫在 HTML 裡當 favicon 了，直接拿來用 */
 const LOGO = document.querySelector<HTMLLinkElement>('link[rel=icon]')?.href;
 
@@ -85,8 +86,8 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
 
   return <>
     {open ? <Workspace key={open.rec.id} {...open} wide={wide} model={model} locked={locked} onLogin={why => setAsk({ why })} onGone={() => { store.drop(open.rec.id); home(); say('這份行程已經被刪掉，或你不在共編名單裡了'); }} web={web && canWeb} canSave={canSave} extras={extras} toast={say} session={session} onState={s => { snap.current = s; }}
-      bar={b => top(wide ? <h1>{b.title}</h1> : <div className="seg" role="tablist">{(['chat', 'trip'] as const).map(t => <button key={t} type="button" role="tab" aria-selected={b.tab === t} className={t === 'trip' && b.dot ? 'dot' : ''} onClick={() => b.setTab(t)}>{t === 'chat' ? '對話' : '行程'}</button>)}</div>,
-        <>{b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}<button className="icon" type="button" aria-label="開新行程" onClick={home}><Icon n="plus" /></button></>)} />
+      bar={b => { const at = wide && b.tab === 'chat' ? 'trip' : b.tab, tabs = <div className="seg" role="tablist">{(Object.keys(TABS) as Tab[]).filter(t => (t !== 'chat' || !wide) && (t !== 'money' || b.money)).map(t => <button key={t} type="button" role="tab" aria-selected={at === t} className={b.dot.has(t) ? 'dot' : ''} onClick={() => b.setTab(t)}>{TABS[t]}</button>)}</div>; return top(wide ? <><h1>{b.title}</h1>{b.money && tabs}</> : tabs,
+        <>{b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}<button className="icon" type="button" aria-label="開新行程" onClick={home}><Icon n="plus" /></button></>); }} />
       : <>{top(<h1 className="logo"><img src={LOGO} alt="" />TripCraft</h1>, conf?.login ? me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} onClick={() => setDrawer(true)}><Face who={me} /></button> : ready && <button className="act" type="button" onClick={() => setAsk({})}>登入</button> : undefined)}
         <main className="app" data-mode="home"><section className="chat" aria-label="對話">
           {offline || away ? <div className="banner">{offline ? '現在沒有網路。' : '連不到主機。看一下 Tailscale 有沒有連上，或主機是不是關了。'}排好的行程照樣看得到，要改的話先自己動手，連上後會同步。</div> : down && <div className="banner">連不到模型。確認推論伺服器有開，再檢查 LLM_BASE_URL，或跑 npm run doctor。</div>}

@@ -186,3 +186,21 @@ test('擋掉奇怪的請求，錯誤講人話', async () => {
   assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
   assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, code: false, google: false, line: false, url: null, share: null } });
 });
+const scene = { today: '2027-03-12', when: '第 1 天　3/12', now: '', cur: 'TWD', names: ['我', '阿美'], recent: [{ i: 1, line: '03-12 早餐 TWD 200 我付，2 人分' }] }, heard = (r: { chunks: any[] }) => r.chunks.filter(c => c.type === 'data-money').map(c => c.data);
+test('記帳：直接用很短的提示問，不帶行程和工具；聽懂了只送出聽到的，不動行程', async () => {
+  const r = await chat({ messages: [user('晚餐 1200 我付，兩個人分')], trip: sample(), money: scene }, [{ text: '{"add":[{"name":"晚餐","amount":1200,"payer":"我","split":["我","阿美"]}]}' }]);
+  assert.deepEqual(heard(r), [{ add: [{ name: '晚餐', amount: 1200, payer: '我', split: ['我', '阿美'] }], edit: [], drop: [], ask: null, other: false }]); assert.equal(llm.seen.length, 1); assert.equal(llm.seen[0].tools, undefined); assert.ok(JSON.stringify(llm.seen[0].messages).length < 3000); assert.doesNotMatch(JSON.stringify(llm.seen[0].messages), /赤崁樓|資料契約/);
+  assert.equal(r.error, undefined); assert.equal(r.did, undefined); assert.deepEqual(r.ops, []); assert.ok(r.chunks.some(c => c.type === 'data-cost' && !c.transient), '要留一個位置給畫面寫結果');
+});
+test('記帳：其實是在改行程，就照常交給排行程的；沒猜到是在講帳的，它也會轉過來', async () => {
+  const a = await chat({ messages: [user('計程車 300 改成公車')], trip: sample(), money: scene }, [{ text: '{"other":true}' }, { calls: [{ name: 'set_trip', args: { title: '台南坐公車' } }] }, { text: '改好了。' }]); assert.deepEqual(heard(a), []); assert.equal(a.did, '標題'); assert.equal(llm.seen.length, 3);
+  const b = await chat({ messages: [user('對了，飲料那個也算進去，兩百')], trip: sample(), money: scene }, [{ calls: [{ name: 'ledger', args: { text: '飲料那個也算進去，兩百' } }] }, { text: '{"add":[{"name":"飲料","amount":200,"payer":"我","split":["大家"]}]}' }, { text: '' }]);
+  assert.equal(heard(b)[0].add[0].amount, 200); assert.equal(llm.seen.length, 3, '記好了就不用催它改行程'); assert.equal(b.error, undefined); assert.match(llm.seen[2].messages.at(-1).content, /已經記好/);
+  const c = await chat({ messages: [user('飲料那個也算進去')], trip: sample(), money: scene }, [{ calls: [{ name: 'ledger', args: { text: '飲料那個也算進去' } }] }, { text: '不懂' }, { text: '換個說法試試？' }]); assert.deepEqual(heard(c), []); assert.match(llm.seen[2].messages.at(-1).content, /沒聽懂/); assert.match(c.text, /換個說法/);
+});
+test('記帳：還沒有帳本就沒有這個工具；文字模式也轉得過去', async () => {
+  await chat({ messages: [user('晚餐 1200 我付')], trip: null }, [{ text: '想去哪裡玩、幾天？' }]); assert.ok(!llm.seen[0].tools.some((t: any) => t.function.name === 'ledger')); await chat({ messages: [user('第二天鬆一點')], trip: sample(), money: { today: 'x' } }, [{ text: '好，想少哪一站？' }]); assert.ok(!llm.seen[0].tools.some((t: any) => t.function.name === 'ledger'), '亂送的現況不收');
+  llm.script = [{ text: '好。\n<trip-ops>\n{"ledger":"飲料兩百我請"}\n</trip-ops>' }, { text: '{"add":[{"name":"飲料","amount":200}]}' }]; llm.seen.length = 0; const got: any[] = [];
+  for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('飲料那個也算進去')] as any, trip: sample(), mode: 'text', money: scene }) as any) got.push(c);
+  assert.equal(got.find(c => c.type === 'data-money').data.add[0].name, '飲料'); assert.equal(llm.seen.length, 2); assert.ok(!got.some(c => c.type === 'error')); assert.doesNotMatch(got.filter(c => c.type === 'text-delta').map(c => c.delta).join(''), /ledger/);
+});

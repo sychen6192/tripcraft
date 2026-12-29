@@ -59,6 +59,16 @@ test('自己加一站：這裡查不到座標，說的是「要補」不是「�
   await page.getByRole('button', { name: '1 處要補' }).click(); await expect(page.locator('.pop li')).toHaveText(['第 1 天「神農街」還沒有座標']);
   await script(page, { text: '補好了。' }); await page.getByRole('button', { name: '請 AI 補' }).click(); await idle(page); expect((await calls(page))[0].last).toContain('「神農街」還沒有座標');
 });
+test('記帳：存在自己的雲端，換裝置還在；外幣自己填匯率；用講的也行', async ({ page }) => {
+  await page.locator('.home .open').first().click(); await tab(page, '記帳'); const row = (t: string) => page.locator('.day-c button', { hasText: t }), save = () => page.locator('.sheet .btn.red').click();
+  await page.getByRole('button', { name: '記一筆' }).click(); await page.getByLabel('金額').fill('120'); await page.getByLabel('項目').fill('碗粿'); await save(); await expect(row('碗粿')).toContainText('NT$120');
+  await page.getByRole('button', { name: '記一筆' }).click(); await page.getByLabel('幣別').selectOption('JPY'); await page.getByLabel('金額').fill('1000'); await page.getByLabel('項目').fill('拉麵'); await expect(page.locator('.sheet .hint').first()).toContainText('還沒有匯率'); await save(); await expect(row('拉麵')).toContainText('還沒有匯率'); await page.getByRole('button', { name: '填匯率' }).click(); await page.getByLabel('¥1 等於幾元台幣').fill('0.21'); await save(); await expect(row('拉麵')).toContainText('NT$210');
+  await tab(page, '對話'); await script(page, { text: '{"add":[{"name":"牛肉湯","amount":150,"currency":"台幣"}]}' }); await ask(page, '牛肉湯 150 台幣'); await idle(page); await expect(page.locator('.did.cost')).toContainText('記好了：牛肉湯 NT$150'); expect((await calls(page))[0].last).not.toContain('<trip-ops>');
+  // 排行程的那位也認得是在講帳，會轉過去記
+  await script(page, { text: '好。\n<trip-ops>\n{"ledger":"飲料那個也算進去，剛才說的 65"}\n</trip-ops>' }, { text: '{"add":[{"name":"飲料","amount":65}]}' }); await ask(page, '飲料那個也算進去'); await idle(page); await expect(page.locator('.did.cost').last()).toContainText('飲料 NT$65', { timeout: 5000 }); expect((await calls(page)).length).toBe(2);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.docs)['money-told']?.cards.length)).toBe(6); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.locator('.home .open').first().click(); await tab(page, '記帳'); await expect(page.locator('.day-c li')).toHaveCount(4); await row('碗粿').click(); await page.getByRole('button', { name: '刪掉這筆' }).click(); await page.getByRole('button', { name: '再按一次就刪掉' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.docs)['money-told'].cards.filter((c: any) => c.gone).length)).toBe(1); await page.reload(); await page.locator('.home .open').first().click(); await tab(page, '記帳'); await expect(page.locator('.day-c li')).toHaveCount(3); await expect(page.locator('.home .open')).toHaveCount(0);
+});
 test('匯出的行程 artifact：配色不被 Claude 的深色蓋掉，沒有外部資源，行事曆能存', async ({ page, context }) => {
   await page.locator('.home .open').first().click(); await tab(page, '行程'); await page.getByRole('button', { name: '匯出' }).click(); await page.getByRole('button', { name: '發布成 artifact' }).click(); await page.getByRole('button', { name: '下載 artifact 版' }).click();
   const f = await page.evaluate(() => (window as any).saved.at(-1)); expect(f.filename).toBe('台南 3 天 2 夜-artifact.html');

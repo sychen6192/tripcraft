@@ -13,7 +13,8 @@ export type Op =
   | { insert: 'day'; n: number; value: unknown }
   | { remove: 'day'; n: number }
   | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown }
-  | { chips: string[] };
+  | { chips: string[] }
+  | { /** 不是改行程：使用者在講帳，把原話轉給 money-talk.ts */ ledger: string };
 
 export const SECTIONS = ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips', 'disclaimer'] as const;
 /** 可以單獨改的欄位，和它給使用者看的名字；空字串是改了也不用講 */
@@ -122,7 +123,7 @@ const BOOKED = /[訂買](好|了|完|到)|已經?[訂買]|[車機船]票|車次|
 
 /** 一輪對話裡累積改了什麼，結尾給一句摘要 */
 export class Turn {
-  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; private today: string;
+  trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
   /** 使用者到目前為止說過的話 */

@@ -17,7 +17,7 @@ let met = false;
 export const cloud = { get me() { return state.me; }, get conf() { return state.conf; }, get ready() { return state.ready; }, /** 這次打開之後，有沒有真的連到過主機 */ get met() { return met; } };
 
 /** 這個分頁的代號：自己送出去的修改，廣播時不用再收一次 */
-const cid = Math.random().toString(36).slice(2), key = () => cid + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+export const cid = Math.random().toString(36).slice(2), key = () => cid + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export class Failed extends Error { status: number; code: string; constructor(m: string, status: number, code = '') { super(m); this.status = status; this.code = code; } }
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const r = await fetch('./api/' + path, { method, credentials: 'same-origin', ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Failed('連不上，檢查網路再試', 0); });
@@ -27,6 +27,9 @@ const SAY: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: '信箱或密碼不對', USER_ALREADY_EXISTS: '這個信箱已經有帳號了，直接登入就好', USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: '這個信箱已經有帳號了，直接登入就好',
   PASSWORD_TOO_SHORT: '密碼要 8 個字以上', PASSWORD_TOO_LONG: '密碼太長了', INVALID_EMAIL: '信箱格式不對', NEED_CODE: '註冊碼不對。跟管理這個網站的人要',
 };
+
+/** 帳本的那一半在 money.ts，由它掛上來：上了雲端、連上了、別人記了一筆、對一次、登出 */
+export const books: { created(id: string): Promise<void>; hello(id: string, n: number): void; heard(id: string, d: { was: number; n: number; rows: unknown[] }): void; sync(): Promise<void>; left(me: string): void } = { created: async () => {}, hello() {}, heard() {}, sync: async () => {}, left() {} };
 
 // —— 登入 ——
 const ME = 'tpw:me', kept = (): Me | null => { try { return JSON.parse(ls.get(ME) ?? 'null'); } catch { return null; } };
@@ -44,7 +47,7 @@ export async function enter(o: { mode: 'in' | 'up'; email: string; password: str
   await hello(state.conf);
 }
 export async function social(provider: 'google' | 'line', invite: string) { if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); location.href = r.url; }
-export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); ls.del(ME); set({ me: null, auto: false, password: false }); }
+export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); if (state.me) books.left(state.me.id); ls.del(ME); set({ me: null, auto: false, password: false }); }
 export async function savePassword(next: string, old: string) { await api('me/password', 'POST', { next, old }); set({ password: true }); }
 
 // —— 對一次雲端：比較新的拿下來，還沒上去的送上去 ——
@@ -70,21 +73,27 @@ async function sync(): Promise<number> {
     if (f && r && f.chatAt > (r.chatAt ?? 0)) { store.put({ ...r, chatAt: f.chatAt, messages: f.messages, chips: f.chips }); open.talked(f.messages, f.chips); }
     if (f) await open.refresh(); else if (r && !open.rev) { await open.saved(r); if (open.rev) up++; }
   }
-  return up;
+  await books.sync(); return up;
 }
 const full = (f: Full): Rec => ({ id: f.id, updatedAt: Math.max(f.at, f.chatAt), trip: f.trip, messages: f.messages, chips: f.chips, rev: f.rev, chatAt: f.chatAt, role: f.role });
 async function send(r: Rec) { const x = await api<{ rev: number; trip?: Trip }>(`trips/${r.id}/ops`, 'POST', { base: r.rev, cid, key: key(), ops: r.pending }); store.put({ ...r, rev: x.rev, trip: x.trip ?? r.trip, pending: [] }); }
-async function create(r: Rec) {
+const making = new Map<string, Promise<number>>();
+/** 開著行程的時候登入，「對一次雲端」和開著的那份會同時想上傳：只傳一次，兩邊拿同一個結果 */
+function create(r: Rec): Promise<number> { const now = making.get(r.id) ?? upload(r).finally(() => making.delete(r.id)); making.set(r.id, now); return now; }
+async function upload(r: Rec) {
   await erasing.get(r.id);
-  const { rev } = await api<{ rev: number }>('trips/' + r.id, 'PUT', { trip: r.trip }); let chatAt = 0;
+  const { rev } = await api<{ rev: number }>('trips/' + r.id, 'PUT', { trip: r.trip }).catch(async e => {
+    // 上次其實傳成功了，只是回應掉在路上：接著用那一份，把這台現在的樣子蓋上去
+    if (e.status !== 409) throw e; const f = await api<Full>('trips/' + r.id); return api<{ rev: number }>(`trips/${r.id}/ops`, 'POST', { base: f.rev, cid, key: key(), ops: [{ reset: true, value: r.trip }] });
+  }); let chatAt = 0;
   if (r.messages.length) chatAt = (await api<{ at: number }>(`trips/${r.id}/chat`, 'PUT', { messages: r.messages, chips: r.chips }).catch(() => ({ at: 0 }))).at;
-  store.put({ ...store.get(r.id)!, rev, chatAt, role: 'owner', by: '', others: 0 }); return rev;
+  store.put({ ...store.get(r.id)!, rev, chatAt, role: 'owner', by: '', others: 0 }); await books.created(r.id).catch(() => {}); return rev;
 }
 /** 刪掉。連不上就記著，下次再刪 */
 const erasing = new Map<string, Promise<unknown>>();
 hooks.erase = id => { if (state.me) erasing.set(id, api('trips/' + id, 'DELETE').catch(e => { if (e.status === 0) ls.set(GONE, JSON.stringify([...gone(), id])); }).finally(() => erasing.delete(id))); };
 
-export interface Hear { trip(t: Trip, by?: string): void; /** 自己在別台裝置上聊的 */ chat(m: Msg[], chips: string[]): void; people(p: Person[]): void; busy(name: string): void; gone(): void }
+export interface Hear { trip(t: Trip, by?: string): void; /** 自己在別台裝置上聊的 */ chat(m: Msg[], chips: string[]): void; people(p: Person[]): void; busy(name: string): void; gone(): void; /** 別人記了帳 */ money(by: string, rows: unknown[]): void }
 /** 開著的那一份：自己的修改馬上生效、背景送出；別人的修改進來就疊在底下，再把還沒送出的重套一次 */
 export class Live {
   static open: Live | null = null;
@@ -142,7 +151,8 @@ export class Live {
   private listen() {
     if (this.es || !this.rev || !state.me || this.over) return;
     const es = (this.es = new EventSource(`./api/trips/${this.id}/live?cid=${cid}`)), on = (k: string, f: (d: any) => void) => es.addEventListener(k, e => { if (!this.over) f(JSON.parse((e as MessageEvent).data)); });
-    on('hello', d => { if (d.rev > this.rev && !this.sending.length) void this.refresh(); else void this.flush(); });
+    on('money', d => { books.heard(this.id, d); if (d.by) this.on.money(d.by, d.rows); });
+    on('hello', d => { books.hello(this.id, d.money ?? 0); if (d.rev > this.rev && !this.sending.length) void this.refresh(); else void this.flush(); });
     on('ops', d => this.heard(d)); on('people', d => this.on.people((d as Person[]).filter(p => p.id !== state.me?.id))); on('busy', d => { if (d.id !== state.me?.id) this.on.busy(d.on ? d.name : ''); }); on('gone', () => { es.close(); this.on.gone(); });
     // 斷線瀏覽器會自己重連；主機重開時收到的是錯誤頁，它就放棄了，要自己再接一次
     es.onerror = () => { if (es.readyState !== EventSource.CLOSED || this.es !== es) return; this.es = null; if (!this.over) setTimeout(() => void this.refresh().then(() => this.listen()), 8000); };
