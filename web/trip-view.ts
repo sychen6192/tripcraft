@@ -5,7 +5,7 @@ import type { Trip } from '../shared/trip.ts';
 import { template } from './files.ts';
 import { ls, PAGE_KEY } from './store.ts';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onIcs: (() => void) | null }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; onIcs: (() => void) | null }
 export interface Section { label: string; sel: string }
 
 const EXTRA = `
@@ -15,7 +15,7 @@ const EXTRA = `
 .map-box{top:16px}
 .day,.sec,.stop,.map-box{scroll-margin-top:14px}
 .ed{font-size:15px;font-weight:700;line-height:1.3;color:var(--accent);background:var(--accent-soft);border-radius:999px;min-height:42px;padding:4px 14px}
-.day__head .ed{margin-left:auto}.day__progress{margin-left:0}
+.day__date{flex-grow:1}.eds{display:flex;gap:6px}.eds .ed{font-size:14px;padding:4px 12px}.day__progress{margin-left:0}
 .flash{outline:3px solid transparent;outline-offset:8px;border-radius:var(--radius);animation:flash 2.2s ease-out}
 @keyframes flash{0%,45%{outline-color:var(--accent)}100%{outline-color:transparent}}
 .soon{border:2px dashed var(--border);border-radius:var(--radius);padding:18px 16px;color:var(--text-dim);margin-top:20px;font-weight:700}
@@ -78,7 +78,7 @@ export class TripView {
     }
     this.qa('.day').forEach((d, i) => {
       const name = `第 ${i + 1} 天`;
-      d.querySelector('.day__date')?.after(make('button', 'ed', '改這天', () => o.onPick(name)));
+      const two = make('div', 'eds'); two.append(make('button', 'ed', '改這天', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); d.querySelector('.day__date')?.after(two);
       d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '改這站', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
     });
     this.script(t, o);

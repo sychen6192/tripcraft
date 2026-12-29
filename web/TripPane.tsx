@@ -3,6 +3,8 @@ import { engine } from '../shared/engine.ts';
 import { check, plain, validISO, type Op, type Trip } from '../shared/trip.ts';
 import { fileName, tripArtifact, tripPage } from './export.ts';
 import { saveFile } from './platform.ts';
+import { Share } from './Share.tsx';
+import { useStore } from './store.ts';
 import { TripView, type Section } from './trip-view.ts';
 import { Icon } from './ui.tsx';
 
@@ -10,17 +12,17 @@ const THEMES: Record<string, [string, string, string]> = { tea: ['米棕', '#F5E
 const PROMPT = '把附件這個 HTML 檔原封不動發布成 artifact，並宣告 downloads 能力（行事曆按鈕要用）。';
 
 export type Focus = { sel: string; i: number; at: number };
-export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; onPick(s: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast(s: string): void }) {
+export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; onPick(s: string): void; onHand(day: number): void; onLogin(why: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast(s: string): void }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), [pop, setPop] = useState<'' | 'check' | 'out' | 'artifact'>(''), [sections, setSections] = useState<Section[]>([]);
   const latest = useRef(p); latest.current = p;
-  const c = useMemo(() => check(trip), [trip]), bad = c.errors.length;
+  const c = useMemo(() => check(trip), [trip]), bad = c.errors.length, saved = useStore().list.find(r => r.id === p.id)?.rev;
   const ics = () => { const t = latest.current.trip, s = t && engine.buildICS(t); if (s) void save(fileName(t) + '.ics', s); else p.toast('行程裡還沒有時間可以匯出'); };
   // 用 http 連內網 IP 時瀏覽器不給剪貼簿，這裡會直接丟錯
   const copy = async () => { try { await navigator.clipboard.writeText(PROMPT); p.toast('複製好了'); } catch { p.toast('這個連線不能自動複製，請手動選取下面那句'); } };
   const save = async (f: string, d: string) => { const m = await saveFile(f, d); if (m) p.toast(m); };
   useEffect(() => { view.current = new TripView(host.current!); }, []);
   useEffect(() => {
-    if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onIcs: p.canSave ? ics : null });
+    if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onIcs: p.canSave ? ics : null });
     setSections(trip?.days.length ? view.current!.sections() : []);
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
   // 要排在上面那個 render 後面；分頁還藏著就先不動，等切過來再捲
@@ -32,9 +34,9 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
 
   return <section className="trip" aria-label="行程">
     <div className="bar">
-      <nav className="jump" aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" onClick={() => view.current?.go(s.sel)}>{s.label}</button>)}</nav>
+      <nav className="jump" aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" onClick={() => { setPop(''); view.current?.go(s.sel); }}>{s.label}</button>)}</nav>
       {has && !p.busy && <button type="button" className={'act ' + (bad ? 'err' : 'ok')} aria-expanded={pop === 'check'} onClick={() => toggle('check')}><Icon n={bad ? 'warn' : 'check'} /><span className="t">{bad ? `${bad} 處衝突` : '檢核通過'}</span></button>}
-      {has && <button type="button" className="act main" aria-expanded={pop === 'out' || pop === 'artifact'} onClick={() => toggle('out')}><Icon n="down" />匯出</button>}
+      {has && <button type="button" className="act main" aria-expanded={pop === 'out' || pop === 'artifact'} onClick={() => toggle('out')}>{__ARTIFACT__ ? <><Icon n="down" />匯出</> : <><Icon n="share" />分享</>}</button>}
     </div>
     {has && pop === 'check' && <div className="pop">
       {bad > 0 && <><h3>互相衝突，要修</h3><ul>{c.errors.map(e => <li key={e}>{plain(e)}</li>)}</ul></>}
@@ -43,8 +45,9 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
         : <p style={{ margin: 0 }}>公休日、營業時間、時間順序和交通時間都對過了，沒有互相矛盾。店家的實際營業狀況仍以官方公告為準。</p>}
     </div>}
     {has && pop === 'out' && <div className="pop">
+      {!__ARTIFACT__ && !p.example && <Share id={p.id} title={trip!.title || '旅遊行程'} saved={!!saved} onLogin={p.onLogin} toast={p.toast} />}
       {p.canSave ? <><h3>帶著走</h3>
-        <button type="button" className="btn red" onClick={() => void save(fileName(trip!) + '.html', tripPage(trip!))}><Icon n="down" />下載行程網頁檔</button>
+        <button type="button" className={__ARTIFACT__ ? 'btn red' : 'btn'} onClick={() => void save(fileName(trip!) + '.html', tripPage(trip!))}><Icon n="down" />下載行程網頁檔</button>
         <button type="button" className="btn" onClick={ics}><Icon n="cal" />下載行事曆 .ics</button>
         <button type="button" className="btn" onClick={() => setPop('artifact')}><Icon n="link" />發布成 artifact</button>
         <p>網頁檔有可以拖拉的地圖，文字離線也看得到；之後匯入回來就能接著改。</p></> : <p style={{ margin: 0 }}>你目前的檢視方式不能下載檔案，請擁有這個頁面的人匯出後傳給你。</p>}

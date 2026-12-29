@@ -1,6 +1,8 @@
+<img src="web/public/icon-192.png" width="76" align="right" alt="">
+
 # TripCraft
 
-跟 AI 說想去哪，行程就在旁邊一天一天長出來；哪一站不滿意直接講，畫面跟著改。
+跟 AI 說想去哪，行程就在旁邊一天一天長出來；哪一站不滿意直接講，畫面跟著改。也能自己拖拉、傳連結給朋友看、拉人一起排。
 
 AI 可以是**你自己的地端模型**，也可以整個打包成 **artifact**，讓別人用自己的 Claude 開。
 
@@ -8,7 +10,7 @@ AI 可以是**你自己的地端模型**，也可以整個打包成 **artifact**
 
 <details><summary>手機長這樣</summary>
 
-![手機版](docs/phone.png)
+![手機版：首頁、行程頁、自己排](docs/phone.png)
 
 </details>
 
@@ -32,14 +34,15 @@ npm run demo        # 還沒接模型也能看：用假模型演一次台南三�
 curl -fsSL https://raw.githubusercontent.com/sychen6192/tripcraft/main/scripts/install.sh | bash
 ```
 
-會裝到 `~/tripcraft`、自己找這台上的模型、開機自動啟動。有 Tailscale 就再開一個只有你的裝置連得到的 https 網址，手機直接能用。重跑一次就是更新，`.env` 不會被動到。
+會裝到 `~/tripcraft`、自己找這台上的模型、開機自動啟動。有 Tailscale 就再開一個只有你的裝置連得到的 https 網址，手機打開就是登入好的，加到主畫面就像一個 app。重跑一次就是更新，你改過的 `.env` 和排好的行程都會留著。
 
 模型在別台機器（例如裝在 Proxmox 的 VM 裡）就把網址寫在 `bash` 前面：`curl … | LLM_BASE_URL=http://模型主機:8080/v1 bash`。
 
 | 接在最後面 | 會怎樣 |
 | :-- | :-- |
 | `-s -- --search` | 用 Docker 多跑一個 SearXNG，讓它上網核對營業時間 |
-| `-s -- --remove` | 停掉服務、收回網址，資料夾留著 |
+| `-s -- --public` | 讓分享頁在 Tailscale 以外也打得開（用 Tailscale Funnel）。app 本身和你的模型還是只有你的裝置連得到 |
+| `-s -- --remove` | 停掉服務、收回網址，資料夾和行程留著 |
 
 ## 接你的模型
 
@@ -75,10 +78,13 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - **自己檢查**：每次修改都檢核公休日、時間順序、營業時間、交通來不來得及。有衝突直接回報給模型，要它當場修。
 - **座標用查的**：從 OpenStreetMap 查，不讓模型憑印象寫。天氣查 Open-Meteo。
 - **上網查證（選填）**：接自架的 SearXNG 或 Tavily，查營業時間和公休日。
+- **步行、開車時間也用查的**：問 OpenStreetMap 的路線服務，AI 猜得太離譜就換掉。大眾運輸查不到，維持 AI 寫的。
 - 按「改這站」「改這天」指定要動哪裡；改錯可以復原。
+- **不想用講的就自己來**：按「自己排」拖拉順序、改時間、搬到別天、加減景點，後面的時間會跟著挪。
 - 可以貼上現成行程，或匯入之前的檔案接著改。
 - 行程頁跟 travel-plan-tw 做出來的是同一套：每日時間軸、地圖、待辦倒數、打卡，旅途中會顯示現在和下一站。
 - 匯出單檔網頁（文字離線可讀）、`.ics` 行事曆，或發布成 artifact。
+- 裝到手機主畫面，沒有網路也能打開看、自己改，連上再補存；請 AI 改和地圖要有網路。
 
 地端模型常見的狀況也先擋掉了：
 
@@ -89,10 +95,43 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - 讀 prompt 很慢的大模型：不設時限，按停止會真的切斷推論。
 - 停不下來、一直重複：每一步有輸出上限（`LLM_MAX_OUTPUT_TOKENS`），切掉後會接著寫；同樣的東西也不會一查再查。
 
+## 帳號、分享、一起編輯
+
+不登入也能用，行程存在瀏覽器裡。登入之後：
+
+- **換裝置接著看**：手機、電腦是同一批行程。
+- **給別人看**：一個連結，不用登入，打開就是最新的；不想給看了就收回。
+- **一起編輯**：朋友點邀請連結加入，誰在看、誰改了什麼馬上看得到。跟 AI 的對話是各人自己的。
+
+| 怎麼登入 | 要設什麼 |
+| :-- | :-- |
+| 從 Tailscale 網址進來 | 安裝腳本會設好，打開就是登入的 |
+| 信箱和密碼 | 不用設。沒有寄信的功能，忘記密碼就跑 `npm run user -- reset 信箱` 換一組 |
+| Google、LINE | 到它們的開發者後台申請，把 ID 和密鑰填進 `.env` |
+
+**放到公開網址**（例如 Cloudflare Tunnel）讓朋友也能用，`.env` 至少要設這幾個，不然誰都能用你的模型：
+
+```bash
+LOGIN=required            # 登入才能請 AI 排
+SIGNUP_CODE=自己想一個     # 開帳號要填，拿邀請連結來的人不用
+DAILY_LIMIT=30            # 每人每天請 AI 幾次
+PUBLIC_URL=https://你的網址
+```
+
+同一時間只服務一個人，後面的會看到前面還有幾個人在排；模型撐得住就調高 `LLM_CONCURRENCY`。
+
+**資料都在 `data/`**（Docker 是名叫 `data` 的 volume），一個 SQLite 檔，每天自動備份、留 14 份。要還原：
+
+```bash
+systemctl --user stop tripcraft && cd ~/tripcraft/data
+rm -f tripcraft.db-wal tripcraft.db-shm && cp backup/tripcraft-日期.db tripcraft.db
+systemctl --user start tripcraft
+```
+
 ## 部署成 artifact
 
 - **整個 app**：`npm run build:artifact` 產出一個 HTML，丟給 Claude 發布。不用主機，打開的人用自己的 Claude。
-- **一份行程**：在 app 裡按「匯出 → 發布成 artifact」。
+- **一份行程**：在 app 裡按「分享 → 發布成 artifact」。
 
 做法和兩者的差別見 [ARTIFACT.md](ARTIFACT.md)。不想自己 build，[每次 CI](../../actions/workflows/ci.yml) 都有附打包好的檔案。
 
@@ -112,13 +151,15 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
                  └─► 瀏覽者自己的 Claude
 ```
 
-**行程只有一份。** 模型呼叫工具、模型吐出文字格式、你在畫面上改日期，全部變成同一種 `Op`，走同一個 `applyOp`（`shared/trip.ts`）。所以 AI 看到的和你看到的永遠一樣，兩種部署也能共用同一套畫面。
+**行程只有一份。** 模型呼叫工具、模型吐出文字格式、你在畫面上拖拉，全部變成同一種 `Op`，走同一個 `applyOp`（`shared/trip.ts`）。所以 AI 看到的和你看到的永遠一樣，兩種部署也能共用同一套畫面。
+
+**同步和一起編輯也是它。** 瀏覽器先套用再把 `Op` 送上去，伺服器照收到的順序套在最新那份、版號加一，再廣播給其他開著的人（`web/cloud.ts`、`server/trips.ts`）。
 
 | 目錄 | 內容 |
 | :-- | :-- |
 | `shared/` | 行程狀態、檢核、給模型的規則、文字協定。純函式，前後端共用。工具參數的格式從 skill 的欄位表產生，不另外列 |
-| `server/` | Hono 後端、agent、工具，還有 `doctor` 和 `try` |
-| `web/` | React 前端。兩種部署只差 `transport.ts` 和 `platform.ts` |
+| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），還有 `doctor`、`try`、`user` |
+| `web/` | React 前端。兩種部署的差別在 `transport.ts`、`platform.ts`、`cloud.ts` |
 | `skill/` | [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔：版面、頁面腳本、檢核、行事曆、資料契約。用 `npm run sync:skill` 更新，不要手改 |
 
 ## 參考了哪些專案
@@ -129,15 +170,16 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 | :-- | :-- | :-- |
 | [Vercel AI SDK](https://github.com/vercel/ai) | 27.5k 星，npm 每週約 4,700 萬次下載 | 直接用：agent 迴圈、串流、`useChat`，加一個自訂 transport 讓 artifact 共用畫面 |
 | [CopilotKit](https://github.com/CopilotKit/CopilotKit) | 38.3k 星 | 借「共享狀態」的做法：agent 和畫面讀寫同一份。沒用它的套件，artifact 裡沒有後端，自己接一層比較單純 |
+| [Better Auth](https://github.com/better-auth/better-auth) | 27.8k 星（4 月） | 直接用：帳號、登入、Google 和 LINE |
 | [TREK](https://github.com/mauriceboe/TREK) | 15.4k 星 | 自架行程規劃裡查到星數最高的。借它的地圖與天氣來源、AI 改完可以復原。它是 AGPL，這裡沒有用到它的程式碼 |
 
-**該不該直接用 TREK？** 要多人即時協作、分帳、打包清單、旅行日誌，用它，它也能接 OpenAI 相容的端點。TripCraft 小很多，換到的是台灣在地的規則（公休撞期、高鐵早鳥、夜市開市日）、單檔離線行程頁，還有能丟成 artifact。
+**該不該直接用 TREK？** 要分帳、打包清單、旅行日誌，用它，它也能接 OpenAI 相容的端點。TripCraft 小很多，換到的是台灣在地的規則（公休撞期、高鐵早鳥、夜市開市日）、單檔離線行程頁，還有能丟成 artifact。
 
 ## 還沒有的
 
-- 沒有帳號系統，行程存在瀏覽器裡。要對外開放，請放在 Tailscale 或 Cloudflare Access 後面，或至少設 `BASIC_AUTH`。
-- 不查即時票價、不代訂。
-- 地點查詢用公用的 Nominatim，每秒一次。很多人一起用請自架，設 `NOMINATIM_URL`。
+- 不查即時票價、不代訂，也沒有接大眾運輸的時刻表。
+- 不會寄信，所以沒有信箱驗證和「忘記密碼」信。
+- 地點和路線都用公用的免費服務，每秒一次。很多人一起用請自架，設 `NOMINATIM_URL`、`OSRM_URL`。
 
 ## 開發
 

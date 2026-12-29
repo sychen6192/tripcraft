@@ -19,8 +19,8 @@ setInterval(look,60000);document.addEventListener('visibilitychange',look);docum
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/t/sw.js').catch(function(){})})()</script>`;
 
 export function tripPage(t: Trip, o: { rev: number; url: string; cover: string; copy?: string }): string {
-  const when = t.startDate ? t.startDate.replace(/-/g, '/') + ' 出發，' : '', about = `${when}${t.days.length} 天、${t.days.reduce((a, d) => a + d.slots.length, 0)} 個點`, title = esc(t.title || '旅遊行程');
-  const head = `<meta name="robots" content="noindex"><meta property="og:type" content="article"><meta property="og:title" content="${title}"><meta property="og:description" content="${esc(about)}"><meta property="og:url" content="${esc(o.url)}"><meta property="og:image" content="${esc(o.cover)}"><meta name="twitter:card" content="summary_large_image">`;
+  // 標題和說明樣板自己有，這裡補上傳到 LINE、FB 時要用的圖和網址
+  const head = `<meta name="robots" content="noindex"><meta property="og:url" content="${esc(o.url)}"><meta property="og:image" content="${esc(o.cover)}"><meta name="twitter:card" content="summary_large_image">`;
   const foot = `${BAR}${o.copy ? `<div class="tc"><span>用 TripCraft 排的</span><a href="${esc(o.copy)}">複製一份來改</a></div>` : ''}<div class="tc" id="tc-new" hidden><span>行程有更新</span><button type="button" id="tc-go">看最新的</button></div>${WATCH(etag(o.rev))}`;
   return engine.buildHTML(TEMPLATE, t, SCRIPT, VERSION).replace('</head>', () => head + '\n</head>').replace(/<\/body>(?![\s\S]*<\/body>)/, () => foot + '\n</body>');
 }

@@ -28,8 +28,8 @@ export async function legs(pts: Pt[], how: Profile, signal?: AbortSignal): Promi
 }
 
 const ok = (s: Slot): s is Slot & Pt => typeof s.lat === 'number' && typeof s.lng === 'number';
-/** 模型寫的步行、開車時間多半是猜的，差太多就換成查到的。回傳改好的那天，和改了什麼（給模型看） */
-export async function timed(day: Day, signal?: AbortSignal): Promise<{ day: Day; notes: string[] } | null> {
+/** 模型寫的步行、開車時間多半是猜的，差太多就換成查到的（exact：有差就換）。回傳改好的那天，和改了什麼（給模型看） */
+export async function timed(day: Day, signal?: AbortSignal, exact = false): Promise<{ day: Day; notes: string[] } | null> {
   const pairs = day.slots.slice(1).flatMap((s, i) => {
     const from = day.slots[i], tr = s.transport, how = engine.travelModeOf(tr?.mode);
     return ok(from) && ok(s) && !(tr?.from && tr.from !== from.name) && (how === 'walking' || how === 'driving') ? [{ i: i + 1, from, to: s, how: (how === 'walking' ? 'foot' : 'car') as Profile }] : [];
@@ -40,7 +40,7 @@ export async function timed(day: Day, signal?: AbortSignal): Promise<{ day: Day;
   const slots = [...day.slots], notes: string[] = []; let changed = false;
   for (const { i, from, to, how } of pairs) {
     const leg = took[how]![pts.indexOf(to) - 1]; if (!leg || pts.indexOf(from) !== pts.indexOf(to) - 1) continue;
-    const said = engine.parseDurationMinutes(to.transport.duration), off = said === null || Math.abs(said - leg.min) > Math.max(4, leg.min * 0.3);
+    const said = engine.parseDurationMinutes(to.transport.duration), off = said === null || Math.abs(said - leg.min) > (exact ? 0 : Math.max(4, leg.min * 0.3));
     if (off) { slots[i] = { ...to, transport: { ...to.transport, duration: `約 ${leg.min} 分鐘` } }; changed = true; notes.push(`「${from.name}」到「${to.name}」${to.transport.mode}實際約 ${leg.min} 分鐘${said === null ? '' : `（不是 ${said} 分鐘）`}，已經改好`); }
     if (how === 'foot' && leg.min > 40) notes.push(`「${from.name}」到「${to.name}」要走 ${leg.min} 分鐘，太遠了，換成別的交通方式`);
   }

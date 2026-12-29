@@ -1,6 +1,6 @@
 {
   "name": "tripcraft",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "跟 AI 聊天排行程，畫面跟著改。接你自己的地端模型，也能打包成 artifact",
   "license": "MIT",
@@ -15,12 +15,14 @@
     "start": "node server/index.ts",
     "doctor": "node server/doctor.ts",
     "try": "node server/try.ts",
+    "user": "node server/user.ts",
     "build": "vite build",
     "build:artifact": "vite build --mode artifact",
     "typecheck": "tsc -p .",
     "test": "node --test \"test/*.test.ts\"",
     "test:e2e": "playwright test",
-    "sync:skill": "node scripts/sync-skill.ts"
+    "sync:skill": "node scripts/sync-skill.ts",
+    "icons": "node scripts/icons.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.112",

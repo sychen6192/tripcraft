@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { engine } from '../shared/engine.ts';
 import { isObj, type Trip } from '../shared/trip.ts';
+import { Account, Face, Login } from './Account.tsx';
+import { api, cloud, hello, pull, useCloud, type LoginConf } from './cloud.ts';
 import { Composer } from './Composer.tsx';
 import { Home, PASTE, when } from './Home.tsx';
 import { canSave as canSaveP } from './platform.ts';
@@ -10,13 +12,19 @@ import { Icon } from './ui.tsx';
 import { Workspace, type Session } from './Workspace.tsx';
 
 type Open = { rec: Rec; first?: string; draft?: string };
-type Conf = { models: string[]; model: string };
+type Conf = { models: string[]; model: string; login?: LoginConf | null };
+/** 從分享頁或邀請連結進來時，網址後面帶的東西。讀完就清掉，重新整理才不會再做一次 */
+const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : location.search), join = q.get('join') ?? '', copy = q.get('copy') ?? ''; return { join, copy }; })();
+const tidyUrl = () => history.replaceState(null, '', location.pathname);
 const media = matchMedia('(min-width:880px)');
+/** 圖示已經寫在 HTML 裡當 favicon 了，直接拿來用 */
+const LOGO = document.querySelector<HTMLLinkElement>('link[rel=icon]')?.href;
 
 export function App({ resume }: { resume: { id?: string; draft?: string } }) {
   const [open, setOpen] = useState<Open | null>(() => { const r = resume.id && store.get(resume.id); return r ? { rec: r, draft: resume.draft } : null; });
   const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [drawer, setDrawer] = useState(false), [wide, setWide] = useState(media.matches), [toast, setToast] = useState('');
   const [conf, setConf] = useState<Conf | null>(null), [down, setDown] = useState(false), [model, setModel] = useState(ls.get('tpw:model') ?? ''), [canWeb, setCanWeb] = useState(false), [web, setWeb] = useState(ls.get('tpw:web') !== '0'), [canSave, setCanSave] = useState(false);
+  const { me, ready } = useCloud(), [ask, setAsk] = useState<{ why?: string; invite?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine);
   const session = useRef<Session | null>(null), file = useRef<HTMLInputElement>(null), snap = useRef<{ id?: string | null; draft: string }>({ draft: '' });
 
   useEffect(() => { const f = () => setWide(media.matches); media.addEventListener('change', f); return () => media.removeEventListener('change', f); }, []);
@@ -24,15 +32,33 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
   useEffect(() => {
     void canSaveP.then(setCanSave);
     if (__ARTIFACT__) { void samplePromise.then(s => s?.limits()).then(l => setCanWeb(!!l?.webSearch), () => {}); window.claude?.hot?.snapshot?.(() => snap.current); }
-    else fetch('./api/config').then(r => r.json()).then((c: Conf) => { setConf(c); setDown(!c.models.length); setModel(m => (c.models.includes(m) ? m : c.model)); }, () => setDown(true));
+    else fetch('./api/config').then(r => r.json()).then((c: Conf) => { setConf(c); setDown(!c.models.length); setModel(m => (c.models.includes(m) ? m : c.model)); void hello(c.login ?? null); }, () => { setDown(true); void hello(undefined); });
   }, []);
+  // 切回來就對一次雲端：在別台裝置上改的，這裡要看得到
+  useEffect(() => {
+    if (__ARTIFACT__) return; let last = Date.now();
+    const look = () => { if (document.hidden || !cloud.me || Date.now() - last < 15_000) return; last = Date.now(); void pull().catch(() => {}); }, net = () => { setOffline(!navigator.onLine); if (!navigator.onLine) return; last = 0; look(); if (!cloud.conf) fetch('./api/config').then(r => r.json()).then((c: Conf) => { setConf(c); setDown(!c.models.length); void hello(c.login ?? null); }, () => {}); };
+    document.addEventListener('visibilitychange', look); addEventListener('online', net); addEventListener('offline', net); return () => { document.removeEventListener('visibilitychange', look); removeEventListener('online', net); removeEventListener('offline', net); };
+  }, []);
+  const came = useRef(false);
+  useEffect(() => {
+    if (!ready || came.current) return;
+    if (arrive.copy) { came.current = true; tidyUrl(); void api<{ trip: Trip }>('copy/' + encodeURIComponent(arrive.copy)).then(({ trip }) => { const rec: Rec = { id: newId(), updatedAt: 0, trip, messages: [], chips: ['改成下個月出發', '第二天鬆一點'] }; store.save(rec); show(rec); say('複製好了，這份是你自己的，怎麼改都不會影響原本的'); }, e => say(e.message)); return; }
+    if (!arrive.join || !cloud.conf) return;
+    if (!me) return setAsk({ why: '有人邀你一起排行程。登入後就能加入。', invite: arrive.join });
+    came.current = true; tidyUrl(); void join(arrive.join);
+  }, [ready, me]);
   useEffect(() => { if (!open) snap.current = { draft }; }, [open, draft]);
 
   const leave = () => { session.current?.stop(); session.current = null; };
-  const start = (text: string) => { setDraft(''); setOpen({ rec: { id: newId(), updatedAt: 0, trip: null, messages: [], chips: [] }, first: text }); };
+  const start = (text: string) => { if (locked()) { setDraft(text); return; } setDraft(''); setOpen({ rec: { id: newId(), updatedAt: 0, trip: null, messages: [], chips: [] }, first: text }); };
   const show = (rec: Rec) => { leave(); setDrawer(false); setOpen({ rec: structuredClone(rec) }); };
   const home = () => { leave(); setDrawer(false); setOpen(null); };
   const say = useCallback((s: string) => setToast(s), []);
+  async function join(token: string) { try { const { id } = await api<{ id: string }>('join/' + encodeURIComponent(token), 'POST', {}); await pull(); const r = store.get(id); if (r) { show(r); say(`加入「${r.trip?.title ?? '行程'}」了，可以一起改`); } } catch (e) { say((e as Error).message); } }
+  /** 要登入才能用、又還沒登入：打開登入畫面 */
+  const locked = () => { const no = !!conf?.login?.required && !cloud.me; if (no) setAsk({ why: '這個網站要登入才能請 AI 排行程。' }); return no; };
+  const entered = () => { setAsk(null); const n = store.all().length; say(cloud.me ? `${cloud.me.name}，登入好了${n ? `，目前有 ${n} 份行程` : ''}` : '登入好了'); };
   async function load(f: File | undefined) {
     if (!f) return;
     const s = await f.text(); let t: unknown = null;
@@ -51,33 +77,35 @@ export function App({ resume }: { resume: { id?: string; draft?: string } }) {
   </header>;
 
   return <>
-    {open ? <Workspace key={open.rec.id} {...open} wide={wide} model={model} web={web && canWeb} canSave={canSave} extras={extras} toast={say} session={session} onState={s => { snap.current = s; }}
+    {open ? <Workspace key={open.rec.id} {...open} wide={wide} model={model} locked={locked} onLogin={why => setAsk({ why })} onGone={() => { store.drop(open.rec.id); home(); say('這份行程已經被刪掉，或你不在共編名單裡了'); }} web={web && canWeb} canSave={canSave} extras={extras} toast={say} session={session} onState={s => { snap.current = s; }}
       bar={b => top(wide ? <h1>{b.title}</h1> : <div className="seg" role="tablist">{(['chat', 'trip'] as const).map(t => <button key={t} type="button" role="tab" aria-selected={b.tab === t} className={t === 'trip' && b.dot ? 'dot' : ''} onClick={() => b.setTab(t)}>{t === 'chat' ? '對話' : '行程'}</button>)}</div>,
-        <button className="icon" type="button" aria-label="開新行程" onClick={home}><Icon n="plus" /></button>)} />
-      : <>{top(<h1>TripCraft</h1>)}
+        <>{b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}<button className="icon" type="button" aria-label="開新行程" onClick={home}><Icon n="plus" /></button></>)} />
+      : <>{top(<h1 className="logo"><img src={LOGO} alt="" />TripCraft</h1>, conf?.login ? me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} onClick={() => setDrawer(true)}><Face who={me} /></button> : ready && <button className="act" type="button" onClick={() => setAsk({})}>登入</button> : undefined)}
         <main className="app" data-mode="home"><section className="chat" aria-label="對話">
-          {down && <div className="banner">連不到模型。確認推論伺服器有開，再檢查 LLM_BASE_URL，或跑 npm run doctor。</div>}
+          {offline ? <div className="banner">現在沒有網路。排好的行程照樣看得到，要改的話先自己動手，連上後會同步。</div> : down && <div className="banner">連不到模型。確認推論伺服器有開，再檢查 LLM_BASE_URL，或跑 npm run doctor。</div>}
           <Home onAsk={start} onOpen={show} onImport={() => file.current!.click()} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('把行程貼在後面再送出'); }} />
           <Composer value={draft} onChange={setDraft} onSend={start} busy={false} placeholder="例如：台南三天兩夜，想吃小吃" focusKey={focusKey} {...extras} />
         </section></main></>}
-    {drawer && <Drawer current={session.current?.id} onClose={() => setDrawer(false)} onNew={home} onOpen={show} onImport={() => file.current!.click()} />}
+    {drawer && <Drawer current={session.current?.id} onClose={() => setDrawer(false)} onNew={home} onOpen={show} onImport={() => file.current!.click()} onLogin={() => { setDrawer(false); setAsk({}); }} toast={say} />}
+    {ask && <Login {...ask} onClose={() => { setAsk(null); if (arrive.join && !came.current) { came.current = true; tidyUrl(); } }} onDone={entered} />}
     <input type="file" id="file" ref={file} hidden accept=".html,.htm,.json,text/html,application/json" onChange={e => { void load(e.target.files?.[0]); e.target.value = ''; }} />
     {toast && <div className="toast" role="status">{toast}</div>}
   </>;
 }
 
-function Drawer(p: { current?: string; onClose(): void; onNew(): void; onOpen(r: Rec): void; onImport(): void }) {
-  const { list, cloud } = useStore(), dlg = useRef<HTMLDialogElement>(null), [sure, setSure] = useState('');
+function Drawer(p: { current?: string; onClose(): void; onNew(): void; onOpen(r: Rec): void; onImport(): void; onLogin(): void; toast(s: string): void }) {
+  const { me } = useCloud(), { list, cloud } = useStore(), dlg = useRef<HTMLDialogElement>(null), [sure, setSure] = useState('');
   useEffect(() => { dlg.current!.showModal(); }, []);
   return <dialog className="drawer" ref={dlg} onClose={p.onClose} onClick={e => e.target === dlg.current && p.onClose()}><div className="in">
     <header><h2>我的行程</h2><button className="icon" type="button" aria-label="關閉" onClick={p.onClose}><Icon n="x" /></button></header>
     <button className="btn red" type="button" onClick={p.onNew}><Icon n="plus" />排新的行程</button>
     <button className="btn" type="button" onClick={p.onImport}><Icon n="up" />匯入行程檔</button><br />
     <ul className="rows" id="list">{list.length ? list.map(r => <li key={r.id}>
-      <button className="open" type="button" onClick={() => p.onOpen(r)}><b>{r.trip?.title || '還沒取名的行程'}</b><span>{when(r.trip)}</span></button>
-      {sure === r.id ? <button className="sure" type="button" onClick={() => { store.remove(r.id); if (r.id === p.current) p.onNew(); }}>確定刪除</button> : <button className="icon" type="button" aria-label={'刪除' + (r.trip?.title ?? '')} onClick={() => setSure(r.id)}><Icon n="trash" /></button>}
+      <button className="open" type="button" onClick={() => p.onOpen(r)}><b>{r.trip?.title || '還沒取名的行程'}</b><span>{when(r.trip)}{r.by ? `　${r.by}的行程` : r.others ? `　${r.others + 1} 人一起編` : ''}</span></button>
+      {sure === r.id ? <button className="sure" type="button" onClick={() => { store.remove(r.id); if (r.id === p.current) p.onNew(); }}>{r.by ? '確定退出' : '確定刪除'}</button> : <button className="icon" type="button" aria-label={(r.by ? '退出' : '刪除') + (r.trip?.title ?? '')} onClick={() => setSure(r.id)}><Icon n="trash" /></button>}
     </li>) : <li><p>還沒有存過的行程。</p></li>}</ul>
-    <p className="where">{cloud ? '行程存在你自己的帳號底下，只有你看得到，換裝置也在。' : '行程只存在這個瀏覽器裡，重要的記得匯出。'}</p>
+    <p className="where">{cloud || me ? '行程存在你自己的帳號底下，換裝置也在。' : '行程只存在這個瀏覽器裡，重要的記得匯出。'}</p>
+    {!__ARTIFACT__ && <Account onLogin={p.onLogin} toast={p.toast} />}
     <p className="where">引擎來自 <a href="https://github.com/sychen6192/travel-plan-tw" target="_blank" rel="noopener">travel-plan-tw</a>（MIT），改作自 travel-plan-viz。</p>
   </div></dialog>;
 }

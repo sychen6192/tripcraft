@@ -4,7 +4,8 @@ services:
   app:
     build: .
     env_file: .env
-    environment: { HOST: 0.0.0.0, PORT: "8787" }
+    environment: { HOST: 0.0.0.0, PORT: "8787", DATA_DIR: /data }
+    volumes: ["data:/data"] # 帳號和行程都在這裡，每天會在 /data/backup 留一份
     ports: ["${APP_PORT:-8787}:8787"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     restart: unless-stopped
@@ -14,3 +15,5 @@ services:
     environment: { SEARXNG_SECRET: "${SEARXNG_SECRET:-change-me}" }
     volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]
     restart: unless-stopped
+volumes:
+  data:

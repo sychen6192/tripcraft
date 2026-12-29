@@ -5,7 +5,7 @@ import { textTurn } from '../shared/text-turn.ts';
 import type { Trip } from '../shared/trip.ts';
 import { contract, guide } from './files.ts';
 
-export interface Live { trip: Trip | null; model: string; web: boolean }
+export interface Live { id: string; trip: Trip | null; model: string; web: boolean }
 export const samplePromise = __ARTIFACT__ ? window.claude?.use('sample').catch(() => null) ?? Promise.resolve(null) : Promise.resolve(null);
 
 const ERR: Record<string, string> = {
@@ -55,4 +55,6 @@ class ArtifactTransport implements ChatTransport<Msg> {
 }
 
 export const makeTransport = (live: () => Live): ChatTransport<Msg> => __ARTIFACT__ ? new ArtifactTransport(live)
-  : new DefaultChatTransport<Msg>({ api: './api/chat', prepareSendMessagesRequest: ({ messages }) => { const { trip, model } = live(); return { body: { messages: slim(messages, 17), trip, model } }; } });
+  : new DefaultChatTransport<Msg>({ api: './api/chat', prepareSendMessagesRequest: ({ messages }) => { const { id, trip, model } = live(); return { body: { messages: slim(messages, 17), id, trip, model } }; }, fetch: async (u, o) => {
+    const r = await fetch(u, o); if (r.ok) return r; const j = await r.json().catch(() => null); throw new Error(j?.error ?? '伺服器出錯了，等一下再試。');
+  } });

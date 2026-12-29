@@ -5,8 +5,10 @@ F="${FAKE_TAILSCALE:-/tmp/fake-tailscale.json}"
 case "$1 ${2:-}" in
   'status --json') echo '{"Self":{"DNSName":"box.example.ts.net."}}' ;;
   'serve status') cat "$F" ;;
-  serve*) node -e '
-    const fs = require("fs"), [f, ...a] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f)), p = a.find(x => x.startsWith("--https=")).slice(8), to = a.at(-1), k = "box.example.ts.net:" + p;
-    if (to === "off") { delete c.TCP[p]; delete c.Web[k]; } else { c.TCP[p] = { HTTPS: true }; c.Web[k] = { Handlers: { "/": { Proxy: "http://127.0.0.1:" + to } } }; }
+  serve*|funnel*) node -e '
+    const fs = require("fs"), [f, how, ...a] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f)), p = a.find(x => x.startsWith("--https=")).slice(8), to = a.at(-1), k = "box.example.ts.net:" + p;
+    const at = (a.find(x => x.startsWith("--set-path=")) || "--set-path=/").slice(11), H = (c.Web[k] || {}).Handlers || {}; c.AllowFunnel = c.AllowFunnel || {};
+    if (to === "off") { delete H[at]; if (!Object.keys(H).length) { delete c.TCP[p]; delete c.Web[k]; delete c.AllowFunnel[k]; } }
+    else { c.TCP[p] = { HTTPS: true }; H[at] = { Proxy: /^http/.test(to) ? to : "http://127.0.0.1:" + to }; c.Web[k] = { Handlers: H }; if (how === "funnel") c.AllowFunnel[k] = true; }
     fs.writeFileSync(f, JSON.stringify(c));' "$F" "$@" ;;
 esac

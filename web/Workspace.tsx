@@ -2,7 +2,9 @@ import { useChat } from '@ai-sdk/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { didOf, type Msg } from '../shared/chat.ts';
 import { applyOp, check, tidy, type Op, type Trip } from '../shared/trip.ts';
+import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
+import { DayEditor } from './DayEditor.tsx';
 import { Log } from './Log.tsx';
 import { newId, store, type Rec } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
@@ -15,7 +17,7 @@ function blockOf(op: Op): Omit<Focus, 'at'> | null {
   if ('insert' in op || ('set' in op && op.set === 'day')) return { sel: '.day', i: Number(op.n) - 1 };
   return 'set' in op && BLOCK[op.set] ? { sel: BLOCK[op.set], i: 0 } : null;
 }
-export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast(s: string): void; bar(o: { title: string; tab: 'chat' | 'trip'; setTab(t: 'chat' | 'trip'): void; dot: boolean }): ReactNode; session: { current: Session | null }; onState(s: { id: string | null; draft: string }): void }) {
+export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast(s: string): void; bar(o: { title: string; tab: 'chat' | 'trip'; setTab(t: 'chat' | 'trip'): void; dot: boolean; people: Person[] }): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string }): void }) {
   const [trip, setTripState] = useState<Trip | null>(() => (p.rec.trip ? tidy(structuredClone(p.rec.trip)) : null));
   const [chips, setChips] = useState(p.rec.chips), [example, setExample] = useState(!!p.rec.example), [status, setStatus] = useState(''), [expect, setExpect] = useState(0);
   const [tab, setTab] = useState<'chat' | 'trip'>(p.rec.example || (p.rec.trip && !p.rec.messages.length) ? 'trip' : 'chat'), [dot, setDot] = useState(false);
@@ -28,7 +30,7 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
   const lookAt = (b: Omit<Focus, 'at'>) => setLook({ ...b, at: ++look.current.n });
   const setTrip = useCallback((t: Trip | null) => { live.current = t; setTripState(t); }, []);
   const props = useRef(p); props.current = p;
-  const transport = useMemo(() => makeTransport(() => ({ trip: live.current, model: props.current.model, web: props.current.web })), []);
+  const transport = useMemo(() => makeTransport(() => ({ id: id.current, trip: live.current, model: props.current.model, web: props.current.web })), []);
   const state = useRef({ chips, example }); state.current = { chips, example };
 
   const chat = useChat<Msg>({
@@ -41,7 +43,7 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
       const r = applyOp(live.current, d.data); if (!r) return;
       if (r.expect) setExpect(r.expect);
       if (r.label) touched.current.add(r.label);
-      setExample(false); state.current.example = false; setTrip(r.trip);
+      setExample(false); state.current.example = false; setTrip(r.trip); link.current?.push(d.data);
       const b = look.current.fresh ? null : blockOf(d.data);
       if (b && look.current.at?.sel !== '.day') { look.current.at = b; if (b.sel === '.day') lookAt(b); }
     },
@@ -57,9 +59,23 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
     },
   });
   const busy = chat.status === 'submitted' || chat.status === 'streaming';
-  const save = (messages: Msg[]) => { if (!store.save({ id: id.current, updatedAt: 0, trip: live.current, messages, chips: state.current.chips, example: state.current.example })) p.toast('瀏覽器不讓網頁存檔，離開前記得先匯出'); };
+  const save = (messages: Msg[]) => {
+    if (!store.save({ id: id.current, updatedAt: 0, trip: live.current, messages, chips: state.current.chips, example: state.current.example })) p.toast('瀏覽器不讓網頁存檔，離開前記得先匯出');
+    const r = store.get(id.current); if (r) void link.current?.saved(r);
+  };
+  // 一起編輯：別人的修改進來就換上，復原紀錄作廢，免得把別人的也一起退掉
+  const link = useRef<Live | null>(null), me = useCloud().me?.id, [people, setPeople] = useState<Person[]>([]), [other, setOther] = useState(''), past = useRef<Trip[]>([]), [steps, setSteps] = useState(0), told = useRef(0);
+  const hear = useRef<Hear>(null!); hear.current = {
+    trip: (t, by) => { setTrip(t); if (!by) return; undo.current.clear(); past.current = []; setSteps(0); setDot(true); if (Date.now() - told.current > 4000) p.toast(`${by}改了行程`); told.current = Date.now(); },
+    chat: (m, c) => { if (busy) return; chat.setMessages(m); setChips(c); }, people: setPeople, busy: setOther, gone: () => p.onGone(),
+  };
+  useEffect(() => {
+    if (__ARTIFACT__) return; const h = hear, l = (link.current = new Live({ ...(store.get(id.current) ?? p.rec), id: id.current, trip: live.current }, { trip: (t, by) => h.current.trip(t, by), chat: (m, c) => h.current.chat(m, c), people: x => h.current.people(x), busy: x => h.current.busy(x), gone: () => h.current.gone() }));
+    const r = store.get(id.current); if (me && r && !r.rev) void l.saved(r);
+    return () => { l.close(); link.current = null; setPeople([]); setOther(''); };
+  }, [me]);
   const begin = () => { before.current = { trip: live.current, example: state.current.example }; touched.current = new Set(); look.current.fresh = !live.current?.days.length; look.current.at = null; setChips([]); setDot(false); };
-  const send = (t: string) => { if (busy) return; begin(); const text = pick ? `（針對${pick}）${t}` : t; setPick(null); setDraft(''); void chat.sendMessage({ text }); };
+  const send = (t: string) => { if (busy || p.locked()) return; begin(); const text = pick ? `（針對${pick}）${t}` : t; setPick(null); setDraft(''); void chat.sendMessage({ text }); };
 
   const started = useRef(false);
   useEffect(() => { if (p.first && !started.current) { started.current = true; send(p.first); } }, []);
@@ -70,29 +86,38 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
   const doUndo = (mid: string) => {
     const u = undo.current.get(mid); if (!u) return; undo.current.delete(mid);
     setTrip(u.trip); setExample(u.example); state.current.example = u.example;
-    if (!u.trip || u.example) store.remove(id.current); else save(chat.messages);
+    if (!u.trip || u.example) { store.remove(id.current); link.current?.blank(); } else { link.current?.push({ reset: true, value: u.trip }); save(chat.messages); }
     p.toast('已復原到這次修改之前');
   };
   /** 不經過 AI 的修改（出發日、配色），走的是同一個 applyOp */
   const edit = (op: Op) => {
     const r = live.current && !busy ? applyOp(live.current, op) : null; if (!r) return;
-    setTrip(r.trip); setExample(false); state.current.example = false; save(chat.messages);
+    setTrip(r.trip); setExample(false); state.current.example = false; link.current?.push(op); save(chat.messages);
     if ('set' in op && op.set === 'startDate') { const n = check(r.trip).errors.length; p.toast(n ? `改好了，但有 ${n} 處互相衝突` : '出發日改好了'); }
   };
+  /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原 */
+  const [hand, setHand] = useState(0);
+  const byHand = (ops: Op[]): Trip | null => {
+    if (busy || !live.current) return null; const was = live.current; let t = was; const good = ops.filter(o => { const r = applyOp(t, o); if (r) t = r.trip; return r; }); if (!good.length) return null;
+    past.current = [...past.current.slice(-29), was]; setSteps(past.current.length); undo.current.clear(); setTrip(t); setExample(false); state.current.example = false; good.forEach(o => link.current?.push(o)); save(chat.messages); return t;
+  };
+  const back = () => { const t = past.current.pop(); if (!t || busy) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t }); save(chat.messages); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
   const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); };
   const see = (t: 'chat' | 'trip') => { setTab(t); if (t === 'trip') setDot(false); };
 
   return <>
-    {p.bar({ title: trip?.title || 'TripCraft', tab, setTab: see, dot: dot && tab === 'chat' && !p.wide })}
+    {p.bar({ title: trip?.title || 'TripCraft', tab, setTab: see, dot: dot && tab === 'chat' && !p.wide, people })}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" aria-label="對話">
+        {other && <div className="banner">{other}正在請 AI 改行程，等他改完再動比較不會互相蓋掉。</div>}
         <Log messages={chat.messages} busy={busy} status={status} error={chat.error?.message} wide={p.wide} undoable={new Set(undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} onRetry={() => { begin(); chat.clearError(); void chat.regenerate(); }}
           intro={!p.rec.trip ? undefined : example ? '這是範例行程。想改什麼直接說，例如「第二天鬆一點」；也可以在行程裡按「改這站」，指定要動哪裡。你一改，就會另存成自己的行程。' : '行程讀進來了。想改什麼直接說，或在行程裡按「改這站」指定要動哪裡。'} />
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={() => void chat.stop()} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey}
           placeholder={trip?.days.length ? '想改哪裡？例如：第二天太趕，少一站' : '例如：台南三天兩夜，想吃小吃'} {...p.extras} />
       </section>
-      <TripPane id={id.current} trip={trip} visible={p.wide || tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} onPick={pickAt} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />
+      <TripPane id={id.current} trip={trip} visible={p.wide || tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} onPick={pickAt} onHand={setHand} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />
     </main>
+    {hand > 0 && trip && <DayEditor trip={trip} n={Math.min(hand, trip.days.length)} busy={busy} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }

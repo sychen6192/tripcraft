@@ -33,7 +33,8 @@ export const config = {
   signupCode: env.SIGNUP_CODE || undefined,
   google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
   line: pair(env.LINE_CLIENT_ID, env.LINE_CLIENT_SECRET),
-  trustTailscale: env.TRUST_TAILSCALE === '1',
+  // 別台機器連得到這個埠的話，標頭誰都能假造，所以只在聽本機的時候信
+  trustTailscale: env.TRUST_TAILSCALE === '1' && /^(127\.|localhost$|::1$)/.test(env.HOST || '127.0.0.1'),
   publicUrl: url(env.PUBLIC_URL), // 使用者看到的網址。不填就看他從哪裡連進來
   shareUrl: url(env.SHARE_URL), // 分享連結的網址，跟上面不同才要填
   concurrency: count(env.LLM_CONCURRENCY, 1),

@@ -4,10 +4,12 @@
 #   curl -fsSL https://raw.githubusercontent.com/sychen6192/tripcraft/main/scripts/install.sh | bash
 #
 # 後面接  -s -- --search  會用 Docker 多跑一個 SearXNG，讓它上網查營業時間
-# 後面接  -s -- --remove  會停掉服務、收回網址（資料夾留著）
+# 後面接  -s -- --public  會讓「給別人看」的分享頁在 Tailscale 以外也打得開；app 本身還是只有你的裝置連得到
+# 後面接  -s -- --remove  會停掉服務、收回網址（資料夾和裡面的行程留著）
 #
 # 它做的事：下載到 ~/tripcraft、建置、找這台上的模型、設成你帳號底下的 systemd 服務；
-# 有 Tailscale 的話，再開一個只有你的裝置連得到的 https 網址。原本的 .env 和 Tailscale 設定都不會動。
+# 有 Tailscale 的話，再開一個只有你的裝置連得到的 https 網址，連進來的人會自動登入。
+# 原本的 Tailscale 設定不會動，.env 你改過的也會留著，只補上缺的。
 # 這台沒有夠新的 Node，會另外放一份在同一個資料夾裡，不動系統的。
 # 可以先設的環境變數：LLM_BASE_URL（模型在別台機器時的網址）、TRIPCRAFT_DIR（裝在哪）、HTTPS_PORT（Tailscale 網址的埠，預設 8443）
 set -euo pipefail
@@ -42,6 +44,12 @@ serving() {
     const ours = web.filter(([, v]) => Object.values(v.Handlers || {}).some(h => new RegExp(":" + process.argv[1] + "/?$").test(h.Proxy || ""))).map(([k]) => at(k));
     for (const p of new Set([...Object.keys(c.TCP || {}), ...web.map(([k]) => at(k))])) console.log(p, ours.includes(p) ? "ours" : "taken");' "$1"
 }
+# 已經把分享頁（/t）公開在哪個埠
+sharing() {
+  tailscale_ serve status --json 2>/dev/null | node -e '
+    let c = {}; try { c = JSON.parse(require("fs").readFileSync(0, "utf8")) || {}; } catch {}
+    for (const [k, v] of Object.entries(c.Web || {})) if (((v.Handlers || {})["/t"] || {}).Proxy?.endsWith(":" + process.argv[1] + "/t") && (c.AllowFunnel || {})[k]) { console.log(k.split(":").pop()); break; }' "$1"
+}
 machine() { tailscale status --json 2>/dev/null | node -e 'try { console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).Self.DNSName.replace(/\.$/, "")); } catch {}'; }
 
 # 要 22.19 以上。系統的不夠新，就抓官方的放在 .node/
@@ -66,10 +74,14 @@ remove() {
   local port p; port="$(get_env PORT || true)"; port="${port:-8787}"
   systemctl --user disable --now tripcraft 2>/dev/null || true
   rm -f "$UNIT"; systemctl --user daemon-reload
-  if has tailscale; then for p in $(serving "$port" | sed -n 's/ ours$//p'); do tailscale_ serve --https="$p" off; done; fi
+  if has tailscale; then
+    for p in $(serving "$port" | sed -n 's/ ours$//p'); do tailscale_ serve --https="$p" off; done
+    # 網址收回了，設定也要拿掉，不然下次裝起來會給出打不開的分享連結
+    p="$(sharing "$port")"; if [ -n "$p" ]; then tailscale_ funnel --https="$p" --set-path=/t off; if [ -f "$DIR/.env" ]; then sed -i '/^SHARE_URL=/d' "$DIR/.env"; fi; fi
+  fi
   if has docker && docker_ inspect tripcraft-searxng >/dev/null 2>&1; then docker_ rm -f tripcraft-searxng >/dev/null; fi
   if [ -f "$DIR/.env" ]; then sed -i "\|^SEARXNG_URL=$SEARXNG\$|d" "$DIR/.env"; fi
-  echo "✓ 停掉了。資料夾還在 $DIR，不要的話自己刪。"
+  echo "✓ 停掉了。資料夾和行程都還在 $DIR，不要的話自己刪。"
 }
 
 search() {
@@ -86,9 +98,24 @@ search() {
   else note 'SearXNG 沒跑起來，其他照裝。看原因：docker logs tripcraft-searxng'; fi
 }
 
+again() { systemctl --user restart tripcraft; running "$1" || die '重新啟動沒成功，看紀錄：journalctl --user -u tripcraft -n 30'; }
+# 只把 /t 這個路徑公開到網路上。Tailscale 規定只能用這三個埠，而且要避開 app 自己的，不然整個 app 都會公開
+public() {
+  local port="$1" list p had; had="$(sharing "$port")"; list="$(serving "$port")"
+  if [ -z "$had" ]; then
+    for p in 10000 8443 443 ''; do grep -q "^$p " <<<"$list" || break; done
+    if [ -z "$p" ]; then note 'Tailscale 能公開的三個埠都有人用了，分享頁先不公開'; return; fi
+    tailscale_ funnel --bg --https="$p" --set-path=/t "http://127.0.0.1:$port/t" || true; had="$(sharing "$port")"
+  fi
+  if [ -z "$had" ]; then note "分享頁沒有公開成功，請自己跑一次看原因：sudo tailscale funnel --bg --https=$p --set-path=/t http://127.0.0.1:$port/t"; return; fi
+  p="https://$(machine)"; if [ "$had" != 443 ]; then p="$p:$had"; fi
+  set_env SHARE_URL "$p"; again "$port"
+  echo "  分享頁公開在 $p/t/…"
+}
+
 main() {
-  local with_search='' found='' port p list url=''
-  case "${1:-}" in '') ;; --search) with_search=1 ;; --remove) remove; return ;; *) die "看不懂 $1，只有 --search 和 --remove" ;; esac
+  local with_search='' open='' found='' port p list url='' a now
+  for a in "$@"; do case "$a" in --search) with_search=1 ;; --public) open=1 ;; --remove) remove; return ;; *) die "看不懂 $a，只有 --search、--public 和 --remove" ;; esac; done
 
   step '檢查環境'
   [ "$(id -u)" != 0 ] || die '請用平常登入的帳號跑，不要用 root 或 sudo。'
@@ -161,7 +188,13 @@ UNIT
       tailscale_ serve --bg --https="$p" "$port" || true
       list="$(serving "$port")"
     fi
-    if grep -q "^$p ours" <<<"$list"; then url="https://$(machine):$p"; echo "  $url"
+    if grep -q "^$p ours" <<<"$list"; then
+      url="https://$(machine)"; if [ "$p" != 443 ]; then url="$url:$p"; fi; echo "  $url"
+      # 從這個網址進來的人，Tailscale 會告訴我們是誰，直接當成登入。你自己填過別的網址就不動
+      now="$(get_env PUBLIC_URL)"
+      if [ -z "$now$(get_env TRUST_TAILSCALE)" ]; then set_env TRUST_TAILSCALE 1; set_env PUBLIC_URL "$url"; again "$port"
+      elif [ "$now" != "$url" ] && [[ "$now" == "https://$(machine)"* ]]; then set_env PUBLIC_URL "$url"; again "$port"; fi
+      if [ -n "$open" ]; then public "$port"; fi
     else note "沒開成，請自己跑一次看原因：sudo tailscale serve --bg --https=$p $port"; fi
   fi
 
@@ -173,6 +206,7 @@ UNIT
   cat <<END
   改設定  $DIR/.env，改完跑 systemctl --user restart tripcraft
   看紀錄  journalctl --user -u tripcraft -f
+  管帳號  cd $DIR && npm run user
   更新    bash $DIR/scripts/install.sh
   移除    bash $DIR/scripts/install.sh --remove
 END

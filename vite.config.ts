@@ -38,10 +38,15 @@ const singleFile = (): Plugin => ({
   },
 });
 
+// 自架版可以裝到手機桌面；artifact 只有一個檔，沒有這些
+const installable = (): Plugin => ({
+  name: 'installable', transformIndexHtml: html => html.replace('</head>', '<link rel="manifest" href="./manifest.webmanifest">\n<link rel="apple-touch-icon" href="./apple-touch-icon.png">\n<meta name="theme-color" content="#1c4e96">\n<meta name="apple-mobile-web-app-capable" content="yes">\n</head>'),
+});
+
 export default defineConfig(({ mode }) => {
   const artifact = mode === 'artifact';
   return {
-    root: 'web', base: './', plugins: [cjsEngine(), react(), ...(artifact ? [singleFile()] : [])],
+    root: 'web', base: './', plugins: [cjsEngine(), react(), ...(artifact ? [singleFile()] : [installable()])], publicDir: artifact ? false : 'public',
     define: { __ARTIFACT__: JSON.stringify(artifact) },
     build: { outDir: artifact ? '../dist-artifact' : '../dist', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
     server: { port: 5173, fs: { allow: ['..'] }, proxy: { '/api': `http://127.0.0.1:${process.env.PORT || 8787}` } },

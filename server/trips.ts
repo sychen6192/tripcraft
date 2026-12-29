@@ -32,7 +32,7 @@ export function makeTrips(db: DB) {
   const role = (r: Row | undefined, user: string): Role | null => (!r ? null : r.owner === user ? 'owner' : s.member.get(r.id, user) ? 'edit' : null);
 
   // —— 誰正開著哪一份 ——
-  const rooms = new Map<string, Set<Seat>>();
+  const rooms = new Map<string, Set<Seat>>(), done = new Set<string>();
   const tell = (id: string, event: string, data: unknown, but?: string) => rooms.get(id)?.forEach(x => x.cid !== but && x.send(event, data));
   const here = (id: string) => [...new Map([...(rooms.get(id) ?? [])].map(x => [x.user.id, { id: x.user.id, name: x.user.name, image: x.user.image ?? null }])).values()];
   const drop = (id: string, user?: string) => rooms.get(id)?.forEach(x => { if (!user || x.user.id === user) { rooms.get(id)!.delete(x); x.close(); } });
@@ -47,15 +47,18 @@ export function makeTrips(db: DB) {
     seen: (token: string) => void s.seen.run(token),
     join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); } return r.id; },
     /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事 */
-    write(id: string, ops: Op[], cid: string, by: string): { rev: number; trip: Trip; was: number } | null {
-      const done: Op[] = [], w = together(db, () => {
+    write(id: string, ops: Op[], cid: string, by: string, key = ''): { rev: number; trip: Trip; was: number } | null {
+      // 回應在路上掉了，手機會把同一批再送一次。「插入一天」這種套兩次就多一天，所以認得出來就不再套
+      if (key && done.has(key)) { const r = get(id); return r ? { rev: r.rev, trip: JSON.parse(r.data) as Trip, was: -1 } : null; }
+      const good: Op[] = [], w = together(db, () => {
         const r = get(id); if (!r) return null; let trip = JSON.parse(r.data) as Trip;
-        for (const op of ops) { const x = isObj(op) ? applyOp(trip, op) : null; if (x) { trip = x.trip; done.push(op); } }
-        if (!done.length) return { rev: r.rev, trip, was: r.rev };
+        for (const op of ops) { const x = isObj(op) ? applyOp(trip, op) : null; if (x) { trip = x.trip; good.push(op); } }
+        if (!good.length) return { rev: r.rev, trip, was: r.rev };
         const data = JSON.stringify(trip); if (data.length > MAX_BYTES) return null;
         s.put.run(data, Date.now(), id); return { rev: r.rev + 1, trip, was: r.rev };
       });
-      if (w && done.length) tell(id, 'ops', { rev: w.rev, ops: done, by }, cid);
+      if (w && key) { done.add(key); if (done.size > 2000) done.delete(done.values().next().value!); }
+      if (w && good.length) tell(id, 'ops', { rev: w.rev, ops: good, by }, cid);
       return w;
     },
   };
@@ -87,7 +90,7 @@ export function makeTrips(db: DB) {
     app.post('/:id/ops', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c);
       if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400);
-      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me').name); if (!w) return c.json({ error: '存不下，行程太大了' }, 413);
+      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me').name, String(b.key ?? '')); if (!w) return c.json({ error: '存不下，行程太大了' }, 413);
       // 中間有別人改過，整份給回去讓他對齊
       return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip }) });
     });

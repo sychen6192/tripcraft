@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { explain, rules } from './agent.ts';
 import { canSearch, config } from './config.ts';
 import { getModel, listModels, pickModel } from './model.ts';
+import { legs } from './route.ts';
 import { webSearch } from './search.ts';
 
 const line = (ok: boolean | null, name: string, note = '') => console.log(`${ok === null ? '－' : ok ? '✓' : '✗'} ${name}${note ? '　' + note : ''}`);
@@ -59,6 +60,9 @@ else try {
   const why = (e as Error).message;
   line(false, '上網查證', '查詢失敗：' + (why === 'fetch failed' ? `${config.searxng || 'Tavily'} 沒有回應` : why));
 }
+
+if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');
+else { console.warn = () => {}; const [leg] = await legs([{ lat: 22.9974, lng: 120.2025 }, { lat: 22.9918, lng: 120.2045 }], 'foot'); line(!!leg, '路線時間', leg ? '查得到' : '查不到，步行和開車時間先由 AI 估'); }
 
 console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
 console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');

@@ -36,11 +36,11 @@ test('指定某一站、復原、停止', async ({ page }) => {
 });
 test('電腦：匯出選單開著時復原到空行程，畫面不會當掉', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await ask(page, '台南'); await idle(page);
-  await page.getByRole('button', { name: '匯出' }).click(); await expect(page.locator('.pop')).toBeVisible();
+  await page.getByRole('button', { name: '分享', exact: true }).click(); await expect(page.locator('.pop')).toBeVisible();
   await page.getByRole('button', { name: '復原' }).click(); await expect(page.locator('.pop')).toHaveCount(0); await expect(page.locator('#msg')).toBeVisible(); await expect(cards(page)).toHaveCount(0);
 });
 test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', async ({ page }) => {
-  await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '匯出' }).click();
+  await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '分享', exact: true }).click();
   const grab = async (name: string) => { const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); return d; };
   const html = await grab('下載行程網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html');
   expect((await grab('下載行事曆')).suggestedFilename()).toBe('台南 3 天 2 夜.ics');

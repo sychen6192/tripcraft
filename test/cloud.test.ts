@@ -58,6 +58,7 @@ test('一起改：依到達順序套用，落後的人拿到整份，開著的�
   const b = await call(mei, 'POST', '/api/trips/trip-co/ops', { base: 1, cid: 'mei', ops: [{ set: 'day', n: 2, value: { ...day(1), theme: '小美改的' } }, { nonsense: 1 }] });
   assert.equal(b.json.rev, 3); assert.equal(b.json.trip.title, '台南慢慢走', '小美落後一版，要拿到小明的修改'); assert.equal(b.json.trip.days[1].theme, '小美改的');
   assert.equal((await call(mei, 'POST', '/api/trips/trip-co/ops', { base: 3, ops: [{ nonsense: 1 }] })).json.rev, 3, '認不得的修改不算一版');
+  const twice = { base: 3, key: 'k1', ops: [{ insert: 'day', n: 1, value: day(0) }] }; await call(ming, 'POST', '/api/trips/trip-co/ops', twice); assert.equal((await call(ming, 'POST', '/api/trips/trip-co/ops', twice)).json.trip.days.length, 4, '同一批重送不會多插一天');
   // 共編的人不能刪掉別人的行程，只是自己離開；主人可以把人移除
   assert.equal((await call(mei, 'DELETE', '/api/trips/trip-co/people/x')).status, 403); await call(mei, 'DELETE', '/api/trips/trip-co'); await until('event: gone');
   assert.equal((await call(ming, 'GET', '/api/trips/trip-co')).status, 200); assert.equal((await call(mei, 'GET', '/api/trips/trip-co')).status, 404);
@@ -72,7 +73,9 @@ test('分享頁：不用登入、永遠是最新的、使用者寫的字不會�
   const ming = await signUp('小明'), t = sample(); t.title = '台南"><script>alert(1)</script>'; await call(ming, 'PUT', '/api/trips/trip-sh', { trip: t });
   const { links } = (await call(ming, 'POST', '/api/trips/trip-sh/share', { role: 'view' })).json, url = '/t/' + links.view.token;
   const p = await call({}, 'GET', url); assert.equal(p.status, 200); assert.doesNotMatch(p.text, /<script>alert/); assert.match(p.text, /og:title/); assert.match(p.text, /https:\/\/share\.example\/t\//); assert.match(p.headers.get('content-security-policy')!, /default-src 'none'/); assert.match(p.text, /赤崁樓/);
-  assert.doesNotMatch(p.text, /複製一份來改/, '公開網址和 app 不同時，不放連不到的按鈕');
+  assert.match(p.text, /複製一份來改/); const out = { headers: { 'x-forwarded-host': 'share.example', 'x-forwarded-proto': 'https' } };
+  assert.doesNotMatch((await call(out, 'GET', url)).text, /複製一份來改/, '從公開網址進來的人連不到 app，不放按了沒用的按鈕'); for (const path of ['/', '/api/config', '/api/me', '/healthz', '/t/../api/config']) assert.equal((await call(out, 'GET', path)).status, 404, '公開網址只能看分享頁：' + path);
+  assert.equal((await call({ headers: { 'tailscale-funnel-request': '?1' } }, 'GET', '/api/config')).status, 404);
   assert.equal((await call({}, 'GET', url, undefined, { 'if-none-match': p.headers.get('etag')! })).status, 304);
   await call(ming, 'POST', '/api/trips/trip-sh/ops', { base: 1, ops: [{ set: 'title', value: '改過了' }] }); const q = await call({}, 'GET', url); assert.match(q.text, /改過了/); assert.notEqual(q.headers.get('etag'), p.headers.get('etag'));
   assert.equal((await call({}, 'GET', '/api/copy/' + links.view.token)).json.trip.title, '改過了'); assert.equal((await call(ming, 'POST', '/api/join/' + links.view.token)).status, 404, '只能看的連結不能拿來加入編輯');

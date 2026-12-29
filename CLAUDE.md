@@ -8,7 +8,9 @@
 - **模型不寫 HTML**：模型只給資料。行程頁的版面、內文、行為都是 skill 的原檔（`template.html`、`render.js`、`page.js`），這邊不另外寫一份。
 - **`skill/` 不手改**：它是 [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔，`npm run sync:skill` 會整批蓋掉。要改版面、檢核規則、資料契約，去那個 repo 改完再同步回來；這邊特有的行為包在外面。
 - **不綁模型**：只靠 OpenAI Chat Completions。`text` 模式要一直能用，它是小模型和 artifact 的退路。
-- **兩種部署只差兩個檔**：差異集中在 `web/transport.ts`、`web/platform.ts`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
+- **兩種部署的差別集中在三個檔**：`web/transport.ts`、`web/platform.ts`，還有只給自架版的 `web/cloud.ts`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
+- **同步就是重播 Op**：畫面先套用，`cloud.ts` 的 `Live` 再把 Op 整批送上去；伺服器照到達順序套用、`rev` 加一、廣播。所以 `applyOp` 在兩邊的結果一定要一樣，不能看時間、亂數或瀏覽器狀態。
+- **`/t/<token>` 有連結就能看，其他都不行**：分享頁放在密碼和登入前面，從 `SHARE_URL` 進來的只給這一種頁面。別在 `/t/` 底下放別的東西。
 - **模型的輸出一律當成壞的**：`shared/fit.ts` 照 skill 的欄位表（`schema.js`）收斂型別、改正拼錯的欄位名。工具參數也從同一張表產生，所以契約加欄位不用在這邊補；`trip.ts` 的 `UNSEEN` 是不讓模型寫的欄位。
 - **外部來的字串都是文字**：React 節點或 `textContent`，不進 `innerHTML`；連結只放行 http(s)。行程頁的 HTML 由引擎跳脫。
 - 介面和文件用繁體中文、台灣用語、全形標點，講人話。
@@ -20,7 +22,11 @@
 - 引擎只有檢核訊息是給模型看的，畫面上要經過 `plain()` 換成人話。上游加了新訊息，看一下有沒有露出欄位名稱。
 - `useChat` 的回呼要讀「現在」的行程，用 `Workspace.tsx` 裡的 ref，不要讀 React state。
 - 伺服器的 `.ts` 由 Node 直接執行，只能用可抹除的型別語法（沒有 enum、參數屬性）。
-- `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
+- 改資料表：在 `server/db.ts` 的 `STEPS` 後面加一步，不要改舊的。帳號那幾張表是 Better Auth 自己管的。
+- 同一批 Op 可能會送來兩次（回應掉在路上），靠 `key` 認出來。新增送修改的地方要帶 `key`。
+- `Tailscale-User-*` 標頭只在聽本機、而且不是從 Cloudflare 進來時才信。改 `auth.ts` 的 `who()` 時不要放寬。
+- 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
+- `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
 
 ## 改完要跑
 

@@ -35,13 +35,22 @@ jobs:
       - run: docker build -t tripcraft .
       - name: 啟動起來確認有回應
         run: |
-          docker run -d --name app -p 8787:8787 -e LLM_BASE_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none tripcraft
+          docker run -d --name app -p 8787:8787 -v data:/data -e LLM_BASE_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none tripcraft
           for i in $(seq 20); do curl -sf localhost:8787/healthz && break; sleep 1; done
           curl -sf localhost:8787/ | grep -q TripCraft
           curl -sf localhost:8787/api/config
           docker logs app
+      - name: 帳號和行程在容器重建後還在
+        run: |
+          api() { curl -sf -b jar -c jar -H 'content-type: application/json' "$@"; }
+          api localhost:8787/api/auth/sign-up/email -d '{"name":"小明","email":"ming@example.com","password":"correct horse"}' >/dev/null
+          api -X PUT localhost:8787/api/trips/docker1 -d '{"trip":{"days":[{"title":"第一天在台南","slots":[]}]}}'
+          docker rm -f app && docker run -d --name app -p 8787:8787 -v data:/data -e LLM_BASE_URL=http://127.0.0.1:1/v1 -e LLM_MODEL=none tripcraft
+          for i in $(seq 20); do curl -sf localhost:8787/healthz && break; sleep 1; done
+          api localhost:8787/api/trips/docker1 | grep 第一天在台南
+          docker exec app ls -la /data /data/backup
 
-  # 一行安裝：在真的 systemd 上裝一次、更新一次，確認排得出行程，最後移除
+  # 一行安裝：在真的 systemd 上裝一次、更新一次，確認排得出行程、分享得出去，最後移除
   install:
     runs-on: ubuntu-latest
     steps:
@@ -69,14 +78,40 @@ jobs:
           curl -sfN http://127.0.0.1:8787/api/chat -H 'content-type: application/json' -d '{"messages":[{"id":"1","role":"user","parts":[{"type":"text","text":"台南三天兩夜"}]}],"trip":null}' | grep -c '"data-op"'
           curl -sf 'http://localhost:8788/search?q=tainan&format=json' | head -c 300
           tailscale serve status --json | grep ':443".*127.0.0.1:8080.*:8443".*127.0.0.1:8787'
-      - name: 出新版本後重跑，自己改過的 .env 要留著
+      - name: 從 Tailscale 進來的人自動登入，行程存得到雲端
+        run: |
+          grep -x PUBLIC_URL=https://box.example.ts.net:8443 ~/tripcraft/.env
+          cat >me <<'EOF'
+          #!/bin/sh
+          exec curl -sf -H 'tailscale-user-login: me@example.com' -H 'tailscale-user-name: Me' -H 'content-type: application/json' "$@"
+          EOF
+          chmod +x me
+          ./me http://127.0.0.1:8787/api/me | tee /dev/stderr | grep -q '"auto":true'
+          ./me -X PUT http://127.0.0.1:8787/api/trips/citrip1 -d '{"trip":{"title":"CI","days":[{"title":"第一天在台南","slots":[]}]}}'
+          ./me http://127.0.0.1:8787/api/trips/citrip1/share -d '{"role":"view"}' | node -p 'JSON.parse(require("fs").readFileSync(0)).links.view.token' >token
+          curl -sf "http://127.0.0.1:8787/t/$(cat token)" | grep -q 第一天在台南
+      - name: 出新版本後重跑，順便公開分享頁；自己改過的 .env 和行程都要留著
         run: |
           git -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty -m 新版本
           echo 'MY_NOTE=keep' >>~/tripcraft/.env
-          LLM_BASE_URL=http://127.0.0.1:8080/v1 TRIPCRAFT_REPO="$PWD" bash ~/tripcraft/scripts/install.sh
+          LLM_BASE_URL=http://127.0.0.1:8080/v1 TRIPCRAFT_REPO="$PWD" bash ~/tripcraft/scripts/install.sh --public
           grep -x LLM_BASE_URL=http://127.0.0.1:8080/v1 ~/tripcraft/.env
           grep MY_NOTE=keep ~/tripcraft/.env && test "$(git -C ~/tripcraft log -1 --format=%s)" = 新版本
-          curl -sf http://127.0.0.1:8787/healthz && test "$(tailscale serve status --json | grep -o 127.0.0.1:8787 | wc -l)" = 1
+          ./me http://127.0.0.1:8787/api/trips/citrip1 | grep -q 第一天在台南
+          grep -x SHARE_URL=https://box.example.ts.net:10000 ~/tripcraft/.env
+          tailscale serve status --json | tee /dev/stderr | node -e '
+            const c = JSON.parse(require("fs").readFileSync(0)), at = p => c.Web["box.example.ts.net:" + p].Handlers;
+            require("assert").deepEqual([at(443), at(8443), at(10000), c.AllowFunnel], [{ "/": { Proxy: "http://127.0.0.1:8080" } }, { "/": { Proxy: "http://127.0.0.1:8787" } }, { "/t": { Proxy: "http://127.0.0.1:8787/t" } }, { "box.example.ts.net:10000": true }]);'
+      - name: 公開的網址只看得到分享頁
+        run: |
+          out() { curl -s -o /dev/null -w '%{http_code}' -H 'x-forwarded-host: box.example.ts.net:10000' -H 'x-forwarded-proto: https' "http://127.0.0.1:8787$1"; }
+          test "$(out "/t/$(cat token)")" = 200 && test "$(out /t/cover.png)" = 200 && test "$(out /)" = 404 && test "$(out /api/config)" = 404
+          cd ~/tripcraft && npm run --silent user | grep me@example.com
+      - name: 再跑一次不會重複開網址
+        run: |
+          tailscale serve status --json >before
+          TRIPCRAFT_REPO="$PWD" bash ~/tripcraft/scripts/install.sh --public
+          tailscale serve status --json | diff before - && curl -sf http://127.0.0.1:8787/healthz
       - name: 移除
         run: |
           bash ~/tripcraft/scripts/install.sh --remove
@@ -84,3 +119,5 @@ jobs:
           if docker inspect tripcraft-searxng >/dev/null 2>&1; then echo SearXNG 還在; exit 1; fi
           if tailscale serve status --json | grep 8787; then echo 網址還開著; exit 1; fi
           tailscale serve status --json | grep ':443".*127.0.0.1:8080'
+          if grep SHARE_URL= ~/tripcraft/.env | grep -v '^#'; then echo 分享網址還留著; exit 1; fi
+          ls -la ~/tripcraft/data ~/tripcraft/data/backup && test -s ~/tripcraft/data/tripcraft.db
