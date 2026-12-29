@@ -47,7 +47,7 @@ const TOOLS = `# 工具
 - 更新行程一定要用工具：set_trip、set_day、insert_day、remove_day、set_section。一次 set_day 只寫一天。
 - 每次更新後，工具會回傳檢核結果。有 ERROR 就馬上修（調整順序、時間、換天或換地點）再繼續。
 - 座標不要用猜的：寫某一天之前，先用 search_places 一次查好那天所有點的座標。查不到才用你知道的值。
-- 出發日確定後用 get_weather 查天氣，拿來決定戶外排哪個時段，也寫進 preTrip.weather。
+- 出發日確定後，有 get_weather 就查天氣，拿來決定戶外排哪個時段，也寫進 preTrip.weather。
 - 有 web_search 就拿來查會讓人撲空的事：營業時間、公休日、是否停業或整修、要不要預約、當季活動。挑關鍵的查，不用每站都查。沒有這個工具時，在對話裡用一句話說營業時間還沒上網查證。
 - 全部做完後用 suggest_replies 給 2 到 4 個使用者接下來可能會說的話，最後才寫對話文字。`;
 

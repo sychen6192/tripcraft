@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { enter, leave, mailMe, rename, sent, social, useCloud, type Failed, type Person } from './cloud.ts';
 import { Sheet } from './Sheet.tsx';
+import { useStore } from './store.ts';
 
 export const Face = ({ who }: { who: Person }) => <span className="face" title={who.name} aria-label={who.name}>{who.image && /^https:/.test(who.image) ? <img src={who.image} alt="" referrerPolicy="no-referrer" /> : [...who.name][0]?.toUpperCase()}</span>;
 
@@ -28,18 +29,21 @@ export function Login(p: { why?: string; invite?: string; bad?: string; onClose(
       <button className="btn main" disabled={busy}>{busy ? '寄送中' : '寄登入連結給我'}</button>
     </form> : <>{bad && <p className="bad" role="alert">{bad}</p>}{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理的人給你登入連結。</p>}</>}
     {(['google', 'line'] as const).map(w => conf?.[w] && <button key={w} className="btn" type="button" onClick={() => void run(() => social(w, p.invite ?? f.code))}>用 {w === 'line' ? 'LINE' : 'Google'} 登入</button>)}
+    <p className="hint">登入就是同意<a href="./terms">使用條款</a>和<a href="./privacy">隱私權說明</a>。</p>
   </Sheet>;
 }
 
 /** 選單底下的帳號區 */
-export function Account(p: { onLogin(): void; toast(s: string): void }) {
-  const { me, auto, conf } = useCloud(), [name, setName] = useState<string | null>(null), [bad, setBad] = useState('');
+export function Account(p: { onLogin(): void; /** 確定要刪帳號 */ onErase(): void; toast(s: string): void }) {
+  const { me, auto, conf } = useCloud(), { list } = useStore(), [name, setName] = useState<string | null>(null), [bad, setBad] = useState(''), [sure, setSure] = useState(false), mine = list.filter(r => r.rev && !r.by), shared = mine.filter(r => r.others).length;
   if (!conf) return null;
   if (!me) return <section className="acct"><button className="btn" type="button" onClick={p.onLogin}>登入</button></section>;
   const save = async (e: FormEvent) => { e.preventDefault(); try { await rename(name!); setName(null); setBad(''); } catch (x) { setBad((x as Error).message); } };
   return <section className="acct">
     <div className="rows"><div className="who"><Face who={me} /><span><b>{me.name}</b><small>{me.email.endsWith('@line.invalid') ? '用 LINE 登入' : me.email}</small></span></div>
-      {name === null && <div className="who-do"><button className="link" type="button" onClick={() => setName(me.name)}>改名字</button>{auto ? <small>Tailscale 自動登入</small> : <button className="link" type="button" onClick={() => void leave().then(() => p.toast('登出了。再登入，行程就會回來'))}>登出</button>}</div>}</div>
+      {name === null && !sure && <div className="who-do"><button className="link" type="button" onClick={() => setName(me.name)}>改名字</button>{auto ? <small>Tailscale 自動登入</small> : <button className="link" type="button" onClick={() => void leave().then(() => p.toast('登出了。再登入，行程就會回來'))}>登出</button>}</div>}
+      {name === null && <div className="who-do"><a className="link" href="./api/me/data" download>下載我的資料</a>{!sure && <button className="link" type="button" onClick={() => setSure(true)}>刪除帳號</button>}</div>}</div>
+    {sure && <div className="form"><p className="lead">{mine.length > shared && `${mine.length - shared} 份行程、`}跟 AI 的對話、自己的帳都會刪掉，救不回來。{shared > 0 && `跟別人一起編的 ${shared} 份會留給他們。`}{auto && '下次從 Tailscale 打開，會再開一個新的帳號。'}</p><button className="btn no" type="button" onClick={p.onErase}>確定刪除</button><button className="btn" type="button" autoFocus onClick={() => setSure(false)}>先不要</button></div>}
     {name !== null && <form className="form" onSubmit={e => void save(e)}><label>名字<input autoFocus required maxLength={40} autoComplete="nickname" value={name} onChange={e => setName(e.target.value)} /></label>{bad && <p className="bad" role="alert">{bad}</p>}<button className="btn main">存起來</button></form>}
   </section>;
 }

@@ -38,7 +38,9 @@ const LOOK = scope(withFallback(look).replace(/html\[data-theme\]/g, ':host([dat
 const WIDE = 1024; // 樣板切成左右兩欄的寬度
 
 // skill 挑的圖磚載不到（或那一帶要向量圖，這裡沒帶）時的退路
-const OSM = { id: 'osm', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' };
+const OSM = { id: 'osm', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }, FREE = OSM.attribution;
+/** 主機換了別家的圖磚，見 .env.example 的 TILES_URL */
+export function tilesFrom(t: { url: string; credit: string }) { const b = document.createElement('b'); b.textContent = t.credit; OSM.url = t.url; OSM.attribution = t.credit ? `© ${b.innerHTML} ${FREE}` : FREE; }
 
 const make = (tag: string, cls: string, text = '', click?: () => void) => { const n = document.createElement(tag); n.className = cls; n.textContent = text; if (tag === 'button') (n as HTMLButtonElement).type = 'button'; if (click) n.addEventListener('click', click); return n; };
 

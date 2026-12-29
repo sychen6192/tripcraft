@@ -44,5 +44,6 @@ export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec
       <section><h2>範例</h2><ul className="rows">{samples.map(s => <li key={s.title}><button className="open" type="button" onClick={() => p.onOpen({ id: 'eg-' + s.title, updatedAt: 0, trip: structuredClone(s.trip), messages: [], chips: ['第二天鬆一點', '改成下個月出發', '加一個雨天備案'], example: true })}><span className="t"><b>{s.title}</b><small>{s.note}</small></span><Icon n="next" /></button></li>)}</ul>
         <button className="link" type="button" onClick={p.onImport}>匯入行程檔</button></section>
     </div>
+    {!__ARTIFACT__ && <p className="fine"><a className="link" href="./privacy">隱私權</a><a className="link" href="./terms">使用條款</a></p>}
   </div></div>;
 }

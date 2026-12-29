@@ -12,9 +12,10 @@ import { bare } from '../shared/brief.ts';
 import { DAY, isObj, type Day, type Trip } from '../shared/trip.ts';
 import { DOWN, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
-import { canSearch, config } from './config.ts';
+import { canSearch, config, isHome } from './config.ts';
 import { openDB, type DB } from './db.ts';
 import { makeGate, makeLimit, spend } from './gate.ts';
+import { privacyPage, termsPage } from './legal.ts';
 import { canMail, sendLogin, whyNot } from './mail.ts';
 import { getModel, listModels, pickModel } from './model.ts';
 import { CSP, etag, GONE, tripPage } from './page.ts';
@@ -27,14 +28,14 @@ import { makeTrips } from './trips.ts';
 /** 使用者在瀏覽器上看到的網址。經過 Tailscale、Cloudflare 時要看它們轉達的，不是自己聽的那個埠 */
 const seenAt = (c: Context) => `${c.req.header('x-forwarded-proto')?.split(',')[0] ?? new URL(c.req.url).protocol.slice(0, -1)}://${c.req.header('x-forwarded-host') ?? c.req.header('host') ?? new URL(c.req.url).host}`;
 const originOf = (c: Context) => config.publicUrl ?? seenAt(c);
-/** 自己家裡的位址：localhost、內網、Tailscale 的 IP，或沒有網域的主機名 */
-const HOME = /^(localhost|\[::1\]|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d+){2}|[a-z][\w-]*(\.(local|lan|home))?)$/;
 /** 登入信裡的連結要開在哪。沒設 PUBLIC_URL 時，網址是連進來的人說的，亂填的話連結會把人帶去別的網站，所以只信家裡的 */
-const linkable = (c: Context) => config.publicUrl ?? (HOME.test(new URL(seenAt(c)).hostname) ? seenAt(c) : '');
+const linkable = (c: Context) => config.publicUrl ?? (isHome(new URL(seenAt(c)).hostname) ? seenAt(c) : '');
 const OPEN = /^\/api\/auth\/(mail-in|sign-in\/social|callback\/\w+|sign-out|error)$/;
 /** 誰連進來的，算次數用。轉達的位址只信同一台上的反向代理，而且只看它自己加的最後一個，前面的都可能是假的 */
 const ipOf = (c: Context) => { const peer: string = c.env?.incoming?.socket?.remoteAddress ?? '::1'; return (/^(::1$|(::ffff:)?127\.)/.test(peer) && c.req.header('x-forwarded-for')?.split(',').at(-1)!.trim()) || peer; };
 
+/** app 自己的頁面：程式只跑自己的，不能被別的網站框進去。圖磚、大頭貼、照片從各處來，所以圖片放寬 */
+const OWN = ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' https: data: blob:${config.tiles ? ' ' + new URL(config.tiles.url.replace(/\{\w+\}/g, 'x')).origin : ''}`, "font-src 'self' data:", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 /** 分享頁會用到的檔案。公開的網址只開 /t，所以也要從這裡拿得到 */
 const FILES = new Set(['sw.js', 'cover.png', 'icon-192.png', 'apple-touch-icon.png']);
 
@@ -43,7 +44,13 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   let trips: ReturnType<typeof makeTrips> | undefined;
   const auth = on ? await makeAuth(db, dir, t => !!trips?.link(t, 'edit')) : null; trips = on ? makeTrips(db) : undefined;
   const who = async (c: Context): Promise<User | null> => (await auth?.who(c.req.raw.headers))?.user ?? null;
-  const enter = makeGate(config.concurrency), runs = makeRuns();
+  const enter = makeGate(config.concurrency), runs = makeRuns(), often = makeLimit();
+  // 沒有加 HSTS：它管的是整個主機名，同一台上別的埠還在用 http 的服務會打不開。要加就加在反向代理
+  app.use('*', async (c, next) => {
+    await next(); const h = c.res.headers, add = (k: string, v: string) => { if (!h.has(k)) c.header(k, v); };
+    add('x-content-type-options', 'nosniff'); add('referrer-policy', 'strict-origin-when-cross-origin'); // 圖磚的網站要看得到是哪個網站來拿的，不能整個藏起來
+    if (h.get('content-type')?.startsWith('text/html')) add('content-security-policy', OWN); if (c.req.path.startsWith('/api/')) add('cache-control', 'no-store');
+  });
   // 公開出去的網址只給看分享頁。反向代理那邊本來就只開 /t，這裡再擋一次，設錯了也不會整個 app 都露出去
   const pub = config.shareUrl && config.shareUrl !== config.publicUrl ? new URL(config.shareUrl).host : '';
   app.use('*', async (c, next) => { if (!c.req.path.startsWith('/t/') && (c.req.header('tailscale-funnel-request') || (pub && new URL(seenAt(c)).host === pub))) return c.html(GONE, 404); await next(); });
@@ -70,7 +77,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const from = c.req.header('origin'); if (!['GET', 'HEAD'].includes(c.req.method) && from && from !== originOf(c) && from !== seenAt(c)) return c.json({ error: '不接受別的網站送來的要求' }, 403);
     await next();
   });
-  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null }));
+  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, ...(config.tiles && { tiles: config.tiles }) }));
+  app.get('/privacy', c => c.html(privacyPage())); app.get('/terms', c => c.html(termsPage()));
 
   if (auth && trips) {
     // 登入的細節 Better Auth 有一整套，這裡只開用得到的
@@ -80,8 +88,13 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
       const me = await who(c), name = String(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name ?? '').trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400);
       await auth.rename(me.id, name); trips!.renamed(me.id, name); return c.json({ ok: true });
     });
+    app.delete('/api/me', async c => { const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); runs.wipe(me.id); trips!.erase(me.id); auth.erase(me); return c.json({ ok: true }); });
+    // 帶走自己的資料。這個檔在畫面上按「匯入行程檔」就放得回去，見 web/money.ts 的 restore
+    app.get('/api/me/data', async c => {
+      const me = await who(c), at = new Date().toISOString(); if (!me) return c.json({ error: '先登入' }, 401);
+      return c.body(JSON.stringify({ app: 'TripCraft', at, me: { id: me.id, name: me.name, email: me.email, since: auth.since(me.id) }, trips: trips!.takeout(me.id) }, null, 1), 200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="tripcraft-${at.slice(0, 10)}.json"` });
+    });
     // 寄登入信。能不能開帳號在寄之前就看好，免得信都收到了才說不行
-    const often = makeLimit();
     app.post('/api/login', bodyLimit({ maxSize: 4096 }), async c => {
       const b = ((await c.req.json().catch(() => null)) ?? {}) as { email?: unknown; code?: unknown; join?: unknown }, email = String(b.email ?? '').trim().toLowerCase(), code = String(b.code ?? '').trim(), join = String(b.join ?? '');
       if (!/^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/.test(email) || email.length > 200 || email.endsWith('.invalid')) return c.json({ error: '信箱格式不對' }, 400);
@@ -104,14 +117,18 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   /** 要登入才能用的時候，沒登入的擋在外面 */
   const allowed = async (c: Context) => { const me = await who(c); return config.login === 'required' && !me ? null : { me }; };
   const login = (c: Context) => c.json({ error: '先登入才能用' }, 401);
+  /** 次數算在誰頭上 */
+  const tag = (me: User | null, c: Context) => me?.id ?? 'ip:' + ipOf(c);
+  /** 查詢服務大家排同一條隊，一個人狂按，別人的行程就卡住 */
+  const refuse = async (c: Context) => { const ok = await allowed(c); return !ok ? login(c) : often('look:' + tag(ok.me, c), 60, 60) ? c.json({ error: '查太快了，等一分鐘再來' }, 429) : null; };
   app.get('/api/places', async c => {
-    if (!(await allowed(c))) return login(c); const q = (c.req.query('q') ?? '').trim().slice(0, 80); if (!q) return c.json([]);
+    const no = await refuse(c); if (no) return no; const q = (c.req.query('q') ?? '').trim().slice(0, 80); if (!q) return c.json([]);
     try { return c.json(await searchPlace(q, c.req.raw.signal)); } catch { return c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502); }
   });
-  app.get('/api/rate/:cur', async c => { if (!(await allowed(c))) return login(c); const cur = c.req.param('cur'); if (!/^[A-Z]{3}$/.test(cur)) return c.json({ error: '格式不對' }, 400); return c.json((await rateOf(cur)) ?? {}); });
+  app.get('/api/rate/:cur', async c => { const no = await refuse(c); if (no) return no; const cur = c.req.param('cur'); if (!/^[A-Z]{3}$/.test(cur)) return c.json({ error: '格式不對' }, 400); return c.json((await rateOf(cur)) ?? {}); });
   // 手動改過順序之後，把步行、開車時間換成真的
   app.post('/api/route', bodyLimit({ maxSize: 65_536 }), async c => {
-    if (!(await allowed(c))) return login(c); const day = fit(((await c.req.json().catch(() => null)) as any)?.day, DAY) as Day | undefined; if (!Array.isArray(day?.slots) || day.slots.length > 25) return c.json({ error: '格式不對' }, 400);
+    const no = await refuse(c); if (no) return no; const day = fit(((await c.req.json().catch(() => null)) as any)?.day, DAY) as Day | undefined; if (!Array.isArray(day?.slots) || day.slots.length > 25) return c.json({ error: '格式不對' }, 400);
     return c.json({ day: (await timed(day, c.req.raw.signal, true))?.day ?? null });
   });
 
@@ -125,11 +142,13 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const mine = ok.me?.id ?? '', named = /^[\w-]{16,64}$/.test(b.run ?? ''), had = named && runs.get(b.run!, mine); if (had) return runs.listen(had);
     const id = await pickModel(b.model);
     if (!id) { console.error(`[chat] 連不到 ${config.baseURL}，也沒有設定 LLM_MODEL`); return c.json({ error: DOWN }, 503); }
-    if (!spend(db, ok.me?.id ?? 'ip:' + ipOf(c), config.dailyLimit)) return c.json({ error: `今天的 ${config.dailyLimit} 次用完了，明天再來。` }, 429);
+    // 一個人別把隊伍排滿。沒登入的只看得出 IP，一家人可能是同一個，放寬一點
+    const by = tag(ok.me, c); if (runs.busy(by) >= (ok.me ? 3 : 8)) return c.json({ error: '還有好幾份沒寫完，等寫好一份再送。' }, 429);
+    if (!spend(db, by, config.dailyLimit)) return c.json({ error: `今天的 ${config.dailyLimit} 次用完了，明天再來。` }, 429);
     const trip = isObj(b.trip) && Array.isArray(b.trip.days) ? b.trip : null, money = readScene(b.money);
     // 一起編輯的人要看得到「誰正在請 AI 改」，免得同時改同一天
     const room = !(money && aboutMoney(textOf(b.messages.at(-1)!))) && ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
-    const messages = b.messages, run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: resolve(id), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份在排，輪到你會自動開始`), signal); busy(true); return () => { leave(); busy(false); }; } }));
+    const messages = b.messages, run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: resolve(id), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份在排，輪到你會自動開始`), signal); busy(true); return () => { leave(); busy(false); }; } }), by);
     if (!named) c.req.raw.signal.addEventListener('abort', () => run.stop.abort()); // 沒給代號的接不回來，人走了就別寫了
     return runs.listen(run);
   });

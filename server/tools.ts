@@ -66,10 +66,10 @@ function readDay(x: unknown): Day | undefined {
   return Array.isArray(fit(day, DAY)?.slots) ? (loosen(day) as Day) : undefined;
 }
 const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isArray(s) ? '一個陣列' : '一個物件');
-const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。', NO_MAP = '地點查詢現在連不上，這一輪不用再查。座標先用你知道的值，接著用工具把行程寫下去。';
+const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。', NO_MAP = '地點查詢現在連不上，這一輪不用再查。座標先用你知道的值，接著用工具把行程寫下去。', NO_SKY = '天氣現在查不到，這一輪不用再查。先照那個月份平常的氣候排，接著用工具把行程寫下去。';
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void; /** 有帳本才有：把他講帳的原話交出去記，回傳有沒有聽懂 */ money?: (text: string) => Promise<boolean> }, atlas = checker(turn)) {
-  let searched = 0, broke = 0; const told = new Set<string>(), asked = new Set<string>(), hinted = new Set<number>();
+  let searched = 0, broke = 0, dark = false; const told = new Set<string>(), asked = new Set<string>(), hinted = new Set<number>();
   // 小模型常常同一個關鍵字一查再查。查過的直接擋掉；失敗的不算，可以重試
   const key = (q: string) => q.replace(/\s+/g, '').toLowerCase(), fresh = (q: string) => !asked.has(q) && !!asked.add(q);
   /** 工具回報後面附上接下來該做什麼 */
@@ -135,11 +135,11 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
         if (!Object.keys(out).length) return AGAIN; broke = ok ? 0 : broke + 1; return broke > 1 ? NO_MAP : nudge(out);
       },
     }),
-    get_weather: tool({
+    ...(config.weather && { get_weather: tool({
       description: '查某地某段日期的天氣。太遠的日期會回去年同期紀錄。',
       inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: date, days: z.number().int().min(1).max(16) })),
-      execute: async ({ lat, lng, startDate, days }) => { const w = await getWeather(lat, lng, startDate, days); turn.facts.set('天氣', w.summary); return nudge(w); },
-    }),
+      execute: async ({ lat, lng, startDate, days }) => { const w = dark ? null : await getWeather(lat, lng, startDate, days).catch(e => { console.warn('[weather] ' + (e as Error).message); return null; }); if (!w) { dark = true; return NO_SKY; } turn.facts.set('天氣', w.summary); return nudge(w); },
+    }) }),
     ...(emit.money && { ledger: tool({
       description: '記帳。使用者說他付了多少、要分帳，或問花了多少、誰欠誰的時候用，text 放他說的原話，不要改寫。行程的預算和票價不算。', inputSchema: lenient(z.object({ text: z.string().min(1).max(300) })),
       execute: async ({ text }) => ((await emit.money!(text)) ? { ok: true, NOTE: '已經記好，結果顯示在畫面上了。不用再說一次金額' } : { ok: false, NOTE: '沒聽懂。請他換個說法，或到記帳頁按「記一筆」' }),

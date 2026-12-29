@@ -34,6 +34,8 @@ const mailIn = (tickets: Tickets) => ({ id: 'mail-in', endpoints: { mailIn: crea
   await setSessionCookie(ctx, { session: await a.createSession(user!.id), user: user! }); return ctx.json({ ok: true });
 }) } }) satisfies BetterAuthPlugin;
 type Inner = Awaited<ReturnType<typeof betterAuth>['$context']>['internalAdapter'];
+/** Better Auth 會記下登入時的 IP 和瀏覽器種類。這邊用不到，就不要留 */
+const BLANK = { ipAddress: '', userAgent: '' };
 /** 有人先用這個信箱開過帳號，但沒證明過信箱是他的。現在本人來了，之前的登入全部作廢 */
 async function prove(a: Inner, id: string) { await a.deleteUserSessions(id); await a.deleteAccounts(id); return a.updateUser(id, { emailVerified: true }); }
 
@@ -50,13 +52,14 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
     advanced: { cookiePrefix: 'tripcraft', useSecureCookies: !!config.publicUrl?.startsWith('https:') },
     logger: { level: 'error', log: (_, m) => { if (!/Invalid origin|User not found/i.test(m)) console.error('[login]', m); } },
     // 用 Google、LINE 開帳號的在這裡擋；用信箱的在寄信之前就擋掉了，見 app.ts 的 /api/login
-    databaseHooks: { user: { create: { before: async (_, c) => {
+    databaseHooks: { session: { create: { before: async () => ({ data: BLANK }) } }, user: { create: { before: async (_, c) => {
       const code = c ? cookie(c.headers ?? new Headers(), 'signup_code') : '';
       if (c && c.path !== '/mail-in' && config.signupCode && code !== config.signupCode && !invited(code)) throw new APIError('FORBIDDEN', { code: 'NEED_CODE', message: '要有註冊碼才能開帳號' });
     } } } },
   });
   await (await getMigrations(auth.options)).runMigrations();
-  db.exec("delete from account where providerId='credential'"); // 以前用密碼登入，現在不用了，密碼不要留著
+  // 以前用密碼登入，現在不用了，密碼不要留著。以前記下的 IP 和瀏覽器也是
+  db.exec("delete from account where providerId='credential'; update session set ipAddress='', userAgent='' where ipAddress<>'' or userAgent<>''");
   const inner = (await auth.$context).internalAdapter, seen = new Map<string, User>();
   const pick = (u: any): User => ({ id: u.id, name: u.name, email: u.email, image: u.image });
 
@@ -78,6 +81,10 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
     tickets,
     known: async (email: string) => !!(await inner.findUserByEmail(email)),
     async rename(id: string, name: string) { await inner.updateUser(id, { name }); seen.clear(); },
+    /** 哪天加入的 */
+    since: (id: string) => String(db.prepare('select createdAt from "user" where id=?').get(id)?.createdAt ?? '').slice(0, 10),
+    /** 刪掉帳號，登入和綁定的 Google、LINE 會跟著不見。他的行程要先用 trips.erase 處理好 */
+    erase(u: Pick<User, 'id' | 'email'>) { db.prepare('delete from "user" where id=?').run(u.id); db.prepare('delete from login where email=?').run(u.email); db.prepare('delete from used where who=?').run(u.id); seen.clear(); },
   };
 }
 export type Auth = Awaited<ReturnType<typeof makeAuth>>;

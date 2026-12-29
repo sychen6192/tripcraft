@@ -27,6 +27,7 @@ export function makeTrips(db: DB) {
     member: q('select 1 from member where trip=? and user=?'), join: q('insert or ignore into member (trip, user, at) values (?,?,?)'), leave: q('delete from member where trip=? and user=?'),
     people: q(`select u.id, u.name, u.image, 'owner' as role from trip t join "user" u on u.id=t.owner where t.id=?1 union all select u.id, u.name, u.image, 'edit' from member m join "user" u on u.id=m.user where m.trip=?1`),
     chat: q('select data, at from chat where trip=? and user=?'), say: q('insert into chat (trip, user, data, at) values (?,?,?,?) on conflict do update set data=excluded.data, at=excluded.at'),
+    heir: q('select user from member where trip=? order by at limit 1'), give: q('update trip set owner=? where id=?'), wipe: q('delete from money where user=? and mine=1'),
     links: q('select token, role, at, seen from link where trip=?'), link: q('select * from link where token=?'), addLink: q('insert into link (token, trip, role, at) values (?,?,?,?)'), dropLink: q('delete from link where trip=? and role=?'), seen: q('update link set seen=seen+1 where token=?'),
   };
   const get = (id: string) => s.get.get(id) as Row | undefined, money = makeMoney(db);
@@ -39,6 +40,8 @@ export function makeTrips(db: DB) {
   const told = (id: string, w: { was: number; n: number } | null, by = '', but?: string) => { if (w && w.n !== w.was) rooms.get(id)?.forEach(x => x.cid !== but && x.send('money', { ...w, by, rows: money.pull(id, x.user.id, w.was).rows })); };
   const here = (id: string) => [...new Map([...(rooms.get(id) ?? [])].map(x => [x.user.id, { id: x.user.id, name: x.user.name, image: x.user.image ?? null }])).values()];
   const drop = (id: string, user?: string) => rooms.get(id)?.forEach(x => { if (!user || x.user.id === user) { rooms.get(id)!.delete(x); x.close(); } });
+  /** 退出共編，或被移除 */
+  const out = (id: string, user: string) => { drop(id, user); s.leave.run(id, user); tell(id, 'people', here(id)); told(id, money.leave(id, user)); };
 
   function full(r: Row, user: string) {
     const c = s.chat.get(r.id, user) as { data: string; at: number } | undefined, talk = c ? JSON.parse(c.data) : { messages: [], chips: [] };
@@ -52,6 +55,18 @@ export function makeTrips(db: DB) {
     invite(token: string) { const r = api.link(token, 'edit'); return r ? { title: (JSON.parse(r.data) as Trip).title || '還沒取名的行程', by: (s.people.all(r.id) as { name: string; role: string }[]).find(x => x.role === 'owner')?.name ?? '朋友' } : null; },
     /** 改了名字：正在看的人、帳本上的名單都要跟著換 */
     renamed(user: string, name: string) { for (const [id, room] of rooms) if ([...room].filter(x => x.user.id === user).map(x => { x.user = { ...x.user, name }; }).length) tell(id, 'people', here(id)); for (const w of money.renamed(user, name)) told(w.trip, w); },
+    /** 刪帳號。跟別人一起編的交給最早加入的那個人，只有自己的就刪掉；別人的行程退出就好 */
+    erase(user: string) {
+      for (const t of s.mine.all(user) as { id: string; owner: string }[]) {
+        const own = t.owner === user, heir = own ? s.heir.get(t.id)?.user : null;
+        if (own && !heir) { drop(t.id); s.del.run(t.id); continue; }
+        if (heir) together(db, () => { s.give.run(heir, t.id); s.leave.run(t.id, heir); });
+        out(t.id, user);
+      }
+      s.wipe.run(user);
+    },
+    /** 給他帶走的：行程、自己跟 AI 的對話、看得到的帳 */
+    takeout: (user: string) => (s.mine.all(user) as { id: string; owner: string; ownerName: string }[]).map(t => { const { trip, messages } = full(get(t.id)!, user); return { ...(t.owner !== user && { by: t.ownerName }), trip, messages, money: money.pull(t.id, user).rows }; }),
     join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
     /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事 */
     write(id: string, ops: Op[], cid: string, by: string, key = ''): { rev: number; trip: Trip; was: number } | null {
@@ -108,7 +123,7 @@ export function makeTrips(db: DB) {
     });
     app.delete('/:id', c => {
       const m = mine(c); if (!m) return lost(c);
-      if (m.as === 'owner') { drop(m.r.id); s.del.run(m.r.id); } else { drop(m.r.id, c.get('me').id); s.leave.run(m.r.id, c.get('me').id); tell(m.r.id, 'people', here(m.r.id)); told(m.r.id, money.leave(m.r.id, c.get('me').id)); }
+      if (m.as === 'owner') { drop(m.r.id); s.del.run(m.r.id); } else out(m.r.id, c.get('me').id);
       return c.json({ ok: true });
     });
 
@@ -145,7 +160,7 @@ export function makeTrips(db: DB) {
     app.delete('/:id/share/:role', c => { const m = mine(c); if (!m) return lost(c); s.dropLink.run(m.r.id, c.req.param('role')); return c.json({ ...share(m.r.id), role: m.as }); });
     app.delete('/:id/people/:user', c => {
       const m = mine(c); if (!m) return lost(c); if (m.as !== 'owner') return c.json({ error: '只有建立行程的人能移除別人' }, 403);
-      const user = c.req.param('user'); drop(m.r.id, user); s.leave.run(m.r.id, user); tell(m.r.id, 'people', here(m.r.id)); told(m.r.id, money.leave(m.r.id, user)); return c.json({ ...share(m.r.id), role: m.as });
+      out(m.r.id, c.req.param('user')); return c.json({ ...share(m.r.id), role: m.as });
     });
     return app;
   };

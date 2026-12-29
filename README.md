@@ -123,6 +123,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - **換裝置接著看**：手機、電腦是同一批行程。
 - **給別人看**：一個連結，不用登入，打開就是最新的；不想給看了就收回。
 - **一起編輯**：朋友點邀請連結加入，誰在看、誰改了什麼、誰記了一筆，馬上看得到。跟 AI 的對話是各人自己的。
+- **資料是自己的**：在選單可以下載全部的行程、對話和帳，也可以刪帳號。下載的檔案之後匯得回來。
 
 | 怎麼登入 | 要設什麼 |
 | :-- | :-- |
@@ -151,7 +152,7 @@ PUBLIC_URL=https://你的網址
 # MAIL_USER、MAIL_PASS 也要填，朋友才收得到登入信
 ```
 
-同一時間只寫一份，後面的會看到前面還有幾份在排。模型撐得住就調高 `LLM_CONCURRENCY`。
+同一時間只寫一份，後面的會看到前面還有幾份在排。模型撐得住就調高 `LLM_CONCURRENCY`。一個人最多同時排三份，查地點、匯率、路線一分鐘最多 60 次，免得一個人把大家卡住。
 
 **資料都在 `data/`**（Docker 是名叫 `data` 的 volume），一個 SQLite 檔，每天自動備份、留 14 份。要還原：
 
@@ -160,6 +161,30 @@ systemctl --user stop tripcraft && cd ~/tripcraft/data
 rm -f tripcraft.db-wal tripcraft.db-shm && cp backup/tripcraft-日期.db tripcraft.db
 systemctl --user start tripcraft
 ```
+
+## 給外人用、要收費之前
+
+自己和朋友用，上面設好就夠了。要開放給不認識的人，還有兩件事。
+
+**填上你是誰**。`/privacy`（隱私權）和 `/terms`（使用條款）會照你實際接的服務自動寫好，首頁和登入畫面都有連結。Google 登入送審也要填隱私權的網址。
+
+```bash
+SITE_OWNER=你或公司的名字
+SITE_CONTACT=聯絡信箱或網址
+```
+
+這兩頁是底稿，不是律師寫的。要收費的話，付款、退費、發票和消費者保護法要求的內容得自己補，補在 `server/legal.ts`。
+
+**把免費的公用服務換掉**。預設接的都是別人免費提供的，自己用沒問題，拿來營業有的不允許、有的會被擋：
+
+| 查什麼 | 預設用誰的 | 限制 | 換掉要設 |
+| :-- | :-- | :-- | :-- |
+| 天氣 | Open-Meteo 免費站 | [只給非商業用](https://open-meteo.com/en/terms) | `WEATHER_KEY` 填付費版的金鑰，或自架填 `WEATHER_URL`。太遠的日子是看去年同期，付費版要 Professional 以上才有 |
+| 地點 | OpenStreetMap 的 Nominatim | [整個網站每秒一次](https://operations.osmfoundation.org/policies/nominatim/) | 自架，填 `NOMINATIM_URL` |
+| 走路、開車時間 | OpenStreetMap 德國分會的 OSRM | 社群出錢維持的，[上線前先看使用規定](https://www.fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen/)（德文） | 自架，填 `OSRM_URL` |
+| 台日以外的地圖圖片 | OpenStreetMap | [用量大會被擋，不會先通知](https://operations.osmfoundation.org/policies/tiles/) | `TILES_URL`、`TILES_CREDIT` 填別家的 |
+
+換好跑 `npm run doctor`，天氣、地點、路線會各查一次給你看。
 
 ## 部署成 artifact
 
@@ -216,6 +241,7 @@ systemctl --user start tripcraft
 - 不查即時票價、不代訂，也沒有接大眾運輸的時刻表。
 - 記帳不能拍收據，也不接信用卡和電子發票。
 - 地點和路線都用公用的免費服務，整台主機每秒只能查一次。很多人一起用請自架，設 `NOMINATIM_URL`、`OSRM_URL`，就沒有這個限制。
+- 沒有收費、訂閱，也沒有管理後台。帳號用 `npm run user` 管。
 - 地圖上沒登記的小店，跟 AI 編出來的店分不出來，都會說查不到。
 
 ## 開發

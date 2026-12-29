@@ -1,0 +1,82 @@
+// 給別人用之前要有的：隱私權和條款、帶走資料、刪帳號、別讓一個人把大家卡住、付費的天氣
+import assert from 'node:assert/strict';
+import test, { before } from 'node:test';
+import type { Cost, Row } from '../shared/money.ts';
+import { mockLLM, sample, type Mock } from './mock-llm.ts';
+
+let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, tickets: import('../server/ticket.ts').Tickets, db: import('../server/db.ts').DB;
+before(async () => {
+  llm = await mockLLM([], { delay: 20, fallback: () => ({ text: '慢慢寫。'.repeat(200) }) });
+  Object.assign(process.env, { LLM_BASE_URL: llm.url, OSRM_URL: 'http://127.0.0.1:9/{profile}', RATES_URL: 'off', LLM_CONCURRENCY: '1', SITE_OWNER: '小島<b>旅遊', SITE_CONTACT: 'hi@example.com', SHARE_URL: 'https://share.example', TAVILY_API_KEY: 'x', TILES_URL: 'https://tiles.example.com/{z}/{x}/{y}.png?key=1', TILES_CREDIT: '某某圖資' });
+  db = (await import('../server/db.ts')).openDB(':memory:'); app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' }); tickets = (await import('../server/ticket.ts')).makeTickets(db);
+});
+test.after(() => llm.close());
+
+const at = 'http://app.test'; let n = 0;
+type Me = { cookie: string; id: string; email: string };
+async function call(me: Me | null, method: string, path: string, body?: unknown, extra: Record<string, string> = {}) {
+  const r = await app.fetch(new Request(at + path, { method, headers: { ...(body !== undefined && { 'content-type': 'application/json' }), origin: at, ...(me && { cookie: me.cookie }), ...extra }, ...(body !== undefined && { body: JSON.stringify(body) }) })), text = await r.text();
+  let json: any = null; try { json = JSON.parse(text); } catch { /* 不是 JSON */ } return { status: r.status, json, text, headers: r.headers };
+}
+async function signUp(name: string, email = `p${++n}@example.com`): Promise<Me> {
+  const r = await app.fetch(new Request(at + '/api/auth/mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: at, 'x-forwarded-for': '10.0.2.' + ++n, 'user-agent': 'TestPhone' }, body: JSON.stringify({ token: tickets.give(email).token }) }));
+  const me = { cookie: r.headers.get('set-cookie')!.split(';')[0], id: '', email }; await call(me, 'POST', '/api/me', { name }); return { ...me, id: (await call(me, 'GET', '/api/me')).json.user.id };
+}
+const cost = (id: string, by: string, to: string[], x: Partial<Cost> = {}) => ({ k: 'cost', id, name: '晚餐', amt: 900, cur: 'TWD', rate: 1, date: '2027-03-13', cat: 'food', by, to, at: 1, m: Date.now(), ...x });
+const names = (rows: Row[]) => rows.map(r => (r.k === 'cost' ? r.name : r.k === 'who' ? '@' + r.name : r.k)).sort();
+const join = async (trip: string, own: Me, ...all: Me[]) => { const { token } = (await call(own, 'POST', `/api/trips/${trip}/share`, { role: 'edit' })).json.links.edit; for (const x of all) assert.equal((await call(x, 'POST', '/api/join/' + token)).status, 200); };
+const count = (sql: string, ...x: string[]) => Number(db.prepare(sql).get(...x)!.n);
+
+test('隱私權、條款：不用登入；照實際接的服務寫，自架的不列，填的字不會變成程式；公開網址只看得到分享頁', async () => {
+  const p = await call(null, 'GET', '/privacy'), t = await call(null, 'GET', '/terms');
+  for (const x of [p, t]) { assert.equal(x.status, 200); assert.match(x.text, /小島&#60;b&#62;旅遊經營/); assert.match(x.text, /href="mailto:hi@example\.com"/); assert.doesNotMatch(x.text, /undefined|null|false|NaN|\[object/); }
+  for (const s of ['nominatim.openstreetmap.org', 'open-meteo.com', 'Tavily', 'tiles.example.com', '模型是自己架的', '下載我的資料', '刪除帳號', '備份裡最多再留 14 天']) assert.ok(p.text.includes(s), s); assert.doesNotMatch(p.text, /127\.0\.0\.1|查匯率|查走路/, '自架的沒有送出去，關掉的沒有在用');
+  assert.match(t.text, /AI 會寫錯/); for (const x of ['/privacy', '/terms']) assert.equal((await call(null, 'GET', x, undefined, { 'x-forwarded-host': 'share.example', 'x-forwarded-proto': 'https' })).status, 404, x);
+});
+test('安全標頭：自己的頁面只跑自己的程式、不能被框進別的網站；帳號的資料不留在快取', async () => {
+  const p = await call(null, 'GET', '/privacy'), csp = p.headers.get('content-security-policy')!; for (const s of ["script-src 'self';", "frame-ancestors 'none'", "connect-src 'self'"]) assert.ok(csp.includes(s), s); assert.doesNotMatch(csp, /script-src[^;]*unsafe/);
+  for (const x of ['/privacy', '/api/me', '/t/nothing']) assert.equal((await call(null, 'GET', x)).headers.get('x-content-type-options'), 'nosniff', x); assert.equal((await call(null, 'GET', '/api/me')).headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await call(null, 'GET', '/api/config')).json.tiles, { url: 'https://tiles.example.com/{z}/{x}/{y}.png?key=1', credit: '某某圖資' });
+  const me = await signUp('小明'); await call(me, 'PUT', '/api/trips/pub-csp', { trip: sample() }); const { token } = (await call(me, 'POST', '/api/trips/pub-csp/share', { role: 'view' })).json.links.view, t = await call(null, 'GET', '/t/' + token); assert.match(t.headers.get('content-security-policy')!, /unpkg/, '分享頁用它自己的那份'); assert.equal(t.headers.get('referrer-policy'), 'no-referrer');
+});
+test('下載我的資料：行程、自己的對話、看得到的帳；別人自己的帳不會跟著出去', async () => {
+  const ming = await signUp('小明'), mei = await signUp('小美'), url = '/api/trips/out-one'; await call(ming, 'PUT', url, { trip: { ...sample(), brief: { people: 2 } } }); await join('out-one', ming, mei);
+  for (const [who, said] of [[ming, '小明說的'], [mei, '小美說的']] as const) await call(who, 'PUT', url + '/chat', { messages: [{ id: 'a', role: 'user', parts: [{ type: 'text', text: said }] }] });
+  await call(ming, 'POST', url + '/money', { rows: [cost('c1', ming.id, [ming.id, mei.id], { name: '燒肉' }), cost('c2', ming.id, [ming.id], { name: '秘密禮物', mine: true })] });
+  const r = await call(mei, 'GET', '/api/me/data'); assert.match(r.headers.get('content-disposition')!, /^attachment; filename="tripcraft-\d{4}-\d\d-\d\d\.json"$/); assert.equal(r.json.me.email, mei.email); assert.match(r.json.me.since, /^\d{4}-\d\d-\d\d$/);
+  assert.equal(r.json.trips.length, 1); assert.equal(r.json.trips[0].by, '小明'); assert.equal(r.json.trips[0].trip.brief.people, 2); assert.deepEqual(names(r.json.trips[0].money), ['@小明', '@小美', '燒肉']); assert.match(r.text, /小美說的/); assert.doesNotMatch(r.text, /秘密禮物|小明說的/);
+  assert.match((await call(ming, 'GET', '/api/me/data')).text, /秘密禮物/); assert.equal((await call(null, 'GET', '/api/me/data')).status, 401);
+  assert.deepEqual(db.prepare('select distinct ipAddress, userAgent from session').all().map(r => ({ ...r })), [{ ipAddress: '', userAgent: '' }], '登入時的 IP 和瀏覽器用不到，不留');
+});
+test('刪帳號：自己的都不見；一起編的留給最早加入的人，帳上名字還在；同一個信箱再來是全新的', async () => {
+  const ming = await signUp('小明'), mei = await signUp('小美'), wang = await signUp('老王'); await call(ming, 'PUT', '/api/trips/bye-own', { trip: sample() }); await call(ming, 'PUT', '/api/trips/bye-co', { trip: sample() }); await call(wang, 'PUT', '/api/trips/bye-wang', { trip: sample() });
+  await join('bye-co', ming, mei); await new Promise(r => setTimeout(r, 5)); await join('bye-co', ming, wang); await join('bye-wang', wang, ming);
+  await call(ming, 'POST', '/api/trips/bye-co/money', { rows: [cost('c1', ming.id, [ming.id, mei.id], { name: '燒肉' }), cost('c2', ming.id, [ming.id], { name: '秘密禮物', mine: true })] }); await call(ming, 'POST', '/api/trips/bye-wang/money', { rows: [cost('c3', ming.id, [ming.id], { name: '自己的藥妝', mine: true })] });
+  const { token } = (await call(ming, 'POST', '/api/trips/bye-co/share', { role: 'view' })).json.links.view, live = await app.fetch(new Request(at + '/api/trips/bye-co/live?cid=x', { headers: { cookie: ming.cookie } }));
+  assert.equal((await call(null, 'DELETE', '/api/me')).status, 401); assert.equal((await call(ming, 'DELETE', '/api/me', undefined, { origin: 'https://evil.example' })).status, 403, '別的網站不能幫他刪'); assert.equal((await call(ming, 'DELETE', '/api/me')).status, 200); assert.match(await live.text(), /event: gone/, '開著的也斷開');
+  assert.equal((await call(ming, 'GET', '/api/me')).json.user, null); for (const [sql, x] of [['select count(*) n from "user" where id=?', ming.id], ['select count(*) n from session where userId=?', ming.id], ['select count(*) n from chat where user=?', ming.id], ['select count(*) n from member where user=?', ming.id], ['select count(*) n from trip where owner=?', ming.id], ['select count(*) n from money where mine=1 and user=?', ming.id], ['select count(*) n from login where email=?', ming.email]]) assert.equal(count(sql, x), 0, sql);
+  const s = (await call(mei, 'POST', '/api/trips/sync', {})).json; assert.deepEqual(s.list.map((x: any) => [x.id, x.role, x.others]), [['bye-co', 'owner', 1]], '小美比老王早加入'); const rows = (await call(mei, 'GET', '/api/trips/bye-co/money')).json.rows as Row[]; assert.deepEqual(names(rows), ['@小明', '@小美', '@老王', '燒肉']); assert.equal((rows.find(r => r.id === ming.id) as any).out, true);
+  assert.equal((await call(null, 'GET', '/t/' + token)).status, 200, '分享出去的連結跟著行程走'); assert.equal((await call(wang, 'GET', '/api/trips/bye-wang/share')).json.people.length, 1); assert.equal((await call(wang, 'GET', '/api/trips/bye-co')).json.role, 'edit');
+  const back = await signUp('小明', ming.email); assert.notEqual(back.id, ming.id); assert.deepEqual((await call(back, 'POST', '/api/trips/sync', {})).json.list, []);
+});
+test('一個人不能把大家卡住：最多同時寫三份、一分鐘查六十次，別人不受影響；刪了帳號，寫到一半的也停', async () => {
+  const ming = await signUp('小明'), mei = await signUp('小美'), ask = (me: Me, i: number) => app.fetch(new Request(at + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json', origin: at, cookie: me.cookie }, body: JSON.stringify({ run: `pub-run-${me.id.slice(0, 8)}-${i}-0123456789`, messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() }) }));
+  const got = []; for (let i = 0; i < 4; i++) got.push(await ask(ming, i)); assert.deepEqual(got.map(r => r.status), [200, 200, 200, 429]); assert.match((await got[3].json()).error, /等寫好一份再送/); const other = await ask(mei, 0); assert.equal(other.status, 200);
+  const cut = llm.cut; assert.equal((await call(ming, 'DELETE', '/api/me')).status, 200); for (let i = 0; i < 40 && llm.cut === cut; i++) await new Promise(r => setTimeout(r, 25)); assert.equal(llm.cut, cut + 1); assert.match(await other.text(), /慢慢寫。/, '排在後面的人接著輪到');
+  for (let i = 0; i < 60; i++) assert.equal((await call(mei, 'GET', '/api/places?q=')).status, 200); for (const [m, p, b] of [['GET', '/api/places?q=', undefined], ['GET', '/api/rate/JPY', undefined], ['POST', '/api/route', { day: { slots: [] } }]] as const) assert.equal((await call(mei, m, p, b)).status, 429, p);
+  assert.equal((await call(await signUp('老王'), 'GET', '/api/places?q=')).status, 200);
+});
+test('沒登入的人只記 IP，過了那天就刪掉；登入的人次數留著；過期的登入信不留信箱', async () => {
+  const { fade, spend } = await import('../server/gate.ts'); spend(db, 'ip:203.0.113.5', 0, '2027-01-01'); spend(db, 'someone', 0, '2027-01-01'); fade(db, '2027-01-01'); assert.equal(count("select count(*) n from used where who='ip:203.0.113.5'"), 1); fade(db, '2027-01-02'); assert.equal(count("select count(*) n from used where who='ip:203.0.113.5'"), 0); assert.equal(count("select count(*) n from used where who='someone'"), 1);
+  tickets.give('late@example.com'); fade(db); const n = () => count("select count(*) n from login where email='late@example.com'"); assert.equal(n(), 1); db.prepare("update login set until=1 where email='late@example.com'").run(); fade(db); assert.equal(n(), 0);
+});
+test('天氣：有金鑰就走付費版的網址，自架的走自己的；查不到就叫模型往下寫，關掉就沒有這個工具', async () => {
+  const { getWeather } = await import('../server/weather.ts'), { makeTools } = await import('../server/tools.ts'), { config } = await import('../server/config.ts'), { Turn } = await import('../shared/trip.ts'), real = globalThis.fetch, seen: URL[] = []; let ok = true;
+  globalThis.fetch = (async (u: string) => { seen.push(new URL(u)); return ok ? Response.json({ daily: { temperature_2m_max: [28], temperature_2m_min: [21], precipitation_sum: [0] } }) : new Response('{}', { status: 403 }); }) as typeof fetch; const warn = console.warn; console.warn = () => {};
+  try {
+    for (const from of [undefined, { url: undefined, key: 'abc' }, { url: 'http://sky.lan:8080', key: undefined }]) for (const day of ['2027-03-02', '2027-08-02']) await getWeather(23, 120, day, 1, '2027-03-01', from);
+    assert.deepEqual(seen.map(u => u.origin + u.pathname), ['https://api.open-meteo.com/v1/forecast', 'https://archive-api.open-meteo.com/v1/archive', 'https://customer-api.open-meteo.com/v1/forecast', 'https://customer-archive-api.open-meteo.com/v1/archive', 'http://sky.lan:8080/v1/forecast', 'http://sky.lan:8080/v1/archive']); assert.deepEqual(seen.map(u => u.searchParams.get('apikey')), [null, null, 'abc', 'abc', null, null]);
+    ok = false; const tools = makeTools(new Turn(sample(), '2027-03-01'), { op() {}, source() {} }) as any, run = () => tools.get_weather.execute({ lat: 23, lng: 120, startDate: '2027-08-02', days: 1 }, {}), n = seen.length; assert.match(await run(), /不用再查/); assert.match(await run(), /不用再查/); assert.equal(seen.length, n + 1, '第二次不用再問');
+    const was = config.weather; config.weather = undefined; assert.equal('get_weather' in makeTools(new Turn(sample(), '2027-03-01'), { op() {}, source() {} }), false); config.weather = was;
+  } finally { globalThis.fetch = real; console.warn = warn; }
+});

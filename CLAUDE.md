@@ -20,6 +20,7 @@
 - **AI 寫的地點要對過**：`server/verify.ts` 拿名字去地圖上找，位置差太多就換掉；查不到的記在 `trip.doubt`，畫面請使用者確認。只提醒、不刪，也不能說「沒有這個地方」，小店常常沒登記。沒得查（服務沒回應、不是地名）就不提。
 - **外部來的字串都是文字**：React 節點或 `textContent`，不進 `innerHTML`；連結只放行 http(s)。行程頁的 HTML 由引擎跳脫。
 - **連線斷了，主機照寫**：一輪對話是 `server/runs.ts` 裡的一份工作，有自己的代號和停止開關，跟 HTTP 連線無關。只有 `DELETE /api/chat/<代號>` 會停。同一個代號送兩次只寫一次。前端每套用一個修改就把進度記在 `Rec.run`，重新打開時整份重收、跳過套用過的。加新的「會改東西」的資料種類，`follow.ts` 的 `ACTS` 要跟著加，不然重開後會套兩次。
+- **隱私權頁要跟程式一致**：`server/legal.ts` 照設定產生。多接一個外部服務、多存一種資料，那兩頁就要跟著改，`SINCE` 換成改的那天。用不到的個人資料不要存。
 - **沒有密碼**：登入只靠信裡的連結和數字（`server/ticket.ts`），或 Tailscale、Google、LINE。能不能開帳號在寄信之前就要看好。信裡的連結只能指向 `PUBLIC_URL` 或自己家裡的位址，不能用別人送來的網址。
 - 介面和文件用繁體中文、台灣用語、全形標點，講人話。提示能不寫就不寫：按鈕看得懂的，旁邊不要再解釋一次。
 - **畫面照 `DESIGN.md`**：顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
@@ -39,6 +40,8 @@
 - `web/money.ts` 靠 `cloud.ts` 的 `books` 和 `store.ts` 的 `hooks` 掛進同步，只能由它去 import 那兩個，反過來會繞成一圈。
 - 沒登入時帳上的自己叫 `me`，第一次上傳換成帳號的代號，登出再換回來（`rename`）。
 - `Tailscale-User-*` 標頭只在聽本機、而且不是從 Cloudflare 進來時才信。改 `auth.ts` 的 `who()` 時不要放寬。
+- `web/public/sw.js` 只接首頁和 `/t/` 的換頁。多一個自己的頁面不用動它；讓它接了，那一頁會被當成首頁存起來，離線打開就錯了。
+- app 自己的頁面有 CSP（`server/app.ts` 的 `OWN`），畫面要連新的網址就會被擋，先改那裡。
 - 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
 - `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
 

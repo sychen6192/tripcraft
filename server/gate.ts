@@ -18,6 +18,8 @@ export function makeGate(size: number) {
     return leave;
   };
 }
+/** 用不到的就不留：沒登入的人記的是 IP，過了那天就刪；登入信過期了，信箱也不用留 */
+export function fade(db: DB, day = new Date().toISOString().slice(0, 10)) { db.prepare("delete from used where day<? and who like 'ip:%'").run(day); db.prepare('delete from login where until<?').run(Date.now()); }
 /** 今天還有沒有額度；有的話順便記一次。limit 是 0 就不限制，但還是會記 */
 export function spend(db: DB, who: string, limit: number, day = new Date().toISOString().slice(0, 10)): boolean {
   const had = Number(db.prepare('select n from used where who=? and day=?').get(who, day)?.n ?? 0); if (limit && had >= limit) return false;

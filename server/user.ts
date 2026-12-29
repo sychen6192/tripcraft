@@ -2,10 +2,11 @@
 //   npm run user                        列出所有人
 //   npm run user -- link a@b.co         給他一個登入連結，一天內有效。沒設定寄信、或他收不到信的時候用
 //   npm run user -- email a@b.co c@d.co 換信箱
-//   npm run user -- remove a@b.co       刪掉帳號和他的行程
+//   npm run user -- remove a@b.co       刪掉帳號和他的行程，跟自己在選單裡按「刪除帳號」一樣
 import { makeAuth } from './auth.ts';
 import { config } from './config.ts';
 import { openDB } from './db.ts';
+import { makeTrips } from './trips.ts';
 
 const [what = 'list', mail = '', to = ''] = process.argv.slice(2).map(s => s.trim().toLowerCase()), db = openDB(config.dataDir), auth = await makeAuth(db, config.dataDir, () => false);
 const at = (email: string) => db.prepare('select id, name from "user" where email=?').get(email) as { id: string; name: string } | undefined;
@@ -17,6 +18,6 @@ if (what === 'list') {
   real(mail); const t = auth.tickets.give(mail, 86400_000), had = at(mail);
   console.log(`${had ? had.name : `${mail}（新帳號）`}的登入連結，一天內有效：\n${config.publicUrl ?? `http://localhost:${config.port}`}/#in=${t.token}`);
 } else if (what === 'email') { const u = find(); real(to); if (at(to)) stop(`${to} 已經有帳號了`); db.prepare('update "user" set email=?, emailVerified=1 where id=?').run(to, u.id); console.log(`${u.name} 的信箱換成 ${to} 了`); }
-else if (what === 'remove') { const u = find(); db.prepare('delete from money where user=? and mine=1').run(u.id); db.prepare('delete from "user" where id=?').run(u.id); console.log(`刪掉 ${u.name} 了，他的行程、分享連結和自己的帳也一起刪了。`); }
+else if (what === 'remove') { const u = find(); makeTrips(db).erase(u.id); auth.erase({ id: u.id, email: mail }); console.log(`刪掉 ${u.name} 了，他的行程、分享連結和自己的帳也一起刪了。跟別人一起編的留給他們。`); }
 else stop('只有 list、link <信箱>、email <舊信箱> <新信箱>、remove <信箱>');
 db.close();

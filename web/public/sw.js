@@ -20,7 +20,8 @@ async function page(req, key) {
 }
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || (u.origin !== location.origin && !/^(unpkg\.com|cdn\.jsdelivr\.net)$/.test(u.host)) || u.pathname.includes('/api/')) return;
-  if (e.request.mode === 'navigate') return e.respondWith(/\/t\/[^/]+$/.test(u.pathname) ? page(e.request, u.origin + u.pathname) : page(e.request, self.registration.scope));
+  // 只顧首頁和分享頁。隱私權、條款那些照常連，存進來會蓋掉首頁
+  if (e.request.mode === 'navigate') { const home = self.registration.scope; if (/\/t\/[^/]+$/.test(u.pathname)) e.respondWith(page(e.request, u.origin + u.pathname)); else if (u.origin + u.pathname === home) e.respondWith(page(e.request, home)); return; }
   // 檔名帶雜湊、或網址帶版本號的不會變，有就直接用
   if (/\/assets\/|@\d/.test(u.pathname)) e.respondWith((async () => { const c = await caches.open(NAME), hit = await c.match(e.request); if (hit) return hit; const r = await fetch(e.request); if (r.ok || r.type === 'opaque') c.put(e.request, r.clone()); return r; })());
 });

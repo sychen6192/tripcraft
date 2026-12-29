@@ -46,6 +46,7 @@ Apple 那種簡約。白底、淺灰、一種藍，層次靠留白和字重做�
 - **分段控制**：灰底、白色滑塊。左右鍵也能換。
 - **面板**（`Sheet`）：手機從底下滑上來；電腦放中間，跟右上角按鈕有關的貼在右上角。都有標題和關閉，按外面、按 Esc 也會關。
 - **問答卡**（`.quiz`）：排之前問日期、人數、步調的那張。灰底、白色圓鈕，選了變藍底；一題一行，都可以不選。「開始排」黏在最下面，題目比螢幕長也看得到。
+- **頁尾**（`.fine`）：首頁最下面的隱私權和使用條款，灰字置中。只有字的頁面用 `server/page.ts` 的 `plain`。
 - **提示**（`Toast`）：放在最上層，面板開著也看得到。面板裡另外有一份給讀螢幕的軟體唸。
 
 最上面那排（`.top`）一定要 `position: fixed`、滿版、底色不透明。iOS 26 之後，裝在主畫面的 app 最上面會被系統蓋一層毛玻璃，連標題一起糊掉；系統在最上緣找得到這種橫條，才會換成實色。Safari 分頁和電腦看不出來，規則在 WebKit 的 [`LocalFrameView::fixedContainerEdges`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/LocalFrameView.cpp)，`test/e2e/selfhost.spec.ts` 照著檢查。
