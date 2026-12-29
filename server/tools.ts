@@ -69,21 +69,21 @@ const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isA
 const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。', NO_MAP = '地點查詢現在連不上，這一輪不用再查。座標先用你知道的值，接著用工具把行程寫下去。', NO_SKY = '天氣現在查不到，這一輪不用再查。先照那個月份平常的氣候排，接著用工具把行程寫下去。';
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void; /** 有帳本才有：把他講帳的原話交出去記，回傳有沒有聽懂 */ money?: (text: string) => Promise<boolean> }, atlas = checker(turn)) {
-  let searched = 0, broke = 0, dark = false; const told = new Set<string>(), asked = new Set<string>(), hinted = new Set<number>();
+  let searched = 0, broke = 0, dark = false; const told = new Set<string>(), asked = new Set<string>(), hinted = new Set<number | string>();
   // 小模型常常同一個關鍵字一查再查。查過的直接擋掉；失敗的不算，可以重試
   const key = (q: string) => q.replace(/\s+/g, '').toLowerCase(), fresh = (q: string) => !asked.has(q) && !!asked.add(q);
   /** 工具回報後面附上接下來該做什麼 */
   const nudge = (r: object) => { const next = ('ERROR' in r ? '先把上面的 ERROR 修好。' : '') + turn.next; return next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: next } : r; };
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...raw: Op[]) => settle(put(...raw), raw);
+  const record = () => { const mark = atlas.mark(); if (mark && turn.apply(mark)) emit.op(mark); };
+  /** 查不到的跟模型說。同一天、同一塊只提醒一次，不然小模型會一直換來換去 */
+  const unsure = (at: number | string, lost: string[]) => (lost.length > 0 && !hinted.has(at) && hinted.add(at) ? { PLACES: `查不到${lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；連你也不確定有沒有這個地方，就換成查得到的；確定有就留著，app 會請使用者先確認` } : {});
   /** 寫一天：地點拿去地圖上對過，站跟站之間的步行、開車時間換成查到的，再檢核 */
   const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
     const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), seen = await atlas.day(turn.trip!.days[n - 1], signal); if (seen.day) put({ set: 'day', n, value: seen.day });
-    const mark = atlas.mark(); if (mark && turn.apply(mark)) emit.op(mark);
-    const fix = await timed(turn.trip!.days[n - 1], signal); if (fix) put({ set: 'day', n, value: fix.day });
-    // 一天只提醒一次，不然小模型會一直換來換去
-    const doubt = seen.lost.length > 0 && !hinted.has(n) && !!hinted.add(n);
-    return { ...(doubt && { PLACES: `查不到${seen.lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；連你也不確定有沒有這個地方，就換成查得到的；確定有就留著，app 會請使用者先確認` }), ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
+    record(); const fix = await timed(turn.trip!.days[n - 1], signal); if (fix) put({ set: 'day', n, value: fix.day });
+    return { ...unsure(n, seen.lost), ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
   };
   const put = (...raw: Op[]) => {
     let sorted = false;
@@ -115,10 +115,11 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     set_section: tool({
       description: '寫入行程的其中一塊，格式照資料契約。preTrip 行前須知、transport 交通票券、hotelAreas 住宿、budget 預算、reminders 待辦、tips 提醒、disclaimer 免責聲明。value 給 null 會刪掉。',
       inputSchema: lenient(z.object({ section: z.enum(SECTIONS), value: z.union([z.looseObject({}), z.array(z.any()), z.string(), z.null()]) })),
-      execute: ({ section, value }) => {
+      execute: async ({ section, value }, o) => {
         // 救不回來就請模型重給，不能默默丟掉還回報成功
         if (value !== null && fit(value, engine.TRIP[section]) === undefined) throw new Error(`${section} 的 value 格式不對，要是${shapeOf(engine.TRIP[section])}，不要包成字串。照資料契約再給一次`);
-        return run({ set: section, value });
+        const r = run({ set: section, value }); if (section !== 'hotelAreas' || !value) return r;
+        const lost = await atlas.hotels(o?.abortSignal); record(); return { ...unsure(section, lost), ...r };
       },
     }),
     search_places: tool({

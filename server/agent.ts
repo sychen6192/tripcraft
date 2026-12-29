@@ -119,7 +119,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         if (wrote && !signal?.aborted) {
           atlas = checker(turn); const days = [...turn.touched].map(l => Number(/第 (\d+) 天/.exec(l)?.[1])).filter(n => turn!.trip?.days[n - 1]), put = (o: Op | null) => { if (o && turn!.apply(o)) op(o); }; if (days.length) status('正在對地點和路線');
           for (const n of days) for (const fix of [(d: Day) => atlas!.day(d, signal), (d: Day) => timed(d, signal)]) { const got = await fix(turn.trip!.days[n - 1]); if (got?.day) put({ set: 'day', n, value: got.day }); }
-          put(atlas.mark());
+          if (turn.trip && turn.touched.has('住宿')) await atlas.hotels(signal); put(atlas.mark());
         }
         if (config.polish) await polish(turn, prompt => quick(model, [{ role: 'user', content: prompt }], signal), { op, status }, () => !!signal?.aborted);
         if (turn.did) writer.write({ type: 'data-did', data: turn.did }); const lost = atlas?.lost(); if (lost?.length) writer.write({ type: 'data-doubt', data: lost });

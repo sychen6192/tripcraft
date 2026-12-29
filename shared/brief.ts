@@ -2,7 +2,7 @@
 // app 自己加的，不在 skill 的契約裡：模型不能寫，不給檢核看，也不進分享頁和匯出檔（裡面可能有誰懷孕、誰膝蓋不好）。
 
 /** 有這一塊就代表該問的問過了，空的也算 */
-export interface Brief { /** 說好要幾天。排好之後看行程本身，不看這個 */ days?: number; /** 出發日是先幫他抓的，不是他說的 */ guess?: true; people?: number; who?: string[]; pace?: string; from?: string; ride?: string; budget?: string; like?: string[]; /** 要注意的：吃素、膝蓋不好 */ care?: string[] }
+export interface Brief { /** 說好要幾天。排好之後看行程本身，不看這個 */ days?: number; /** 出發日是先幫他抓的，不是他說的 */ guess?: true; /** 他只說了大概：3 月、過年後 */ when?: string; people?: number; who?: string[]; pace?: string; from?: string; ride?: string; budget?: string; like?: string[]; /** 要注意的：吃素、膝蓋不好 */ care?: string[] }
 
 /** 拿掉條件和查不到的記號，剩下的才是行程。給檢核看、給別人看的都先過這裡 */
 export const bare = <T extends object>(t: T): T => { const { brief, doubt, ...rest } = t as T & { brief?: unknown; doubt?: unknown }; return rest as T; };
@@ -20,7 +20,7 @@ export function trimBrief(x: unknown): Brief | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return; const b = x as Record<string, unknown>;
   const s = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 24) : undefined), n = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) > 0 && (v as number) <= max ? (v as number) : undefined);
   const l = (v: unknown, only?: string[]) => { const a = Array.isArray(v) ? [...new Set(v.map(s))].filter((y): y is string => !!y && (!only || only.includes(y))).slice(0, 10) : []; return a.length ? a : undefined; };
-  const o: Brief = { days: n(b.days, 40), guess: b.guess === true || undefined, people: n(b.people, 99), who: l(b.who, WHO), pace: typeof b.pace === 'string' && Object.hasOwn(PACE, b.pace) ? b.pace : undefined, from: s(b.from), ride: s(b.ride), budget: s(b.budget), like: l(b.like), care: l(b.care) };
+  const o: Brief = { days: n(b.days, 40), guess: b.guess === true || undefined, when: b.guess === true ? s(b.when) : undefined, people: n(b.people, 99), who: l(b.who, WHO), pace: typeof b.pace === 'string' && Object.hasOwn(PACE, b.pace) ? b.pace : undefined, from: s(b.from), ride: s(b.ride), budget: s(b.budget), like: l(b.like), care: l(b.care) };
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 

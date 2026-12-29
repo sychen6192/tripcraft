@@ -1,6 +1,6 @@
 import { useChat } from '@ai-sdk/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { amend, asking, gist, hear as listen, lack, merge, need, propose, quizzed, rush, says, settle, wants, type Ask, type Heard } from '../shared/ask.ts';
+import { amend, asking, gist, hear as listen, known, lack, merge, need, propose, quizzed, rush, says, settle, wants, type Ask, type Heard } from '../shared/ask.ts';
 import { askOf, didOf, slim, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
@@ -123,16 +123,18 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   };
   const say = (text: string) => { asked.current = text; setPick(null); setDraft(''); void chat.sendMessage({ text }); }, talk = (text: string) => { begin(); say(text); };
   /** 該問的問完了。條件和出發日先記進行程再開始排，模型才不會忘記，也不會自己改 */
-  const go = (h: Heard, text: string) => { const was = live.current; setTrip(settle(h, todayISO()).reduce<Trip | null>((t, op) => applyOp(t, op)?.trip ?? t, was)); begin(was); say(text); };
+  const go = (h: Heard, text: string) => { const was = live.current, ops = settle(h, todayISO()); setTrip(ops.reduce<Trip | null>((t, op) => applyOp(t, op)?.trip ?? t, was)); begin(was); ops.forEach(op => link.current?.push(op)); say(text); };
   const quiz = !trip?.days.length && !trip?.brief ? chat.messages.findLast(m => askOf(m)) : undefined;
   const send = (t: string) => {
     if (busy || p.locked()) return; const text = pick ? `（針對${pick}）${t}` : t, today = todayISO(), now = live.current;
     // 排好了：整趟的條件變了（多一個人、有人吃素）就記著，其他交給模型
     if (now?.days.length) { const value = amend(now.brief ?? {}, text, today), op = value && { set: 'brief', value }; if (op) { setTrip(applyOp(now, op)!.trip); link.current?.push(op); } begin(now); return say(text); }
     const got = listen(text, today), told = rush(text) || (!asking(text) && Object.values(got).some(x => x !== ''));
+    /** 前面只是打招呼、問問題的那幾句，認得的地名才算要去的 */
+    const earlier = (t: string): Heard => { const x = listen(t, today); return wants(t, x) ? x : { ...x, where: known(t) }; };
     // 條件都有了，只是上次沒排成
     if (now?.brief) return told ? go(merge({ ...now.brief, ...(!now.brief.guess && { start: now.startDate }) }, got), text) : talk(text);
-    const mine = chat.messages.filter(m => m.role === 'user').map(textOf), h = quiz ? merge(form, got) : [...mine.map(t => listen(t, today)), got].reduce(merge, {}), last = chat.messages.at(-1);
+    const mine = chat.messages.filter(m => m.role === 'user').map(textOf), h = quiz ? merge(form, got) : [...mine.map(earlier), got].reduce(merge, {}), last = chat.messages.at(-1);
     const ask = (data: Ask[], line: string) => { setForm(h); setDraft(''); chat.setMessages([...chat.messages, { id: newId(), role: 'user', parts: [{ type: 'text', text }] }, { id: newId(), role: 'assistant', parts: [{ type: 'text', text: line }, { type: 'data-ask', data }] }]); };
     // 只問一次。問過了他講什麼就照什麼排，只有去哪不能替他猜。地點是在卡片上填的話，對話裡沒有，補進去
     if (quiz) return !told ? talk(text) : h.where === undefined && !rush(text) ? ask(lack(h), '記下了。想去哪？') : go(h, h.where && ![...mine, text].some(t => t.includes(h.where!)) ? `去${h.where}。${text}` : text);

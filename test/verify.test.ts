@@ -6,9 +6,9 @@ import { mockLLM, type Step } from './mock-llm.ts';
 // 假的地圖：只有這幾個地方。範圍是 [南, 北, 西, 東]
 const MAP: Record<string, { at: [number, number]; box?: number[]; also?: Record<string, string>; type?: string }> = {
   赤崁樓: { at: [22.9975, 120.2025] }, 臺南孔子廟: { at: [22.9905, 120.2042] }, 花園夜市: { at: [23.0112, 120.2005] }, 花園夜市停車場: { at: [23.0109, 120.1991] }, 神農街: { at: [22.9977, 120.1962] }, 林百貨: { at: [22.9917, 120.2024], also: { 'name:en': 'Hayashi Department Store' } },
-  墾丁國家公園: { at: [21.98, 120.79], box: [21.88, 22.08, 120.68, 120.9] }, 度小月: { at: [22.9925, 120.2032] }, 'Tour Eiffel': { at: [48.8583, 2.2945], also: { 'name:zh': '埃菲尔铁塔' } },
+  墾丁國家公園: { at: [21.98, 120.79], box: [21.88, 22.08, 120.68, 120.9] }, 度小月: { at: [22.9925, 120.2032] }, 台南大飯店: { at: [22.9956, 120.2065], type: 'hotel' }, 'Tour Eiffel': { at: [48.8583, 2.2945], also: { 'name:zh': '埃菲尔铁塔' } },
 };
-const WEB: Record<string, string> = { 阿堂鹹粥: '台南早餐吃阿堂鹹粥，西門路上，早上五點開。' };
+const WEB: Record<string, string> = { 阿堂鹹粥: '台南早餐吃阿堂鹹粥，西門路上，早上五點開。', 謝宅: '謝宅是台南的老屋民宿，在西市場旁邊。' };
 let llm: Awaited<ReturnType<typeof mockLLM>>, asked: { map: URL[]; web: string[] } = { map: [], web: [] }, down = false; const real = globalThis.fetch;
 test.before(async () => {
   llm = await mockLLM(); Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_POLISH: 'off', OSRM_URL: 'off', NOMINATIM_URL: 'http://map.test', SEARXNG_URL: 'http://searx.test' });
@@ -59,8 +59,8 @@ test('地點查詢整批失敗兩次，就叫模型往下寫，不要一查再�
 });
 
 const user = (text: string) => ({ id: 'u', role: 'user' as const, parts: [{ type: 'text' as const, text }] });
-async function run(script: Step[], text = '台南一天，直接排') {
-  const { runAgent } = await import('../server/agent.ts'), { getModel } = await import('../server/model.ts'); llm.script = script; llm.seen.length = 0; const chunks: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user(text)], trip: null }) as unknown as AsyncIterable<any>) chunks.push(c);
+async function run(script: Step[], text = '台南一天，直接排', mode?: 'text') {
+  const { runAgent } = await import('../server/agent.ts'), { getModel } = await import('../server/model.ts'); llm.script = script; llm.seen.length = 0; const chunks: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user(text)], trip: null, ...(mode && { mode }) }) as unknown as AsyncIterable<any>) chunks.push(c);
   return { trip: chunks.filter(c => c.type === 'data-op').reduce<Trip | null>((t, c) => applyOp(t, c.data)?.trip ?? t, null)!, doubt: chunks.find(c => c.type === 'data-doubt')?.data };
 }
 const slot = (name: string, time: string, lat = 22.97, lng = 120.22) => ({ name, time, lat, lng, period: 'morning', openingHours: '全天開放', closedDays: '無休' });
@@ -73,4 +73,13 @@ test('用工具寫：當場告訴模型哪個查不到，它換掉就沒事；�
 });
 test('模型不能自己把查不到的記號拿掉', () => {
   const t = new Turn(base({ days: [{ slots: [at('甲', 1, 1)] }], doubt: ['甲'] })); t.apply(t.guard({ set: 'doubt', value: [] })); assert.deepEqual(t.trip!.doubt, ['甲']);
+});
+test('推薦的住宿也要對：地圖上有、或網路上有人提過都算；都沒有的跟模型說一次，記在行程上', async () => {
+  const hotels = (...names: string[]) => [{ area: '中西區', reason: '走得到', options: names.map(name => ({ tier: '中價位', name })) }], write = (...names: string[]): Step => ({ calls: [{ name: 'set_section', args: { section: 'hotelAreas', value: hotels(...names) } }] });
+  const start: Step[] = [{ calls: [{ name: 'set_trip', args: { title: '台南一天', destination: '台南', startDate: '2027-03-12', dayCount: 1 } }] }, { calls: [{ name: 'set_day', args: { n: 1, day: { slots: [slot('赤崁樓', '10:30–11:30')] } } }] }], end = Array<Step>(4).fill({ text: '好' });
+  let r = await run([...start, write('台南大飯店', '謝宅', '月光海景文旅'), { text: '排好了。' }, ...end]); assert.deepEqual(r.trip.doubt, ['月光海景文旅']); assert.deepEqual(r.doubt, ['月光海景文旅']);
+  assert.ok(llm.seen.flatMap(b => b.messages).some((m: any) => m.role === 'tool' && /PLACES.*「月光海景文旅」/.test(String(m.content))));
+  r = await run([...start, write('月光海景文旅'), write('台南大飯店'), { text: '排好了。' }, ...end]); assert.equal(r.trip.doubt, undefined, '換掉就沒事'); assert.equal(r.doubt, undefined);
+  // 小模型用文字格式寫的，寫完一起對
+  r = await run([{ text: `排好了。\n<trip-ops>\n${[{ set: 'title', value: '台南一天' }, { set: 'destination', value: '台南' }, { set: 'startDate', value: '2027-03-12' }, { set: 'day', n: 1, value: { slots: [slot('赤崁樓', '10:30–11:30')] } }, { set: 'hotelAreas', value: hotels('月光海景文旅', '謝宅') }].map(o => JSON.stringify(o)).join('\n')}\n</trip-ops>` }, ...end], '台南一天，直接排', 'text'); assert.deepEqual(r.trip.doubt, ['月光海景文旅']);
 });

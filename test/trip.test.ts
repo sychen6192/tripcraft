@@ -45,11 +45,19 @@ test('照片和連結：模型寫的不收，匯入的行程原本就有的留�
   assert.equal(s[0].photo, 'File:Chihkan Tower.jpg'); assert.equal(s[0].officialUrl, 'https://a.tw/'); assert.ok(!('officialUrl' in s[1]));
 });
 test('沒人說訂了，就不准出現「已預訂」', () => {
-  const op: Op = { set: 'transport', value: { booked: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15', code: '0611 車次', note: '5 車 12A' }], candidates: [{ kind: 'hsr', label: '台南 → 台北' }] } }, hotel: Op = { set: 'hotelAreas', value: [{ area: '中西區', options: [{ name: '某旅館', booked: true }] }] };
+  const op: Op = { set: 'transport', value: { booked: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15', code: '0611 車次', note: '5 車 12A' }], candidates: [{ kind: 'hsr', label: '台南 → 台北' }] } }, hotel: Op = { set: 'hotelAreas', value: [{ area: '中西區', options: [{ name: '友愛街旅館', booked: true }] }] };
   const a = new Turn(null); a.heard = '台南兩天一夜，想吃小吃，兩個人，順便買伴手禮，門票別太貴';
-  assert.deepEqual((a.guard(op) as any).value, { booked: [], candidates: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15' }, { kind: 'hsr', label: '台南 → 台北' }] }); assert.deepEqual((a.guard(hotel) as any).value[0].options, [{ name: '某旅館' }]);
+  assert.deepEqual((a.guard(op) as any).value, { booked: [], candidates: [{ kind: 'hsr', label: '台北 → 台南', date: '2027-01-01', time: '08:31–10:15' }, { kind: 'hsr', label: '台南 → 台北' }] }); assert.deepEqual((a.guard(hotel) as any).value[0].options, [{ name: '友愛街旅館' }]);
   for (const said of ['高鐵訂好了，0611 車次', '去程 CI100', '我們搭 0611 去', '飯店已經訂了', '08:31 的高鐵']) { const b = new Turn(null); b.heard = said; assert.deepEqual(b.guard(op), op); assert.deepEqual(b.guard(hotel), hotel); }
   const c = new Turn({ days: [], transport: { booked: [{ label: '匯入時就有的' }] } }); c.heard = '第二天鬆一點'; assert.deepEqual(c.guard(op), op);
+  // 還沒訂的票寫了座位，也是抄來的
+  const seat = (note: string) => (a.guard({ set: 'transport', value: { candidates: [{ kind: 'hsr', label: '台北 → 台南', note }] } }) as any).value.candidates[0].note;
+  assert.deepEqual(['5 車 12A', '第 5 車 12A，靠窗', '12A'].map(seat), [undefined, undefined, undefined]); assert.deepEqual(['週日傍晚最搶手', '自由座在 10 到 12 車', '約 1 小時 45 分'].map(seat), ['週日傍晚最搶手', '自由座在 10 到 12 車', '約 1 小時 45 分']);
+});
+test('講不出是哪一間的住宿不收；真的有的旅館不能誤殺', () => {
+  const kept = (...names: string[]) => (new Turn(null).guard({ set: 'hotelAreas', value: [{ area: '中西區', reason: '走得到', options: names.map(name => ({ tier: '中價位', name })) }] }) as any).value[0].options?.map((o: any) => o.name) ?? [];
+  assert.deepEqual(kept('台南市中西區精選飯店', '中西區飯店', '台南車站附近的平價旅館', '旅宿全名', '飯店名稱（待確認）', '某某飯店', '三星級酒店', '老宅民宿', '中價位旅館', '商務旅館'), []);
+  const real = ['台南大飯店', '煙波大飯店台南館', '嘉義商旅', '台北商旅大安館', '礁溪大飯店', '城市商旅', '台中城市旅店', '承億文旅', '友愛街旅館', '福華大飯店', '京都站前飯店', 'Hotel Gracery', '捷絲旅台北西門町館', '老爺行旅', '鹿港民宿']; assert.deepEqual(kept(...real), real);
 });
 test('整理日期只在第一次有內容時補', () => {
   const a = new Turn(null, '2027-01-02'); a.apply({ set: 'title', value: 'x' }); assert.equal(a.stamp(), null); a.apply({ set: 'day', n: 1, value: day() });

@@ -38,7 +38,7 @@ function Where({ b: h, set }: Part<Heard>) {
 function When({ b: h, set }: Part<Heard>) {
   const today = todayISO(), [later, setLater] = useState(false), fast = quick(h, today), far = !!h.when && !/週末$/.test(h.when), mine = !!h.start && !fast.some(q => q.start === h.start);
   const pick = (x: Pick<Heard, 'start' | 'when'>, undecided = false) => { setLater(undecided); set({ ...h, start: undefined, ...(!far && { when: undefined }), ...x }); };
-  return <Q label={far ? `${h.when}哪天出發` : '哪天出發'}><div className="picks">
+  return <Q label={far && !h.when!.includes('或') ? `${h.when}哪天出發` : '哪天出發'}><div className="picks">
     <label className="chip date" data-on={mine || undefined}><Icon n="cal" />{mine ? short(h.start!) : '挑日期'}<input type="date" aria-label="出發日" min={today} value={h.start ?? ''} onChange={e => { if (!e.target.value || validISO(e.target.value)) pick({ start: e.target.value || undefined }); }} /></label>
     {fast.map(q => <Chip key={q.label} on={q.start ? h.start === q.start : h.when === q.when} pick={() => pick(q.start ? { start: h.start === q.start ? undefined : q.start } : { when: h.when === q.when ? undefined : q.when })}>{q.label}</Chip>)}
     <Chip on={later && !h.start} pick={() => pick({}, !later || !!h.start)}>還沒決定</Chip>

@@ -1,7 +1,7 @@
 // AI 寫的地方是不是真的有。小模型會編店家，座標也常常差好幾公里，所以寫完一天就拿名字去地圖上對：
 // 對到了，位置差太多就換成地圖上的；對不到，看網路上有沒有人提過（有接搜尋才有）；都沒有就記在行程上，請使用者去之前先確認。
 // 查不到不等於沒有，小店常常沒登記，所以只提醒，不替他刪。
-import type { Day, Op, Slot, Trip, Turn } from '../shared/trip.ts';
+import { hotelsOf, placesOf, type Day, type Op, type Slot, type Trip, type Turn } from '../shared/trip.ts';
 import { trad } from '../shared/words.ts';
 import { canSearch, config } from './config.ts';
 import { locate, type Pt, type Spot } from './places.ts';
@@ -48,14 +48,12 @@ const has = (s: Slot): s is Slot & Pt => typeof s.lat === 'number' && typeof s.l
 /** 寫的位置在那個地方的範圍裡（外面多留三百公尺）就算對。公園、老街、湖這種大地方才不會被搬到正中央 */
 const inside = (p: Pt, { box, lat, lng }: Spot) => { const [s, n, w, e] = box ?? [lat, lat, lng, lng]; return p.lat > s - 0.003 && p.lat < n + 0.003 && p.lng > w - 0.003 && p.lng < e + 0.003; };
 
-/** 行程裡有名字的地方：景點，和吃的 */
-const names = (t: Trip | null) => new Set((t?.days ?? []).flatMap(d => [...d.slots.map(s => s.name), ...(d.dining ?? []).map((m: { place?: string }) => m.place)]).filter((x): x is string => !!x));
 /** 「日本東京」「台南市」查的時候只要「東京」「台南」 */
 const cityOf = (t: Trip | null) => String(t?.destination ?? '').split(/[、，,／/＋+&\s]|[與和及]/)[0].replace(/^(?:日本|韓國|南韓|泰國|越南|台灣|臺灣)(?=.{2})/, '').replace(/(?<=.{2})[市縣]$/, '').slice(0, 12);
 
 /** 一輪用一個，查過什麼都記著。原本就在行程裡的、使用者自己講的，不懷疑 */
 export function checker(turn: Turn) {
-  const old = names(turn.start), spots: Spot[] = [], real = new Map<string, boolean>(); let read = '', maps = 40, webs = 6, down = false;
+  const old = placesOf(turn.start), spots: Spot[] = [], real = new Map<string, boolean>(); let read = '', maps = 40, webs = 6, down = false;
   /** 最像的那個。一樣像就挑離他寫的位置近的，連鎖店才不會搬到別家分店 */
   const pick = (name: string, list: Spot[], at?: Pt) => list.map(s => ({ s, how: match(name, s, cityOf(turn.trip)) })).filter(x => x.how).sort((a, b) => b.how - a.how || (at ? off(at, a.s) - off(at, b.s) : 0))[0];
   const note = (list: Spot[]) => void spots.push(...list), learn = (hits: Hit[]) => { read = (read + '\n' + hits.map(h => flat(h.title + ' ' + h.snippet)).join('\n')).slice(-60_000); };
@@ -78,24 +76,28 @@ export function checker(turn: Turn) {
     const all = toFind(name), said = () => all.some(x => mentions(read, x)); if (!all.length) return null; if (said()) return true; if (!canSearch || webs-- <= 0) return null;
     try { learn(await webSearch(`${all[0]} ${cityOf(turn.trip)}`, signal)); return said(); } catch { return null; }
   }
-  const lost = () => { const now = names(turn.trip); return [...real].filter(([n, ok]) => !ok && now.has(n)).map(([n]) => n); };
+  /** 記下來；查不到的放進 gone。原本就在行程裡的、使用者自己講的，不懷疑 */
+  const judge = (name: string, ok: boolean, gone: string[]) => { if (!ok && (old.has(name) || toFind(name).some(x => flat(turn.heard).includes(flat(x))))) return; real.set(name, ok); if (!ok) gone.push(name); };
+  /** 小吃店、民宿在地圖上常常沒登記，光憑地圖會冤枉它，上得了網才對 */
+  const small = async (list: (string | undefined)[], gone: string[], at?: Pt, signal?: AbortSignal) => { if (canSearch) for (const name of list) { if (!name || signal?.aborted || old.has(name) || real.has(name)) continue; const ok = !!(await onMap(name, at, signal)) || (await onWeb(name, signal)); if (ok !== null) judge(name, ok, gone); } };
+  const lost = () => { const now = placesOf(turn.trip); return [...real].filter(([n, ok]) => !ok && now.has(n)).map(([n]) => n); };
 
   return {
     /** 模型自己查到的也算，不用再查一次 */
     note, learn, /** 這輪新寫、又查不到的 */ lost,
     /** 對一天。位置有改就回改好的那天；lost 是這一天查不到的 */
     async day(day: Day, signal?: AbortSignal): Promise<{ day: Day | null; lost: string[] }> {
-      const set = day.slots.filter(has), at = set.length ? { lat: middle(set.map(s => s.lat)), lng: middle(set.map(s => s.lng)) } : undefined, slots = [...day.slots], gone: string[] = [], said = flat(turn.heard); let moved = false;
-      const judge = (name: string, ok: boolean) => { if (!ok && (old.has(name) || toFind(name).some(x => said.includes(flat(x))))) return; real.set(name, ok); if (!ok) gone.push(name); };
+      const set = day.slots.filter(has), at = set.length ? { lat: middle(set.map(s => s.lat)), lng: middle(set.map(s => s.lng)) } : undefined, slots = [...day.slots], gone: string[] = []; let moved = false;
       for (const [i, s] of day.slots.entries()) {
         if (!s.name || signal?.aborted || (old.has(s.name) && has(s))) continue;
-        const hit = await onMap(s.name, has(s) ? s : at, signal); if (hit === undefined) continue; if (!hit) { judge(s.name, (await onWeb(s.name, signal)) === true); continue; }
-        judge(s.name, true); if (!has(s) || (hit.how === 2 && !inside(s, hit.s))) { slots[i] = { ...s, lat: hit.s.lat, lng: hit.s.lng }; moved = true; }
+        const hit = await onMap(s.name, has(s) ? s : at, signal); if (hit === undefined) continue; if (!hit) { judge(s.name, (await onWeb(s.name, signal)) === true, gone); continue; }
+        judge(s.name, true, gone); if (!has(s) || (hit.how === 2 && !inside(s, hit.s))) { slots[i] = { ...s, lat: hit.s.lat, lng: hit.s.lng }; moved = true; }
       }
-      // 小吃店在地圖上常常沒登記，光憑地圖會冤枉它，上得了網才對
-      if (canSearch) for (const { place } of (day.dining ?? []) as { place?: string }[]) { if (!place || signal?.aborted || old.has(place) || real.has(place)) continue; const ok = !!(await onMap(place, at, signal)) || (await onWeb(place, signal)); if (ok !== null) judge(place, ok); }
+      await small(((day.dining ?? []) as { place?: string }[]).map(m => m.place), gone, at, signal);
       return { day: moved ? { ...day, slots } : null, lost: gone };
     },
+    /** 對推薦的住宿，回查不到的 */
+    async hotels(signal?: AbortSignal): Promise<string[]> { const gone: string[] = []; await small(hotelsOf(turn.trip), gone, undefined, signal); return gone; },
     /** 行程上記的跟現在知道的不一樣，就回一個 Op 把它改對 */
     mark(): Op | null {
       const was = turn.trip?.doubt ?? [], value = [...new Set([...was.filter(n => !real.get(n)), ...lost()])]; return value.length === was.length && value.every((n, i) => n === was[i]) ? null : { set: 'doubt', value };

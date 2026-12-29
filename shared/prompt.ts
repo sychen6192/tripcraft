@@ -93,7 +93,7 @@ export function buildTurn(o: TurnInfo) {
     if (trip.doubt?.length) L.push(`查不到的地方：${trip.doubt.join('、')}。已經請使用者先確認，他沒提就不用動`);
   } else L.push('目前還沒有行程。');
   if (brief) {
-    const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? '。他還沒決定，先抓的，做完要跟他說' : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);
+    const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? `。他${brief.when ? `只說「${brief.when}」` : '還沒決定'}，這天是先抓的，做完要跟他說` : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);
     if (list.length) L.push('', trip ? '【目前這份的條件】改的時候也要符合。跟他後來說的不一樣，以後來說的為準。' : '【這趟的條件】都問過使用者了。跟他後來說的不一樣，以後來說的為準。', ...list.map(x => '- ' + x));
   }
   L.push('', '【使用者說】', o.text);

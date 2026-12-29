@@ -96,11 +96,11 @@ export class TripView {
     this.qa('.day').forEach((d, i) => {
       const name = `第 ${i + 1} 天`;
       const two = make('div', 'eds'); two.append(make('button', 'ed', '請 AI 改', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); const way = d.querySelector('.day__route'); if (way) two.prepend(way); d.querySelector('.day__date')?.after(two);
-      if (t.doubt) d.querySelectorAll<HTMLElement>('.stop__name, .side:not(.side--ride):not(.side--stay) h4').forEach(h => {
-        const it = h.textContent!; if (!t.doubt!.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
-        const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links'));
-      });
       d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '請 AI 改', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
+    });
+    if (t.doubt) this.qa('.day .stop__name, .day .side:not(.side--ride):not(.side--stay) h4, .hotel__name').forEach(h => {
+      const it = h.textContent!, inn = h.closest('.hotel'); if (!t.doubt!.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', inn ? '查不到這間，訂之前先確認' : '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
+      if (inn) inn.append(box); else { const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links')); }
     });
     this.script(t, o);
     if (at) { const d = this.qa('.day')[at[0]]; if (d) scroller.scrollTop += d.getBoundingClientRect().top - top - at[1]; }

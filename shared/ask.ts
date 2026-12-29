@@ -18,7 +18,8 @@ export const short = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8)}（${
 /** 農曆的節日。瀏覽器內建的農曆在新月剛好落在半夜的年份會差一天（2027 年初一），所以寫成表 */
 const MOON: Record<number, [過年: string, 端午: string, 中秋: string]> = { 2026: ['02-17', '06-19', '09-25'], 2027: ['02-06', '06-09', '09-15'], 2028: ['01-26', '05-28', '10-03'], 2029: ['02-13', '06-16', '09-22'], 2030: ['02-03', '06-05', '09-12'], 2031: ['01-23', '06-24', '10-01'], 2032: ['02-11', '06-12', '09-19'], 2033: ['01-31', '06-01', '09-08'], 2034: ['02-19', '06-20', '09-27'], 2035: ['02-08', '06-10', '09-16'], 2036: ['01-28', '05-30', '10-04'] };
 const FEASTS: [string, RegExp, (y: number) => string | undefined][] = [
-  ['過年', /過年|農曆年|春節|新年假期/, y => MOON[y]?.[0]], ['端午', /端午/, y => MOON[y]?.[1]], ['中秋', /中秋/, y => MOON[y]?.[2]], ['跨年', /跨年/, () => '12-31'], ['元旦', /元旦/, () => '01-01'], ['228 連假', /228|二二八/, () => '02-28'], ['清明', /清明|兒童節/, () => '04-04'], ['國慶連假', /國慶|雙十/, () => '10-10'], ['聖誕節', /聖誕|耶誕/, () => '12-25'], ['情人節', /情人節/, () => '02-14'],
+  ['過年', /過年|農曆年|春節|新年假期/, y => MOON[y]?.[0]], ['端午', /端午/, y => MOON[y]?.[1]], ['中秋', /中秋/, y => MOON[y]?.[2]], ['跨年', /跨年/, () => '12-31'], ['元旦', /元旦/, () => '01-01'], ['228 連假', /228|二二八/, () => '02-28'], ['清明', /清明|兒童節|春假/, () => '04-04'], ['國慶連假', /國慶|雙十/, () => '10-10'], ['聖誕節', /聖誕|耶誕/, () => '12-25'], ['情人節', /情人節/, () => '02-14'],
+  ['勞動節', /勞動節|五一(?=連假|假期|去|出)/, () => '05-01'], ['母親節', /母親節/, y => `05-${two(14 - ((dow(`${y}-05-01`) + 7) % 7))}`], ['父親節', /父親節|爸爸節/, () => '08-08'], ['教師節', /教師節/, () => '09-28'], ['光復節', /光復節/, () => '10-25'],
 ];
 /** 今天以後第一次遇到的那天 */
 const coming = (at: (y: number) => string | undefined, today: string) => { for (const y of [+today.slice(0, 4), +today.slice(0, 4) + 1]) { const d = at(y), iso = d && `${y}-${d}`; if (iso && iso > today) return iso; } return ''; };
@@ -26,11 +27,20 @@ const coming = (at: (y: number) => string | undefined, today: string) => { for (
 const lead = (iso: string) => engine.addDays(iso, [-2, -3, 0, 0, 0, 0, -1][dow(iso)]);
 
 /** 還沒挑日子的先抓一天。五天以內讓最後一天落在星期日，再長就星期六出發。什麼都沒說就抓一個月後，避開過年 */
-export function propose(h: Heard, today: string): string {
-  const end = /週末$/.test(h.when ?? ''), n = h.days ?? (end ? 2 : 3), want = n < 3 || n > 5 || (end && n > 3) ? 5 : 7 - n, from = (iso: string) => engine.addDays(iso, (want - dow(iso) + 7) % 7), soon = engine.addDays(today, 3), feast = FEASTS.find(f => f[0] === h.when);
-  if (feast) { const d = coming(feast[2], today); if (d) return /^(過年|跨年|聖誕節)$/.test(feast[0]) || lead(d) <= today ? d : lead(d); }
-  const wk = { 這週: 0, 下週: 7, 下下週: 14 }[(h.when ?? '').replace(/末$/, '')]; if (wk !== undefined) { const d = from(engine.addDays(today, wk - dow(today))); return d > today ? d : engine.addDays(today, 1); }
-  const m = /^(\d{1,2}) 月(初|中|底)?$/.exec(h.when ?? '');
+export function propose(h: Heard, day0: string): string {
+  // 「明年 3 月」：從那年開始找
+  const [, year, when = ''] = /^(?:(\d{4}) 年 )?(.*)$/.exec(h.when ?? '')!, today = year && `${+year - 1}-12-31` > day0 ? `${+year - 1}-12-31` : day0;
+  const end = /週末$/.test(when), n = h.days ?? (end ? 2 : 3), want = n < 3 || n > 5 || (end && n > 3) ? 5 : 7 - n, from = (iso: string) => engine.addDays(iso, (want - dow(iso) + 7) % 7), soon = engine.addDays(today, 3), tomorrow = engine.addDays(today, 1);
+  /** 那天以後、那天以前回得來的，第一個合適的日子 */
+  const after = (iso: string) => from(iso > today ? iso : tomorrow), before = (iso: string) => [from(engine.addDays(iso, -n - 6)), engine.addDays(iso, -n)].find(d => d > today) ?? tomorrow;
+  const near = /^(\d+)\/(\d+) (之後|以前|或)/.exec(when), that = near && coming(() => `${two(+near[1])}-${two(+near[2])}`, today); if (that) return near[3] === '之後' ? after(engine.addDays(that, 1)) : near[3] === '以前' ? before(that) : that;
+  const fest = /^(.+?)([前後])?$/.exec(when), feast = FEASTS.find(f => f[0] === fest?.[1]);
+  if (feast) {
+    const d = coming(feast[2], fest![2] === '後' ? engine.addDays(today, -10) : today), new1 = feast[0] === '過年';
+    if (d) return fest![2] === '後' ? after(engine.addDays(d, new1 ? 6 : 1)) : fest![2] === '前' ? before(d) : /^(過年|跨年|聖誕節)$/.test(feast[0]) || lead(d) <= today ? d : lead(d);
+  }
+  const wk = { 這週: 0, 下週: 7, 下下週: 14 }[when.replace(/末$/, '')]; if (wk !== undefined) { const d = from(engine.addDays(today, wk - dow(today))); return d > today ? d : tomorrow; }
+  const m = /^(\d{1,2})(?:、\d+)? 月(初|中|底)?$/.exec(when);
   if (m) { const day = { 初: 1, 中: 11, 底: 21 }[m[2]] ?? 8, now = `${today.slice(0, 4)}-${two(+m[1])}`, base = now === today.slice(0, 7) && `${now}-${two(day)}` < soon && soon.slice(0, 7) === now ? soon : coming(() => `${two(+m[1])}-${two(day)}`, today); if (base) return from(base); }
   const d = from(engine.addDays(today, 28)), eve = MOON[+d.slice(0, 4)]?.[0], new1 = eve ? `${d.slice(0, 4)}-${eve}` : '', off = new1 ? engine.daysBetween(d, new1) : 99;
   return off < n + 2 && off > -6 ? from(engine.addDays(new1, 6)) : d;
@@ -38,8 +48,10 @@ export function propose(h: Heard, today: string): string {
 
 /** 「哪天出發」可以直接點的：說了幾月就給那個月的幾個日子，短的旅程給下個週末 */
 export function quick(h: Heard, today: string): { label: string; start?: string; when?: string }[] {
-  const at = (iso: string) => ({ label: short(iso), start: iso }), m = /^(\d+) 月/.exec(h.when ?? ''), first = propose(h, today);
-  if (m) return [-7, 0, 7, 14].map(d => engine.addDays(first, d)).filter(d => +d.slice(5, 7) === +m[1] && d > today).slice(0, 3).map(at);
+  const at = (iso: string) => ({ label: short(iso), start: iso }), m = /^(?:\d{4} 年 )?(\d+)(?:、(\d+))? 月/.exec(h.when ?? ''), first = propose(h, today);
+  if (m) return [-7, 0, 7, 14].map(d => engine.addDays(first, d)).filter(d => [+m[1], +m[2]].includes(+d.slice(5, 7)) && d > today).slice(0, 3).map(at);
+  if (h.when?.includes('或')) return [...h.when.matchAll(/(\d+)\/(\d+)/g)].map(x => coming(() => `${two(+x[1])}-${two(+x[2])}`, today)).filter(Boolean).map(at);
+  if (/後$/.test(h.when ?? '')) return [0, 7, 14].map(d => at(engine.addDays(first, d)));
   if (h.when && !/週末$/.test(h.when)) return [at(first)];
   return (h.days ?? 2) > 3 ? [] : [{ label: '下週末', when: '下週末' }];
 }
@@ -49,13 +61,38 @@ const CN = '零一二三四五六七八九', N = '(\\d{1,2}|[一二兩三四五�
 const num = (s: string) => { if (/^\d+$/.test(s)) return +s; const x = s.replace('兩', '二'), i = x.indexOf('十'), a = i < 0 ? '' : x.slice(0, i), b = x.slice(i + 1); return a.length > 1 || b.length > 1 ? NaN : (i < 0 ? 0 : a ? CN.indexOf(a) * 10 : 10) + (b ? CN.indexOf(b) : 0); };
 const re = (s: string, f = 'u') => new RegExp(s, f);
 const MON = '(1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])', DAY = '(3[01]|[12]\\d|0?[1-9]|[二三]?十[一二三四五六七八九]?|[一二三四五六七八九])';
-const NOON = '(?:早上|上午|中午|下午|傍晚|晚上|下班後?|請假)?', /** 「週三到五」「週六日」後面那一截 */ SPAN = `(?:\\s*${NOON}\\s*(?:-|–|—|~|到|至)\\s*(?:這|本)?個?${WK}?([一二三四五六日天])(?![天個點月])|(?<=六)\\s*[、跟和]?\\s*${WK}?([日天])(?![本氣空後]))`;
+const NOON = '(?:早上|上午|中午|下午|傍晚|晚上|下班後?|請假)?', /** 「週三到五」「週六日」後面那一截 */ SPAN = `(?:\\s*${NOON}\\s*(?:-|–|—|~|到|至)\\s*[這本下]?個?${WK}?([一二三四五六日天])(?![天個點月])|(?<=六)\\s*[、跟和]?\\s*${WK}?([日天])(?![本氣空後]))`;
+const SOON = re(`(?:大後天|後天|明天|明[早晚])(?!再)|今(?:天|晚)(?=\\s*${NOON}\\s*[就要]?\\s*(?:出發|去|走|飛))`);
+/** 「3/12 或 3/19」「3/12、13」 */
+const OR = re(`^\\s*(?:或者?是?|or|還是|跟|和|、)\\s*(?:${MON}\\s*[月/]\\s*)?${DAY}\\s*(?:日(?!本)|號|(?![\\d天個月人大小]))`);
+const NTH = re(`(下個?|這個?|本)?月?\\s*(?<![\\d一二三四五六七八九十月/期週周拜])${DAY}\\s*(?:號(?!公路|線|道)|日(?=\\s*(?:${NOON}\\s*[就要想會]*\\s*(?:去|出發|出門|走|飛|啟程)|(?:-|~|到|至)\\s*\\d))|(?=\\s*(?:-|~|到|至)\\s*${DAY}\\s*號))`), IN = re(`${N}\\s*天[後后]`);
+const WEEK = re(`(下下|下|這|本)個?${WK}([一二三四五六日天末])${SPAN}?`), DOW = re(`(?<![每第])()${WK}([一二三四五六日天])(?:${SPAN}(?=\\s*(?:去|出發|玩|想去|要去|到))|(?<=[四五六])${SPAN}(?=\\s*(?:$|[,、。]))|(?=\\s*${NOON}\\s*(?:就|要|想)?\\s*(?:出發|去|走|飛|到(?!${WK}|[一二三四五六日天]))))`);
+const LONG = re(`${N}\\s*(?:天(?![氣后後前內])|日(?:遊|游)?(?![本幣圓元出])|d(?:ays?)?\\b(?:\\s*\\d+\\s*n(?:ights?)?\\b)?|d\\d+n\\b)`, 'giu');
 const BACK = `\\s*${NOON}\\s*(?:再|才|就|要|會)?\\s*(?:回來|回程|回家|回國|回[台臺北中南高]|返|飛回|搭機回|回(?=\\s*(?:$|[,。、])))`;
 const FULL = re('(20\\d\\d)\\s*[年/.-]\\s*(\\d{1,2})\\s*[月/.-]\\s*(\\d{1,2})\\s*(?:日(?!本)|號)?'), MD = re(`(?<![\\d/.])${MON}\\s*[月/]\\s*${DAY}\\s*(?:日(?!本)|號|(?![\\d天個月]))`);
 const TILL = re(`^\\s*(?:\\(?${WK}?[一二三四五六日]\\))?\\s*(?:-|–|—|~|到|至)\\s*(?:(?:20\\d\\d\\s*[年/.-]\\s*)?${MON}\\s*[月/.-]\\s*)?${DAY}\\s*(?:日(?!本)|號|(?![\\d天個點:人月]))`);
+/** 3.12、0312，後面接著要去才算日子 */
+const DOT = re(`(?<![\\d.])(?:(0?[1-9]|1[0-2])\\.(0?[1-9]|[12]\\d|3[01])|(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01]))(?![\\d.])(?=\\s*(?:去|出發|到|~|-|\\())`, 'gu');
+/** 除夕、大年初三、初二到初五 */
+const EVE = re('(?:大年)?(除夕|初[一二三四五六])(?:\\s*(?:到|至|-|~)\\s*(?:大年)?初([一二三四五六]))?');
+const HOME = re(`(?:(?:20\\d\\d\\s*[年/]\\s*)?${MON}\\s*[月/]\\s*${DAY}\\s*(?:日|號)?|${DAY}\\s*號|(下)?個?${WK}([一二三四五六日天]))${BACK}`);
+/** 講到日子的那一句是什麼意思。「3/12 不行」「除了 3/12」「3/20 要考試」不是要那天走；「3/12 之後」「3/20 考完」是那天以後，「下班後出發」不是 */
+const CUT = /[,。;!?、]/, GO = /去|出發|出門|啟程|玩|飛|旅/, EVENT = /期[中末]考|考試?(?!慮)|生日|婚禮|喜酒|結婚(?!紀念)|[上加值]班|上課|開會|面試|看?醫生?|[看回]診|開刀|手術|報到|截止|開學|比賽|畢典|畢業典禮|搬家|回娘家|交(?:報告|作業|件)/;
+const NOT = /(?:除了|避開|跳過|扣掉|不要|不是|不想|不能|別)\s*[在選挑約]?\s*$/, NOPE = /^\s*(?:(?:[那當這][天週]|連假|假期)\s*)?(?:我們?|他|她)?\s*[就都也是]?\s*(?:不行|不能|不可|不方便|不要|不太|沒空|沒辦法|沒有空|有事|有約|有課|以外|除外|[太很好](?:熱|冷|貴|擠|多人|趕)|人太多)/;
+const LATER = /^\s*(?:連假|假期|[那當]天)?\s*(?:[之以過]?後(?![天面來])|[^,]{0,4}?(?:[考忙開辦交比做]完(?:試|會|事|報告|作業)?|結束)|才(?=有空|放假|可以|能))/, EARLIER = /^\s*(?:連假|假期)?\s*(?:[之以]?前(?![往面進])|(?:早上|上午|中午|下午|傍晚|晚上)?[再才就要會得]{0,2}回(?=[來家國程台臺到]))/;
+/** 前面有這些字的「一天」是整趟裡的一天 */
+const INSIDE = /(?:其中|中間|中途|途中|裡面|剩下?的?|留|抽|挪|空|安?排|有|另外?|最多|至少|大概|大約)\s*[出個的]?\s*$/;
 const CITY = '(?:台北|臺北|新北|板橋|基隆|桃園|中壢|新竹|竹北|苗栗|台中|臺中|彰化|南投|雲林|嘉義|台南|臺南|高雄|屏東|宜蘭|花蓮|台東|臺東|澎湖|金門|馬祖|香港|澳門)';
+/** 常去的地方。只打兩個字「台南」是要去台南，「哈哈」不是。不用列全：沒列到的看前後文，再不行就交給模型。跟別的詞長得一樣的（會安、日光、高山）不列 */
+const SPOT = re(`(?:${CITY}|環島|花東|九份|平溪|淡水|烏來|陽明山|礁溪|羅東|太魯閣|清境|合歡山|日月潭|溪頭|阿里山|鹿港|墾丁|恆春|小琉球|綠島|蘭嶼|池上|知本|旗津|美濃|武陵農場|司馬庫斯|內灣|三義|谷關|日本|東京|大阪|京都|奈良|神戶|名古屋|北海道|札幌|函館|小樽|富良野|沖繩|那霸|石垣島|宮古島|福岡|九州|熊本|鹿兒島|長崎|由布院|廣島|岡山|四國|仙台|青森|金澤|合掌村|輕井澤|箱根|富士山|河口湖|鎌倉|橫濱|和歌山|韓國|首爾|釜山|濟州島?|中國|上海|北京|廣州|深圳|杭州|蘇州|成都|重慶|西安|桂林|張家界|廈門|雲南|麗江|新疆|西藏|哈爾濱|九寨溝|泰國|曼谷|清邁|普吉島?|芭達雅|蘇美島|越南|峴港|河內|胡志明市?|富國島|下龍灣|芽莊|新加坡|馬來西亞|吉隆坡|檳城|沙巴|蘭卡威|印尼|[峇巴]里島|菲律賓|長灘島|宿霧|薄荷島|巴拉望|柬埔寨|吳哥窟|寮國|緬甸|印度|尼泊爾|不丹|斯里蘭卡|馬爾地夫|杜拜|土耳其|伊斯坦堡|以色列|約旦|埃及|摩洛哥|肯亞|南非|歐洲|北歐|東歐|南歐|西歐|英國|倫敦|愛丁堡|蘇格蘭|愛爾蘭|法國|巴黎|普羅旺斯|德國|柏林|慕尼黑|奧地利|維也納|哈修塔特|捷克|布拉格|瑞士|蘇黎世|義大利|羅馬|佛羅倫斯|威尼斯|米蘭|西西里島?|西班牙|巴塞隆納|馬德里|葡萄牙|里斯本|荷蘭|阿姆斯特丹|比利時|丹麥|哥本哈根|瑞典|挪威|芬蘭|冰島|希臘|雅典|聖托里尼|克羅埃西亞|匈牙利|布達佩斯|波蘭|美國|美[西東]|紐約|洛杉磯|舊金山|拉斯維加斯|西雅圖|波士頓|芝加哥|夏威夷|關島|塞班島?|阿拉斯加|黃石公園|加拿大|溫哥華|多倫多|墨西哥|秘魯|巴西|阿根廷|澳洲|雪梨|墨爾本|黃金海岸|紐西蘭|皇后鎮|帛琉|斐濟|大溪地)`, 'gu');
+/** 這句裡認得的地名，剛好一個才算 */
+export const known = (s: string) => { const a = uniq(s.normalize('NFKC').match(SPOT) ?? []); return a.length === 1 ? a[0] : undefined; };
+/** 地點也交給我們挑：「地點你推薦」「去哪都可以」 */
+const ANY = /(?:地[點方]|目的地|去?哪[裡兒邊]?)\s*(?:都|就|讓|由|請|給)?\s*(?:你|妳|隨便|隨意|可以|行|不限|不拘|沒差|OK)|你?推薦(?:地[點方]|目的地)/i;
+/** 開頭的招呼 */
+const HI = /^\s*(?:(?:你好|您好|哈[囉嘍]|嗨|安安|早安|午安|晚安|在嗎|請問|hi|hello|hey)(?![a-z])[\s,!.~。啊呀喔?]*)+/i;
 /** 不是地名、也不影響排法的字。拿掉之後什麼都沒剩，就是還沒說要去哪 */
-const FILL = /我們?|咱們|自己|他們|她們|[他她]|大家|想要?|打算|準備|計[畫劃]|可以|能不能|麻煩|拜託|請|幫忙?|[排找]個?|規[劃畫]|安排|設計|一[個下趟起次]|[個趟]|行程表?|旅行|旅遊|旅程|自由行|出[去門國遊]|走走|散[散步心]|玩|[去到的了吧喔啊呢和跟帶要有在是與陪從放搭坐]|大概|大約|左右|第一次|地方|好好|休假|放假|假期|連假|週末|周末|早上|上午|中午|下午|傍晚|晚上|凌晨|火車|高鐵|[台臺]鐵|飛機|客運|班機|隨便|順便|順道|然後|接著|還有|時候|自助|畢業|飯店|民宿|旅館|出差|開會|[上下]班後?|請假|[這那]種|但是?|可是|不過|哪裡?|推薦|差不多|應該|目前|還?沒有?(?:什麼)?(?:想法|頭緒|決定|想好)|不知道|不曉得|先|再|會|(?<![京成首故])都|也|就|很|多|點|些|看|吃|買|住|一/g;
+const FILL = /我們?|[你您嗎]|今天|時間|日期|日子|所以|因為|好不好|好嗎|可不可以|能(?!登)|謝謝|感謝|感恩|[考忙]完試?|[之以][前後]|有空|才|咱們|自己|他們|她們|[他她]|大家|想要?|打算|準備|計[畫劃]|可以|能不能|麻煩|拜託|請|幫忙?|[排找]個?|規[劃畫]|安排|設計|一[個下趟起次]|[個趟]|行程表?|旅行|旅遊|旅程|自由行|地點|目的地|出[去門國遊]|走[走春]|散[散步心]|玩|[去到的了吧喔啊呢和跟帶要有在是與陪從放搭坐]|大概|大約|左右|第一次|地方|好好|休假|放假|假期|連假|週末|周末|早上|上午|中午|下午|傍晚|晚上|凌晨|火車|高鐵|[台臺]鐵|飛機|客運|班機|隨便|順便|順道|然後|接著|還有|時候|自助|畢業|飯店|民宿|旅館|出差|開會|[上下]班後?|請假|[這那]種|但是?|可是|不過|哪裡?|推薦|差不多|應該|目前|還?沒有?(?:什麼)?(?:想法|頭緒|決定|想好|定)|不知道|不曉得|先|再|會|(?<![京成首故])都|也|就|很|多|點|些|看|吃|買|住|那|好|一/g;
 const THEME = /美食|小吃|自然|風景|爬山|登山|健行|看海|海邊|玩水|浮潛|潛水|衝浪|跳島|溫泉|泡湯|賞[櫻楓花雪]|櫻花|楓葉|看雪|滑雪|逛街|購物|看展|夜景|咖啡廳?|老街|古蹟|露營|拍照|美照|烤肉|吃吃喝喝|極光|日出|日落|夕陽|星[空星]|騎?(?:腳踏車|單車|自行車)|螢火蟲|演唱會|球賽/g;
 const LIKES: [string, RegExp][] = [
   ['小吃美食', /美食|小吃|夜市|吃貨|吃吃喝喝|好吃的|甜點|想吃/], ['自然風景', /自然|風景|爬山|登山|健行|步道|瀑布|森林|國家公園|賞[櫻楓花雪]|櫻花|楓葉|看雪|滑雪/], ['老街古蹟', /老街|古蹟|歷史|寺廟|神社|城堡/], ['逛街', /逛街|購物|血[拚拼]|outlet|藥妝/i], ['咖啡廳', /咖啡/],
@@ -70,46 +107,70 @@ const KIN: [string, RegExp][] = [
 /** 前面的先看：「不要太趕也不要太鬆」是剛好，「不要太緊湊」是輕鬆，剩下的才是緊湊 */
 const PACES: [string, RegExp][] = [
   ['剛好', /不(?:要|想)?太(?:趕|緊湊?|滿).{0,6}不(?:要|想)?太(?:輕?鬆|慢|無聊)|步調(?:剛好|適中|普通|一般|正常|中等)|不快不慢/],
-  ['輕鬆', /不(?:要|想|用|能|必|會)?排?得?太?(?:趕|緊湊?|滿|累|操)|別排?得?太?(?:趕|緊湊?|滿|累)|步調[要想]?放?慢(?:一?點)?|慢(?:慢來?|一點|活|遊|步調)|輕鬆(?:一?點)?|悠[閒哉]|放[鬆空]|鬆一點|睡到自然醒|耍廢|度假|佛系/],
+  ['緊湊', /(?<!不(?:要|想|用|能|必|會)?)太(?:輕?鬆|悠?閒|空)|不(?:要|想)太(?:輕?鬆|悠?閒)/],
+  ['輕鬆', /不(?:要|想|用|能|必|會)?排?得?太?(?:趕|緊湊?|滿|累|操)|太(?:趕|緊湊?|滿|累|操)|別排?得?太?(?:趕|緊湊?|滿|累)|步調[要想]?放?慢(?:一?點)?|慢(?:慢來?|一點|活|遊|步調)|輕鬆(?:一?點)?|悠[閒哉]|放[鬆空]|鬆一點|睡到自然醒|耍廢|度假|佛系/],
   ['緊湊', /緊湊(?:一?點)?|緊一點|充實|排好?排?滿|[塞排]?滿一點|塞滿|特種兵|多跑幾[個站]|跑好跑滿|越多越好/],
 ];
 
 /** 從一句話（或好幾句接起來）裡聽出已經講了什麼 */
 export function hear(text: string, today: string): Heard {
   // 貼上來的東西可能很長、中間一大段空白，不收短的話比對起來會卡住
-  let s = text.slice(0, 3000).normalize('NFKC').replace(/\s+/g, ' '); const h: Heard = {}, y = +today.slice(0, 4), whole = s;
+  let s = text.slice(0, 3000).normalize('NFKC').replace(/\s+/g, ' ').replace(HI, '').replace(DOT, (_, a, b, c, d) => `${+(a ?? c)}/${+(b ?? d)}`); const h: Heard = {}, y = +today.slice(0, 4), whole = s;
   /** 認得的拿掉，剩下的最後看是不是地名。補一個逗號，前後兩個詞才不會黏在一起 */
   const take = (r: RegExp) => { const m = r.exec(s); if (m) s = `${s.slice(0, m.index)},${s.slice(m.index + m[0].length)}`; return m; };
   const iso = (m: string, d: string, at?: number) => { const x = `-${two(num(m))}-${two(num(d))}`, a = `${at ?? y}${x}`; return engine.isISODate(a) && (at || a >= today) ? a : !at && engine.isISODate(`${y + 1}${x}`) ? `${y + 1}${x}` : ''; };
 
   // 哪天走：3/12、3 月 12 日到 14 日、下週五、明天、3 月、過年
   const next = /明年/.test(s) ? y + 1 : undefined; take(/明年|今年/);
-  const f = FULL.exec(s), m = f ?? MD.exec(s), day1 = f ? iso(f[2], f[3], +f[1]) : m ? iso(m[1], m[2], next) : '';
-  if (m && day1) {
-    const after = s.slice(m.index + m[0].length), t = TILL.exec(after), end = t ? iso(t[1] ?? String(+day1.slice(5, 7)), t[2], +day1.slice(0, 4)) : '', n = end ? engine.daysBetween(day1, end) + 1 : 0;
-    h.start = day1; if (n > 1 && n <= 40) h.days = n; s = `${s.slice(0, m.index)},${n > 1 ? after.slice(t![0].length) : after}`;
-  }
-  if (!h.start) {
-    const at = take(re(`(下個?|這個?|本)?月?\\s*(?<![\\d一二三四五六七八九十月])${DAY}\\s*號(?!公路|線|道)`)); if (at) { const d = two(num(at[2])), nxt = engine.addDays(`${today.slice(0, 7)}-28`, 5).slice(0, 7), a = `${today.slice(0, 7)}-${d}`, b = `${nxt}-${d}`, x = !/^下/.test(at[1] ?? '') && a >= today ? a : b; if (engine.isISODate(x)) h.start = x; }
-    const r = h.start ? null : take(/(大後天|後天|明天)(?!再)/), late = r || h.start ? null : take(re(`${N}\\s*天[後后]`)); if (r) h.start = engine.addDays(today, { 明天: 1, 後天: 2, 大後天: 3 }[r[1]]!); else if (late && num(late[1]) > 0) h.start = engine.addDays(today, num(late[1]));
-    const w = h.start ? null : take(re(`(下下|下|這|本)個?${WK}([一二三四五六日天末])${SPAN}?`)) ?? take(re(`(?<![每第])()${WK}([一二三四五六日天])(?:${SPAN}(?=\\s*(?:去|出發|玩|想去|要去|到))|(?<=[四五六])${SPAN}(?=\\s*(?:$|[,、。]))|(?=\\s*${NOON}\\s*(?:就|要|想)?\\s*(?:出發|去|走|飛|到(?!${WK}|[一二三四五六日天]))))`));
-    if (w) {
-      const at = '一二三四五六日天末'.indexOf(w[2]), k = at === 8 ? 5 : Math.min(at, 6), mon = engine.addDays(today, -dow(today)), d = engine.addDays(mon, k + 7 * ({ 下下: 2, 下: 1 }[w[1]] ?? 0)), sun = w[4] ?? w[6], till = w[3] ?? w[5], to = sun ? 6 : till ? Math.min('一二三四五六日天'.indexOf(till), 6) : -1;
-      h.start = d < today ? (at === 8 && dow(today) === 6 ? today : engine.addDays(d, 7)) : d; if (at === 8) h.days = 2; else if (to >= 0) h.days = ((to - k + 7) % 7) + 1;
+  /** 說好幾號到幾號的話，一共幾天 */
+  let span = 0, near = ''; const cut = (a: number, z: number) => { s = `${s.slice(0, a)},${s.slice(z)}`; }, md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8)}`, days = (a: string, b: string) => (engine.isISODate(a) && engine.isISODate(b) ? engine.daysBetween(a, b) + 1 : 0);
+  /** 講到的這段字，跟同一句的前後文。不行的那天、在講別的事的，拿掉之後回 null */
+  const sense = (a: number, z: number) => {
+    const pre = s.slice(0, a).split(CUT).at(-1)!, post = s.slice(z).split(CUT)[0], late = LATER.exec(post)?.[0] ?? (/(?:工作|上班|上課|忙|出差|實習|考試?)\s*到\s*$/.test(pre) ? '' : undefined), early = late !== undefined ? undefined : EARLIER.exec(post)?.[0] ?? (/最[晚遲]\s*$/.test(pre) ? '' : undefined), not = NOT.exec(pre), nope = NOPE.exec(post);
+    if (not || nope) cut(a - (not?.[0].length ?? 0), z + (nope?.[0].length ?? 0)); else if (late === undefined && early === undefined && EVENT.test(pre + post) && !GO.test(pre + post)) s = s.slice(0, a - pre.length) + `${pre},${post}`.replace(new RegExp(EVENT, 'g'), ' ') + s.slice(z + post.length); else return { late, early };
+    return null;
+  };
+  /** 照順序看講到的日子，回要走的那一天。to 說這是哪天；range 是後面還接著「到 3/14」就一起看 */
+  const day = (r: RegExp, to: (m: RegExpExecArray) => string, range = false): string => {
+    for (let m; (m = r.exec(s)); ) {
+      const d = to(m), a = m.index; let z = a + m[0].length; if (!d) return ''; const rest = s.slice(z), t = range ? TILL.exec(rest) : null, or = range && !t ? OR.exec(rest) : null, at = (x: RegExpExecArray) => { const e = iso(x[1] ?? String(+d.slice(5, 7)), x[2], +d.slice(0, 4)); return e && e < d ? iso(x[1] ?? String(+d.slice(5, 7)), x[2], +d.slice(0, 4) + 1) : e; };
+      const e = t ? at(t) : or ? at(or) : '', n = e ? days(d, e) : 0, run = !!t && n > 1 && n <= 40, pair = !!or && n === 2 && !/或|or|還/.test(or[0]); if (run || or) z += (t ?? or)![0].length;
+      const x = sense(a, z); if (!x) continue;
+      if (or && !pair) { near = e ? `${md(d)} 或 ${md(e)}` : ''; cut(a, z); return ''; }
+      if (x.late !== undefined || x.early !== undefined) { near = `${md(d)} ${x.late !== undefined ? '之後' : '以前'}`; cut(a, z + (x.late ?? x.early)!.length); continue; }
+      cut(a, z); if (run || pair) span = n; return d;
     }
-  }
+    return '';
+  };
+  const month = today.slice(0, 7), later = engine.addDays(`${month}-28`, 5).slice(0, 7), mon = engine.addDays(today, -dow(today));
+  let start = day(FULL, m => iso(m[2], m[3], +m[1]), true) || day(MD, m => iso(m[1], m[2], next), true);
+  if (!start && !near) start = day(NTH, m => { const d = two(num(m[2])), a = `${month}-${d}`, b = `${later}-${d}`, x = !/^下/.test(m[1] ?? '') && a >= today ? a : b; return engine.isISODate(x) ? x : ''; }, true)
+    || day(SOON, m => engine.addDays(today, { 今: 0, 明: 1, 後: 2, 大: 3 }[m[0][0]]!)) || day(IN, m => (num(m[1]) > 0 ? engine.addDays(today, num(m[1])) : ''));
+  const lunar = (n: number) => { for (const at of [y, y + 1]) { const d = MOON[at] ? engine.addDays(`${at}-${MOON[at][0]}`, n - 1) : ''; if (d >= today) return d; } return ''; }, nth = (c: string) => (c === '除夕' ? 0 : num(c.replace('初', '')));
+  if (!start && !near) start = day(EVE, m => { span = m[2] ? Math.max(0, num(m[2]) - nth(m[1]) + 1) : 0; return lunar(nth(m[1])); });
+  if (!start && !near) for (const r of [WEEK, DOW]) start ||= day(r, w => {
+    const k0 = '一二三四五六日天末'.indexOf(w[2]), k = k0 === 8 ? 5 : Math.min(k0, 6), d = engine.addDays(mon, k + 7 * ({ 下下: 2, 下: 1 }[w[1]] ?? 0)), sun = w[4] ?? w[6], till = w[3] ?? w[5], to = sun ? 6 : till ? Math.min('一二三四五六日天'.indexOf(till), 6) : -1;
+    span = k0 === 8 ? 2 : to >= 0 ? ((to - k + 7) % 7) + 1 : 0; return d < today ? (k0 === 8 && dow(today) === 6 ? today : engine.addDays(d, 7)) : d;
+  });
+  if (start) h.start = start; else span = 0;
   // 講回來那天，也是在講幾天：3/15 回來、8 號回來、週日回來
-  if (h.start && !h.days) {
-    const day = h.start, b = take(re(`(?:(?:20\\d\\d\\s*[年/]\\s*)?${MON}\\s*[月/]\\s*${DAY}\\s*(?:日|號)?|${DAY}\\s*號|(下)?個?${WK}([一二三四五六日天]))${BACK}`)); let end = '';
-    if (b?.[2]) { const d = iso(b[1], b[2], +day.slice(0, 4)); end = d < day ? iso(b[1], b[2], +day.slice(0, 4) + 1) : d; }
-    else if (b?.[3]) { const d = two(num(b[3])), a = `${day.slice(0, 7)}-${d}`; end = a >= day ? a : `${engine.addDays(`${day.slice(0, 7)}-28`, 5).slice(0, 7)}-${d}`; }
-    else if (b) { const k = Math.min('一二三四五六日天'.indexOf(b[5]), 6); end = b[4] ? engine.addDays(today, 7 - dow(today) + k) : engine.addDays(day, (k - dow(day) + 7) % 7); }
-    const n = engine.isISODate(end) ? engine.daysBetween(day, end) + 1 : 0; if (n > 0 && n <= 40) h.days = n;
+  if (start && !span) {
+    const b = take(HOME); let end = '';
+    if (b?.[2]) { const d = iso(b[1], b[2], +start.slice(0, 4)); end = d < start ? iso(b[1], b[2], +start.slice(0, 4) + 1) : d; }
+    else if (b?.[3]) { const d = two(num(b[3])), a = `${start.slice(0, 7)}-${d}`; end = a >= start ? a : `${engine.addDays(`${start.slice(0, 7)}-28`, 5).slice(0, 7)}-${d}`; }
+    else if (b) { const k = Math.min('一二三四五六日天'.indexOf(b[5]), 6); end = b[4] ? engine.addDays(today, 7 - dow(today) + k) : engine.addDays(start, (k - dow(start) + 7) % 7); }
+    const n = days(start, end); if (n > 0 && n <= 40) span = n;
   }
-  if (!h.start) {
-    const wk = take(re(`(下下|下|這|本)個?${WK}`)), mo = wk ? null : take(re(`(?<![\\d個/])${MON}(?:\\s*[/、,到~-]\\s*${MON})?\\s*月(?!\\d)\\s*(初|中(?!部)旬?|底)?份?`)), nm = wk || mo ? null : take(/(下個?|這個?|本)?月(初|中旬?|底)|(下個?|這個?|本)月/), now = +today.slice(5, 7), part = (x = '') => x.slice(0, 1);
-    if (wk) h.when = `${wk[1] === '本' ? '這' : wk[1]}週`; else if (mo) h.when = `${num(mo[1])} 月${part(mo[3])}`; else if (nm) h.when = `${/^下/.test(nm[0]) ? (now % 12) + 1 : now} 月${part(nm[2])}`;
-    else { const e = FEASTS.find(x => x[1].test(s)); if (e) { take(e[1]); h.when = e[0]; } else if (take(/暑假/)) h.when = now === 7 || now === 8 ? `${now} 月` : '7 月'; else if (take(/寒假/)) h.when = '1 月底'; }
+  // 其他日子（3/14 晚上要上班）不是在講幾晚
+  s = s.replace(new RegExp(MD, 'gu'), ',').replace(/\([一二三四五六日]\)/g, ' ');
+  if (!start) {
+    /** 這個不行、那個太熱，就看下一個 */
+    const some = (r: RegExp) => { for (let m; (m = r.exec(s)); ) { const z = m.index + m[0].length, x = sense(m.index, z); if (!x) continue; cut(m.index, z + (x.late ?? x.early ?? '').length); return { m, ...x }; } };
+    const now = +today.slice(5, 7), part = (x = '') => ({ 上: '初', 下: '底' })[x[0]] ?? x.slice(0, 1), wk = some(re(`(下下|下|這|本)個?${WK}`)), mo = wk ? undefined : some(re(`(?<![\\d個/])${MON}(?:\\s*月?\\s*[/、,到或~-]\\s*${MON})?\\s*月(?!\\d)\\s*(初|上旬|中(?!部)旬?|下旬|底)?份?`)), nm = wk || mo ? undefined : some(/(下下個?|下個?|這個?|本)?月(初|上旬|中旬?|下旬|底)|(下下個?|下個?|這個?|本)月/);
+    if (near) h.when = near; else if (wk) h.when = `${wk.m[1] === '本' ? '這' : wk.m[1]}週`; else if (mo) h.when = mo.early ? `${num(mo.m[1])}/1 以前` : `${num(mo.m[1])}${mo.m[2] ? `、${num(mo.m[2])}` : ''} 月${part(mo.m[3])}`; else if (nm) h.when = `${((now - 1 + (/^下*/.exec(nm.m[0])![0].length)) % 12) + 1} 月${part(nm.m[2])}`;
+    else for (const [name, r] of FEASTS) { const x = some(re(`(?:${r.source})(?:連假|假期)?`)); if (x) { h.when = name + (x.late ? '後' : x.early ? '前' : ''); break; } }
+    if (!h.when) { const x = some(/([暑寒])假/); if (x) h.when = x.m[1] === '暑' ? (x.late ? '9 月' : x.early ? '6 月' : now === 7 || now === 8 ? `${now} 月` : '7 月') : x.late ? '2 月底' : x.early ? '1 月' : '1 月底'; }
+    if (next && h.when && !near && +propose({ when: h.when }, today).slice(0, 4) < next) h.when = `${next} 年 ${h.when}`;
   } else FEASTS.forEach(e => take(e[1]));
 
   // 預算要在人數前面：「一個人一萬」說的不是只有一個人去
@@ -120,22 +181,23 @@ export function hear(text: string, today: string): Heard {
 
   // 幾天。第三天、前兩天、三到四天都不是
   s = s.replace(re(`(?:第|前|後|每|提前)\\s*${N}\\s*(?:天|日|晚)|${N}\\s*(?:-|~|到|或|、)\\s*${N}\\s*(?:天|日)`, 'gu'), ' ');
-  if (!h.days) {
-    const nights = take(re(`${N}\\s*[天日]\\s*${N}\\s*[夜晚泊]`)), wk = nights ? null : take(re(`(?<![下上這本第每])${N}\\s*個?${WK}(?![一二三四五六日天末年])`));
-    if (nights) h.days = num(nights[1]); else if (wk) h.days = num(wk[1]) * 7;
-    else {
-      let sum = 0; for (let k; (k = take(re(`${N}\\s*(?:天(?![氣后後前內])|日(?:遊|游)?(?![本幣圓元出])|d(?:ays?)?\\b(?:\\s*\\d+\\s*n(?:ights?)?\\b)?|d\\d+n\\b)`, 'iu'))); ) sum += num(k[1]);
-      if (!sum) { const k = take(re(`${N}\\s*(?:個晚上|晚|夜|泊)`)); if (k) sum = num(k[1]) + 1; } if (!sum && take(/半[天日]遊?|當[天日]來回/)) sum = 1; if (sum) h.days = sum;
-    }
-    if (!h.days && take(/週末|周末/)) h.days = 2; if (!(h.days! > 0 && h.days! <= 40)) delete h.days;
+  const nights = take(re(`${N}\\s*[天日]\\s*${N}\\s*[夜晚泊]`)), week = nights ? null : take(re(`(?<![下上這本第每])${N}\\s*個?${WK}(?![一二三四五六日天末年])`)); let long = nights ? num(nights[1]) : week ? num(week[1]) * 7 : 0;
+  if (!long) {
+    const all = [...s.matchAll(LONG)].map(m => ({ n: num(m[1]), pre: s.slice(0, m.index).split(CUT).at(-1)!, list: !/,\s*$/.test(s.slice(0, m.index).replace(/[^,、]*$/, '')) })), [first, ...more] = all, sum = more.reduce((a, x) => a + x.n, 0);
+    // 「大阪三天、京都兩天」是五天；「其中一天去高雄」「一天三個景點」「五天，大阪三天、京都兩天」都包在前面那個裡面。「東京五天，迪士尼一天」分不出來，就再問他
+    const own = !first || (more.length > 1 && sum === first.n) ? [] : more.filter(x => x.n > first.n || (/\p{Script=Han}{2}\s*$/u.test(x.pre) && !INSIDE.test(x.pre))); long = !first || own.some(x => x.n === 1 && first.n > 1 && !x.list) ? 0 : first.n + own.reduce((a, x) => a + x.n, 0); s = s.replace(LONG, ',');
+    if (!all.length) { const k = take(re(`${N}\\s*(?:個晚上|晚|夜|泊)`)); if (k) long = num(k[1]) + 1; else if (take(/半[天日]遊?|當[天日]來回/)) long = 1; }
   }
+  // 「3/12 到 3/20 之間去三天」：那段是有空的日子，不是要去九天
+  if (span && long && long < span) { if (h.start) h.when = `${md(h.start)} 之後`; delete h.start; span = 0; }
+  if (span || long) h.days = span || long; else if (take(/週末|周末/)) h.days = 2; if (!(h.days! > 0 && h.days! <= 40)) delete h.days;
 
   // 幾個人、跟誰
   const who = new Set<string>(); let n: number | undefined;
   const fam = take(re(`${N}\\s*大\\s*${N}\\s*小`)) ?? take(re(`${N}\\s*(?:個|位)?\\s*大人\\s*[、,和跟加+]?\\s*${N}\\s*(?:個|位)?\\s*(?:小孩|孩子|小朋友|幼兒|寶寶|嬰兒)`)), home = fam ? null : take(re(`(?:一家|全家|[我咱]們?家|家裡)\\s*${N}\\s*(?:口|個?人)|${N}\\s*口(?:之家|人)`)), pals = fam ?? home ? null : take(re(`(?:跟|和|與|約|找)\\s*${N}\\s*(?:個|位)\\s*(?=朋友|同學|同事|閨[蜜密]|好友)`));
   if (fam) { n = num(fam[1]) + num(fam[2]); who.add('小孩'); } else if (home) { n = num(home[1] ?? home[2]); who.add('家人'); } else if (pals) n = num(pals[1]) + 1;
   else if (take(/(?:我?自己|我)?一個人(?!\s*[\d一二兩三四五六七八九十])|獨自|獨旅|(?:我|就)自己(?:去|玩)?|(?<![他她]們?|爸媽?|媽媽?|父母|長輩|小孩|孩子|朋友)自己(?:去|玩)|\bsolo\b/i)) { n = 1; who.add('自己'); }
-  else { const p = take(re(`(?<!第)${N}\\s*(?:個|位|名)?\\s*(?:大人|人|[女男]生)(?![房座床份分間出平])|[我咱]們\\s*${N}\\s*[個位](?!\\s*[天月禮])|(?<!第)${N}\\s*位`)); if (p) n = num(p[1] ?? p[2] ?? p[3]); }
+  else { const p = take(re(`(?<!第)${N}\\s*(?:個|位|名)?\\s*(?:大人|人|[女男]生)(?![房座床份分間出平])|[我咱]們\\s*${N}\\s*[個位](?!\\s*[天月禮人])|(?<!第)${N}\\s*位`)); if (p) n = num(p[1] ?? p[2] ?? p[3]); }
   const kids = n === undefined ? re(`${N}\\s*(?:個|位)\\s*(?:小孩|孩子|小朋友|兒子|女兒|寶寶)`).exec(s) : null;
   for (const [k, r] of KIN) if (r.test(s)) { who.add(k); s = s.replace(r, ' '); } else r.lastIndex = 0;
   if (n === undefined && who.has('另一半') && (who.size === 1 || (kids && who.size === 2))) n = 2 + (kids ? num(kids[1]) : 0); if (n! > 0 && n! < 100) h.people = n; if (who.size) h.who = h.people === 1 ? ['自己'] : WHO.filter(w => who.has(w));
@@ -149,12 +211,12 @@ export function hear(text: string, today: string): Heard {
 
   const care = uniq(whole.match(CARE) ?? []), like = LIKES.filter(([, r]) => r.test(whole)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' ');
 
-  // 去哪：先看「去…玩」，再看開頭那個詞；都不像地名，但還有認不得的字，就當他講過了
-  const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走走|散[散步心]|放[鬆空]|逛|[度渡]假|騎|泡|賞|看|吃|喝|拍照|過[年夜節]|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕)', name = `((?!去|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;
-  const place = [re(`(?:去|到|飛|往|遊|玩|排|規[劃畫]|安排|逛)\\s*(?:一?[個趟]|一下)?[\\s,]*的?${name}`, 'gu'), re(`^[\\s,]*的?${name}`, 'gu')].flatMap(r => [...s.matchAll(r)].map(x => x[1])).find(x => x.replace(FILL, '') && !/機場|車站|飯店|民宿|公司|學校|哪|什麼/.test(x)), left = (x: string) => x.replace(FILL, '').replace(/[^\p{L}]/gu, '').length;
+  // 去哪：先看「去…玩」，再看每一句開頭那個詞；都不像地名，但還有認不得的字，就當他講過了
+  const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走[走春]|散[散步心]|放[鬆空]|逛|[度渡]假|騎|泡|賞|看|吃|喝|拍照|過[年夜節]|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕|嗎|吧|呢|可以|好嗎|好不好|行嗎|安?排|規[劃畫]|大概|大約)', name = `((?!去|不(?!丹)|別|沒|你|您|能(?!登)|謝|行程|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;
+  const place = [re(`(?:去|到|飛(?!機)|往|遊|玩|排|規[劃畫]|安排|逛)\\s*(?:一?[個趟]|一下)?[\\s,]*的?${name}`, 'gu'), re(`(?:^|[,。;!])[\\s,]*的?${name}`, 'gu')].flatMap(r => [...s.matchAll(r)].map(x => x[1])).find(x => x.replace(FILL, '') && !/機場|車站|飯店|民宿|公司|學校|哪|什麼/.test(x)), left = (x: string) => x.replace(FILL, '').replace(/[^\p{L}]/gu, '').length;
   // 還有別的字沒看懂（大阪三天、京都兩天），就不要只唸其中一個給他聽
   if (place) h.where = left(s.replace(place, ',')) < 2 ? place : ''; else if (left(s) > 1) h.where = '';
-  return h;
+  if (h.where === '') h.where = known(s) ?? ''; else if (ANY.test(whole)) h.where ??= ''; return h;
 }
 
 // —— 問 ——
@@ -169,12 +231,12 @@ export const quizzed = (s: string) => /幾天|哪一?天|出發|日期/.test(s) 
 const ASKING = /[？?]|嗎|多少|怎麼|如何|哪|什麼|誰|呢$/, UNSURE = /(?:還沒|沒有?|不知道?|不曉得|不確定)[^，,。]{0,6}(?:決定|想好|想到|想法|哪|什麼|多少)[^，,。]{0,4}/g, PLEASE = /(?:幫|替|給|麻煩|請).{0,8}(?:排|規[劃畫]|安排|設計|計[畫劃])|(?:怎麼|如何)(?:排|規[劃畫]|安排|玩)|推薦.{0,12}(?:行程|玩法|路線)/, RUSH = /直接(?:幫我)?排|(?:直接)?開始(?:排|規[劃畫]|安排|吧)|直接(?:開始|規[劃畫]|安排)|你(?:來)?(?:決定|安排|作主|做主)|隨便(?:排|你)|(?:不用|別|不要)(?:再)?問|(?:^|[\s,，。、])(?:其他|其它|剩下的?|怎樣|怎麼樣)?都(?:可以|行|隨便)|^\s*(?:好[的啊喔]?|ok|可以|沒錯|對|嗯+|排吧|就這樣|開始)[\s!。~]*$/i;
 export const asking = (s: string) => ASKING.test(s.replace(UNSURE, '')) && !PLEASE.test(s);
 /** 貼上來的現成行程：很長、分好幾天、好幾個時刻 */
-const pasted = (s: string) => s.length > 240 || s.split('\n').filter(x => x.trim()).length > 4 || /第\s*[2二]\s*天|day\s*2/i.test(s) || (s.match(/\d{1,2}[:：]\d{2}/g)?.length ?? 0) > 2;
+const long = (s: string) => s.length > 240 || s.split('\n').filter(x => x.trim()).length > 4 || (s.match(/\d{1,2}[:：]\d{2}/g)?.length ?? 0) > 2, pasted = (s: string) => long(s) || /第\s*[2二]\s*天|day\s*2/i.test(s);
 const HELLO = /^(?:你好|您好|哈囉|嗨|安安|早安|午安|晚安|在嗎|謝謝|測試|hi|hello|hey|test)/i, TRAVEL = /去|玩|旅[行遊程]|行程|規[劃畫]|安排|排|自由行|環島|度假|出國|出遊|蜜月|露營|走走|散心|出發|trip|travel|itinerary|days?\b/i;
 /** 這句是不是要排一趟新的。看不出來的交給模型，它也會先問 */
 export function wants(s: string, h: Heard): boolean {
   const t = s.trim(); if (t.length < 2 || pasted(t) || (HELLO.test(t) && t.length < 12) || asking(t) || (!h.days && !h.start && aboutMoney(t))) return false;
-  return !!(h.days || h.start || h.when || h.like || h.pace) || TRAVEL.test(t) || (!!h.where && t.length < 15);
+  return !!(h.days || h.start || h.when || h.like || h.pace) || TRAVEL.test(t) || (known(t) !== undefined || (t.match(SPOT)?.length ?? 0) > 1) && !t.replace(SPOT, '').replace(FILL, '').replace(/[^\p{L}]/gu, '');
 }
 /** 排之前要先問哪幾題。他說不用問，或只差一點小事（幾個人知道了，只是沒說跟誰），就不要打斷他 */
 export function need(s: string, h: Heard): Ask[] { const q = lack(h); return rush(s) || (q.length === 1 && q[0] === 'who' && (h.people || h.who)) ? [] : q; }
@@ -186,20 +248,28 @@ export const gist = (h: Heard) => about(h);
 /** 填完那張卡，替他說出來的那句話。day 是最後要用的出發日 */
 export const says = (h: Heard, day: string) => [h.where === undefined && '地點你推薦', ...about(h, day)].filter(Boolean).join('，') + '。' + (h.days && h.people && h.pace ? '' : '其他你決定。');
 /** 開始排之前先記進行程的：條件和出發日。沒挑日子就先抓一天 */
-export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [{ set: 'brief', value: { ...b, ...(!start && { guess: true }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
+export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [{ set: 'brief', value: { ...b, ...(!start && { guess: true, ...(when && { when }) }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
 /** 後來說的蓋過前面說的 */
 export function merge(a: Heard, b: Heard): Heard {
   const x: Heard = { ...a, ...b }, both = (k: 'like' | 'care') => { if (a[k] && b[k]) x[k] = uniq([...a[k], ...b[k]]); }; both('like'); both('care');
   if (!b.where && a.where) x.where = a.where; if (b.start) delete x.when; else if (b.when) delete x.start; return x;
 }
 
-/** 只動到某一天、某一站的話，不是整趟的條件變了 */
-const PART = new RegExp(`第\\s*${N}\\s*[天站晚]|day\\s*\\d|這[天站晚]|那[天站晚]|當天|早上|上午|中午|下午|傍晚|晚上|這[家間]|「|針對`, 'iu');
-/** 排好之後又說「改成四個人」「有人吃素」：條件跟著更新，不然過幾輪模型就忘了。沒變就回 null */
+/** 只動到某一天、某一站、某一餐的話，不是整趟的條件變了 */
+const PART = new RegExp(`第\\s*${N}\\s*[天站晚]|day\\s*\\d|[這那哪][天站晚家間]|當天|早上|上午|中午|下午|傍晚|晚上|[早午晚]餐|「|針對`, 'iu');
+const MORE = re(`([多加增少減])\\s*[了帶]?\\s*${N}\\s*[個位]\\s*人?`), CHANGE = /整趟|全程|全部|總共|一共|人數|現在|後來|最後|決定|還是|剩下?|只有|[改換變]\s*[成為]?/g;
+/** 排好之後又說「改成四個人」「有人吃素」：條件跟著更新，不然過幾輪模型就忘了。沒變就回 null。一句一句看，整句都在講條件才算：「晚餐改成吃素的」「訂四個人的位子」不是整趟都變了，記錯比漏記麻煩 */
 export function amend(b: Brief, text: string, today: string): Brief | null {
-  if ((asking(text) && !/[改換變]成|改為/.test(text)) || pasted(text) || PART.test(text)) return null;
-  const { people, who, pace, from, ride, care } = hear(text, today), x: Brief = { ...b, ...(people && { people }), ...(pace && { pace }), ...(from && { from }), ...(ride && { ride }), ...(care && { care: uniq([...(b.care ?? []), ...care]) }) };
-  // 「我朋友說台南好玩」不是朋友要去。「爸媽也要去」是多了誰，「改成跟朋友去」是換人
-  if (who?.includes('自己')) x.who = who; else if (who && /跟|和|與|帶|陪|加|多|一起|同行|也[要會]?去|改|換|變|有/.test(text)) { const keep = /[改換變]成?\s*(?:跟|和|與|帶)/.test(text) ? [] : b.who ?? []; x.who = WHO.filter(w => w !== '自己' && (who.includes(w) || keep.includes(w))); }
+  if ((asking(text) && !/[改換變]成|改為/.test(text)) || long(text)) return null; const x: Brief = { ...b };
+  for (const c of text.split(/[,，。;；!！\n]/)) {
+    if (PART.test(c)) continue; const more = MORE.exec(c), { where, people, who, pace, from, ride, care } = hear(c.replace(MORE, ' ').replace(CHANGE, ' '), today); if (where !== undefined) continue;
+    if (pace) x.pace = pace; if (from) x.from = from; if (ride) x.ride = ride; if (care) { x.care = uniq([...(x.care ?? []), ...care]); continue; } // 「有一個人吃素」不是只有一個人去
+    // 「我朋友說台南好玩」不是朋友要去。「爸媽也要去」是多了誰，「改成跟朋友去」是換人，「小孩不去了」是少了誰
+    if (who?.includes('自己')) { if (/[改換變剩只就]|自己/.test(c)) Object.assign(x, { who, people: 1 }); continue; }
+    if (who && /[不沒別]/.test(c)) { x.who = x.who?.filter(w => !who.includes(w)); delete x.people; }
+    else if (who && (more || /跟|和|與|帶|陪|一起|同行|也|[改換變]|有/.test(c))) { const keep = /[改換變]成?\s*(?:跟|和|與|帶)/.test(c); if (!keep && !more && who.some(w => !x.who?.includes(w))) { if (x.people && /爸爸?媽|父母|公婆|兩老/.test(c)) x.people += 2; else delete x.people; } x.who = WHO.filter(w => w !== '自己' && (who.includes(w) || (!keep && x.who?.includes(w)))); }
+    if (people) x.people = people; else if (more && x.people) x.people = Math.max(1, x.people + num(more[2]) * (/[少減]/.test(more[1]) ? -1 : 1));
+    if (x.people !== 1 && x.who?.includes('自己')) x.who = x.who.filter(w => w !== '自己');
+  }
   const y = trimBrief(x)!; return JSON.stringify(y) === JSON.stringify(trimBrief(b)) ? null : y;
 }
