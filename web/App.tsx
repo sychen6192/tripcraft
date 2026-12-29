@@ -85,9 +85,11 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   }, [ready, me, met, again, knock]);
   useEffect(() => { if (!open) stay({ draft }); }, [open, draft]);
 
-  const leave = () => { const s = session.current; session.current = null; if (__ARTIFACT__ && s?.busy && open) setBehind(b => [...b, { ...open, id: s.id }]); else s?.leave(); };
+  /** 正開著的那一份。剛離開的那份收掉之前可能又登記一次，所以要對代號，不然點回同一份會以為已經開著 */
+  const now = useRef(open); now.current = open; const here = () => (now.current && session.current?.key === now.current.key ? session.current : null);
+  const leave = () => { const s = here(), o = now.current; now.current = null; if (__ARTIFACT__ && s?.busy && o) setBehind(b => [...b, { ...o, id: s.id }]); else s?.leave(); };
   const start = (text: string) => { if (locked()) { setDraft(text); return; } setDraft(''); setOpen(opened({ rec: { id: newId(), updatedAt: 0, trip: null, messages: [], chips: [] }, first: text })); };
-  const show = (rec: Rec) => { setDrawer(false); if (rec.id === session.current?.id) return; leave(); const was = behind.find(o => o.id === rec.id); if (was) setBehind(b => b.filter(o => o !== was)); setOpen(was ?? opened({ rec: structuredClone(rec) })); };
+  const show = (rec: Rec) => { setDrawer(false); if (rec.id === here()?.id) return; leave(); const was = behind.find(o => o.id === rec.id); if (was) setBehind(b => b.filter(o => o !== was)); setOpen(was ?? opened({ rec: structuredClone(rec) })); };
   const home = () => { leave(); setDrawer(false); setOpen(null); };
   const say = useCallback((s: string) => setToast(s), []);
   async function join(token: string) { try { const { id } = await api<{ id: string }>('join/' + encodeURIComponent(token), 'POST', {}); await pull(); const r = store.get(id); if (r) { show(r); say(`加入「${r.trip?.title ?? '行程'}」了，可以一起改`); } } catch (e) { say((e as Error).message); } }
@@ -114,7 +116,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   const pick = () => file.current!.click();
 
   return <Said value={toast}>
-    {[...behind, ...(open ? [open] : [])].map(({ key, ...o }) => <Workspace key={key} {...o} hidden={key !== open?.key} onDone={(id, ok) => { if (ok) setBehind(b => b.filter(x => x.key !== key)); say(`「${store.get(id)?.trip?.title ?? '行程'}」${ok ? '寫好了' : '沒寫完'}`); }} wide={wide} model={model} locked={locked} onLogin={why => setAsk({ why })} onGone={() => { store.drop(o.rec.id); home(); say('這份行程已經被刪掉，或你不在共編名單裡了'); }} web={web && canWeb} canSave={canSave} extras={extras} toast={say} session={session} onState={stay}
+    {[...behind, ...(open ? [open] : [])].map(({ key, ...o }) => <Workspace key={key} tag={key} {...o} hidden={key !== open?.key} onDone={(id, ok) => { if (ok) setBehind(b => b.filter(x => x.key !== key)); say(`「${store.get(id)?.trip?.title ?? '行程'}」${ok ? '寫好了' : '沒寫完'}`); }} wide={wide} model={model} locked={locked} onLogin={why => setAsk({ why })} onGone={() => { store.drop(o.rec.id); home(); say('這份行程已經被刪掉，或你不在共編名單裡了'); }} web={web && canWeb} canSave={canSave} extras={extras} toast={say} session={session} onState={stay}
       bar={b => {
         const tabs = <Tabs list={(Object.keys(TABS) as Tab[]).filter(t => (t !== 'chat' || !wide) && (t !== 'money' || b.money))} at={wide && b.tab === 'chat' ? 'trip' : b.tab} dot={b.dot} onPick={b.setTab} />, out = __ARTIFACT__ ? '匯出' : '分享';
         const fresh = <button className="icon" type="button" aria-label="開新行程" onClick={home}><Icon n="write" /></button>;
@@ -129,7 +131,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
           <Home onAsk={start} onOpen={show} onAll={() => setDrawer(true)} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} composer={wide ? composer : undefined} />
           {!wide && composer}
         </section></main></>}
-    {drawer && <Drawer current={session.current?.id} onClose={() => setDrawer(false)} onNew={home} onOpen={show} onImport={pick} onLogin={() => { setDrawer(false); setAsk({}); }} toast={say} />}
+    {drawer && <Drawer current={here()?.id} onClose={() => setDrawer(false)} onNew={home} onOpen={show} onImport={pick} onLogin={() => { setDrawer(false); setAsk({}); }} toast={say} />}
     {ask && <Login {...ask} onClose={() => { setAsk(null); if (arrive.join && !came.current) { came.current = true; tidyUrl(); } }} onDone={entered} />}
     <input type="file" id="file" ref={file} hidden accept=".html,.htm,.json,text/html,application/json" onChange={e => { void load(e.target.files?.[0]); e.target.value = ''; }} />
     {toast && <Toast key={toast} text={toast} />}

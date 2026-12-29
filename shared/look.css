@@ -47,7 +47,7 @@ small, .fine { font-size: 14px; }
 .hero__in > .btn, .hero__in > .acts { order: 5; }
 
 /* 頁內導覽：內容從底下滑過去，所以留一點透 */
-.nav { background: var(--bg); background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+.nav { background: var(--bg); }
 .nav a { min-height: 44px; font-weight: 500; }
 .nav a[aria-current] { background: none; color: var(--text); font-weight: 700; }
 .nav__day::before { width: 7px; height: 7px; }

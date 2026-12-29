@@ -61,6 +61,12 @@ test('面板開著時，提示也看得到、讀螢幕的軟體也唸得到；�
   expect(await page.locator('.toast').evaluate(t => t.matches(':popover-open')), '要在最上層，不然會被面板蓋住').toBe(true); await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: '行程' }).focus(); await page.keyboard.press('ArrowRight'); await expect(page.getByRole('tab', { name: '記帳' })).toBeFocused(); await expect(page.locator('.money')).toBeVisible(); await page.keyboard.press('ArrowRight'); await expect(page.getByRole('tab', { name: '對話' })).toHaveAttribute('aria-selected', 'true');
 });
+test('裝在 iPhone 主畫面：最上面是一條固定、滿版、不透明的，系統才不會蓋一層毛玻璃', async ({ page }) => {
+  // iOS 26 之後看的是最上緣正中間、往下 4px 那一點：往上找第一個 fixed 或 sticky 的，寬要九成以上、高過 10px、底色不透明、路上不能有 backdrop-filter
+  const bar = () => page.evaluate(() => { let glass = false; for (let e = document.elementFromPoint(innerWidth / 2, 4); e; e = e.parentElement) { const s = getComputedStyle(e), r = e.getBoundingClientRect(); glass ||= s.backdropFilter !== 'none'; if (/fixed|sticky/.test(s.position)) return { wide: r.width >= (innerWidth - 8) * 0.9, tall: r.height > 10, solid: /^rgb\(/.test(s.backgroundColor), glass }; } return null; });
+  const good = { wide: true, tall: true, solid: true, glass: false }; expect(await bar(), '首頁').toEqual(good); await page.locator('.home').evaluate(e => e.scrollTo(0, 200)); expect(await bar(), '首頁往下捲').toEqual(good);
+  await ask(page, '台南'); await idle(page); for (const t of ['對話', '行程', '記帳'] as const) { await tab(page, t); expect(await bar(), t).toEqual(good); } await tab(page, '行程'); await page.locator('.trip .scroll-y').evaluate(e => e.scrollTo(0, 900)); expect(await bar(), '行程往下捲').toEqual(good);
+});
 test('第一次打開要載的東西是壓過的', async ({ page, request }) => {
   const js = await page.locator('script[type=module]').getAttribute('src'), css = await page.locator('link[rel=stylesheet]').getAttribute('href');
   for (const f of [js!, css!]) for (const how of ['br', 'gzip']) expect((await request.get(HOME + f, { headers: { 'accept-encoding': how } })).headers()['content-encoding'], f + ' ' + how).toBe(how);

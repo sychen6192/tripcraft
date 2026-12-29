@@ -1,5 +1,5 @@
 import { useChat } from '@ai-sdk/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { didOf, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
@@ -16,7 +16,7 @@ import { newId, store, type Rec, type Run } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
 
-export type Session = { id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void };
+export type Session = { /** 是哪一次打開的 */ key: string; id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void };
 export type Tab = 'chat' | 'trip' | 'money';
 // 每種修改對應到行程頁的哪一塊
 const BLOCK: Record<string, string> = { preTrip: '#pretrip', transport: '#transport', hotelAreas: '#hotels', budget: '#budget', reminders: '#todo', tips: '#tips', title: '.hero', destination: '.hero', startDate: '.hero' };
@@ -24,7 +24,7 @@ function blockOf(op: Op): Omit<Focus, 'at'> | null {
   if ('insert' in op || ('set' in op && op.set === 'day')) return { sel: '.day', i: Number(op.n) - 1 };
   return 'set' in op && BLOCK[op.set] ? { sel: BLOCK[op.set], i: 0 } : null;
 }
-export function Workspace(p: { /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast(s: string): void; bar(o: { title: string; tab: Tab; setTab(t: Tab): void; /** 哪些分頁有新東西 */ dot: ReadonlySet<Tab>; /** 有行程才有得記帳 */ money: boolean; people: Person[]; /** 有行程才有得分享 */ share: (() => void) | null }): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab }): void }) {
+export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast(s: string): void; bar(o: { title: string; tab: Tab; setTab(t: Tab): void; /** 哪些分頁有新東西 */ dot: ReadonlySet<Tab>; /** 有行程才有得記帳 */ money: boolean; people: Person[]; /** 有行程才有得分享 */ share: (() => void) | null }): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab }): void }) {
   const [trip, setTripState] = useState<Trip | null>(() => (p.rec.trip ? tidy(structuredClone(p.rec.trip)) : null));
   const [chips, setChips] = useState(p.rec.chips), [example, setExample] = useState(!!p.rec.example || !!p.rec.run?.example), [status, setStatus] = useState(''), [lost, setLost] = useState(false), [cut, setCut] = useState(false), [expect, setExpect] = useState(p.rec.run?.expect ?? 0);
   const [tab, setTab] = useState<Tab>(p.tab ?? (p.rec.trip?.days.length && !p.first && !p.draft && !p.rec.run ? 'trip' : 'chat')), [dot, setDot] = useState(false), [coin, setCoin] = useState(false);
@@ -122,7 +122,9 @@ export function Workspace(p: { /** 人先去看別的，留在背後把這輪寫
     else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
     else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; return p.toast('另一個分頁正在寫這份'); } free.current = f; void chat.resumeStream(); }); }
   }, []);
-  useEffect(() => { if (!p.hidden) p.session.current = { id: id.current, busy, leave: () => { away.current = !__ARTIFACT__; free.current?.(); void chat.stop(); } }; });
+  const leave = () => { if (away.current) return; away.current = !__ARTIFACT__; free.current?.(); void chat.stop(); };
+  useLayoutEffect(() => { if (!p.hidden) p.session.current = { key: p.tag, id: id.current, busy, leave }; });
+  useEffect(() => leave, []); // 不管怎麼被收掉的，都不要再改這台存的東西
   useEffect(() => { if (!p.hidden) p.onState({ id: example ? null : id.current, draft, tab }); }, [draft, example, trip, tab, p.hidden]);
 
   const doUndo = (mid: string) => {
