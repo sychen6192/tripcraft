@@ -154,7 +154,8 @@ UNIT
     list="$(serving "$port")"; p="$(sed -n 's/ ours$//p' <<<"$list" | head -1)"
     if [ -z "$p" ]; then
       for p in "${HTTPS_PORT:-8443}" 8444 8445 8446; do grep -q "^$p " <<<"$list" || break; done
-      tailscale_ serve --bg --https="$p" "$port" >/dev/null || true
+      # 輸出要留著：tailnet 沒開 HTTPS 的話，它會印一個網址等你去打開
+      tailscale_ serve --bg --https="$p" "$port" || true
       list="$(serving "$port")"
     fi
     if grep -q "^$p ours" <<<"$list"; then url="https://$(machine):$p"; echo "  $url"
