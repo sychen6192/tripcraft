@@ -146,10 +146,11 @@ test('備份：一天一份、只留最近的；資料庫重開還在；整份�
   d.exec("insert into used (who, day, n) values ('a','2026-12-01',2)"); assert.throws(() => together(d, () => { d.exec("update used set n=9"); throw new Error('x'); })); d.close(); assert.equal(openDB(dir).prepare('select n from used').get()!.n, 2);
   assert.equal(applyOp(sample(), { reset: true, value: { days: [day(0)], title: '復原' } })!.trip.title, '復原'); const { Turn } = await import('../shared/trip.ts'); assert.deepEqual(new Turn(null).guard({ reset: true, value: { days: [] } } as Op), { reset: true }, '模型不能整份換掉');
 });
-test('關掉服務：資料都寫回主檔，不會留在暫存檔裡', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'tc-')), p = spawn(process.execPath, ['server/index.ts'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: '0', DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'inherit'] });
+test('關掉服務：資料都寫回主檔，不會留在暫存檔裡；剛啟動、備份還在抄的時候關也一樣', async () => {
+  const { openDB } = await import('../server/db.ts'), dir = mkdtempSync(join(tmpdir(), 'tc-')), big = openDB(dir); big.exec("create table pad (x text); with recursive n(i) as (select 1 union all select i+1 from n where i<1500) insert into pad select hex(zeroblob(10000)) from n"); big.close(); // 三十 MB，抄得久一點
+  const p = spawn(process.execPath, ['server/index.ts'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: '0', DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'inherit'] });
   await once(p.stdout, 'data'); assert.ok(readdirSync(dir).includes('tripcraft.db-wal')); p.kill('SIGTERM'); assert.deepEqual(await once(p, 'exit'), [0, null]);
-  assert.deepEqual(readdirSync(dir).sort(), ['backup', 'secret', 'tripcraft.db']);
+  assert.deepEqual(readdirSync(dir).sort(), ['backup', 'secret', 'tripcraft.db']); assert.match(readdirSync(join(dir, 'backup')).join(), /^tripcraft-[\d-]{10}\.db$/, '抄完了，不是半份');
 });
 test('LINE 登入：沒給信箱也進得來，下次是同一個人；沒有註冊碼會帶著原因回來', async t => {
   const real = globalThis.fetch, b64 = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url'); let who = { sub: 'U4af49806', name: '阿萊' }; t.after(() => { globalThis.fetch = real; });

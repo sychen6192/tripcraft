@@ -9,11 +9,13 @@ import { fade } from './gate.ts';
 const WAIT = 120_000;
 const db = openDB(config.dataDir), app = await createApp({ db });
 const save = async () => { try { fade(db); await backup(db, config.dataDir, { also: config.backupDir }); } catch (e) { console.error('[backup] 今天的備份沒做成，一小時後再試：', e instanceof Error ? e.message : e); } };
-void save(); setInterval(() => void save(), 3600_000).unref();
+let saving = save(); setInterval(() => { saving = save(); }, 3600_000).unref();
 // 關掉時把還在 -wal 裡的寫回主檔。搬家的人只複製 tripcraft.db，也不會少東西
 const bye = () => { try { db.close(); } catch { /* 已經關了 */ } process.exit(0); };
-process.once('SIGINT', bye); process.once('SIGTERM', () => {
-  process.once('SIGTERM', bye); console.log('準備關掉，等正在寫的寫完'); void app.rest(WAIT).then(n => { if (n) console.log(`${n} 份沒等到，不算他們的次數`); bye(); });
+/** 備份抄到一半就關，資料庫會關不乾淨，-wal 和半份備份都留在那裡。等它抄完，最多 20 秒 */
+const calm = () => Promise.race([saving, new Promise(ok => setTimeout(ok, 20_000))]).then(bye);
+process.once('SIGINT', () => { process.once('SIGINT', bye); void calm(); }); process.once('SIGTERM', () => {
+  process.once('SIGTERM', bye); console.log('準備關掉，等正在寫的寫完'); void app.rest(WAIT).then(n => { if (n) console.log(`${n} 份沒等到，不算他們的次數`); return calm(); });
 });
 // 漏接的錯誤記下來就好。整個倒掉的話，大家正在寫的都會斷
 process.on('unhandledRejection', e => console.error('[server]', e));

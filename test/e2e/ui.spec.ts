@@ -13,6 +13,9 @@ test('上一頁回首頁、下一頁再進去；網址存起來，換個分頁�
   const deep = await page.evaluate(() => history.length); await fresh(page); await page.locator('#list .open').first().click(); await expect(cards(page)).toHaveCount(9); await fresh(page); expect(await page.evaluate(() => history.length)).toBe(deep); expect(page.url()).toBe(HOME);
   const q = await context.newPage(); await quiet(q); await q.goto(link); await expect(cards(q)).toHaveCount(9); await q.goto(HOME + '#trip=nope123'); await expect(q.locator('.sheet .lead')).toHaveText('登入才看得到這份行程。'); await q.keyboard.press('Escape'); await expect(q.locator('.home')).toBeVisible(); expect(q.url()).toBe(HOME); await q.close();
 });
+test('程式載不下來：幾秒後講怎麼辦，不是一直空白；正常打開看不到那句話', async ({ browser, page }) => {
+  await expect(page.locator('.late')).toHaveCount(0); const c = await browser.newContext({ serviceWorkers: 'block' }), p = await c.newPage(); await p.route('**/assets/*.js', r => r.abort()); await p.goto(HOME); await expect(p.locator('.late')).toBeHidden(); await expect(p.locator('.late')).toBeVisible({ timeout: 8000 }); await expect(p.locator('.late')).toContainText('重新整理'); await c.close();
+});
 test('隱私權、條款從首頁點得到，手機上沒有東西跑出去；用到的套件和授權看得到，中文沒有變亂碼', async ({ page }) => {
   const errors = await quiet(page); for (const [name, says] of [['隱私權', '會送到哪裡'], ['使用條款', 'AI 會寫錯']] as const) {
     await page.goto(HOME); await page.getByRole('link', { name, exact: true }).click(); await expect(page.getByRole('heading', { name, exact: true })).toBeVisible(); await expect(page.getByRole('heading', { name: says })).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
