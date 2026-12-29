@@ -8,6 +8,7 @@ import { join } from 'node:path';
 export default defineConfig({
   testDir: 'test/e2e', timeout: 60_000, reporter: 'list', fullyParallel: false, workers: 1,
   use: { channel: process.env.PW_CHANNEL, viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, timezoneId: 'Asia/Taipei', // 「現在在哪一站」看的是手機的時間
+    contextOptions: { reducedMotion: 'reduce' }, // 面板不用等它滑完；動畫自己有一條測試，在 ui.spec.ts
     // 系統沒設語系時，Chrome 會把中文檔名換成 download
     launchOptions: { env: { ...process.env as Record<string, string>, LC_ALL: 'C.UTF-8' } } },
   webServer: [

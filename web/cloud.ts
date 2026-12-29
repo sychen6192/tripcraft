@@ -19,8 +19,9 @@ export const cloud = { get me() { return state.me; }, get conf() { return state.
 /** 這個分頁的代號：自己送出去的修改，廣播時不用再收一次 */
 export const cid = Math.random().toString(36).slice(2), key = () => cid + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export class Failed extends Error { status: number; code: string; constructor(m: string, status: number, code = '') { super(m); this.status = status; this.code = code; } }
-export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const r = await fetch('./api/' + path, { method, credentials: 'same-origin', ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Failed('連不上，檢查網路再試', 0); });
+export async function api<T = any>(path: string, method = 'GET', body?: unknown, /** 頁面關掉也要送到 */ keepalive = false): Promise<T> {
+  // 等太久就當作連不上，不要讓按鈕一直轉
+  const r = await fetch('./api/' + path, { method, credentials: 'same-origin', keepalive, signal: AbortSignal.timeout?.(30_000), ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Failed('連不上，檢查網路再試', 0); });
   const j = await r.json().catch(() => null); if (!r.ok) throw new Failed(j?.error ?? SAY[j?.code] ?? (r.status === 429 ? '試太多次了，等一分鐘再來' : j?.message) ?? '伺服器出錯了，等一下再試', r.status, j?.code); return j;
 }
 const SAY: Record<string, string> = {
@@ -57,13 +58,15 @@ export async function erase() { await api('me', 'DELETE'); await leave(); }
 export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); if (state.me) books.left(state.me.id); ls.del(ME); set({ me: null, auto: false }); }
 
 // —— 對一次雲端：比較新的拿下來，還沒上去的送上去 ——
-const GONE = 'tpw:gone', gone = (): string[] => { try { return JSON.parse(ls.get(GONE) ?? '[]'); } catch { return []; } };
+const GONE = 'tpw:gone', gone = (): string[] => { try { return JSON.parse(ls.get(GONE) ?? '[]'); } catch { return []; } }, regone = (ids: string[]) => (ids.length ? ls.set(GONE, JSON.stringify([...new Set(ids)])) : ls.del(GONE));
+/** 刪雲端的那份。先記著再刪：刪到一半頁面被關掉、或連不上，下次打開會接著刪 */
+const wipe = (id: string) => { regone([...gone(), id]); return api('trips/' + id, 'DELETE', undefined, true).catch(e => { if (e.status !== 404) throw e; }).then(() => regone(gone().filter(x => x !== id))); };
 let pulling: Promise<number> | null = null;
 /** 回傳這次新傳上去幾份 */
 export const pull = () => (pulling ??= sync().finally(() => { pulling = null; }));
 async function sync(): Promise<number> {
   if (!state.me) return 0; const mine = store.all(), open = Live.open;
-  for (const id of gone()) await api('trips/' + id, 'DELETE').catch(e => { if (e.status !== 404) throw e; }); ls.del(GONE);
+  for (const id of gone()) await wipe(id);
   // 離線時改的，先補上去
   for (const r of mine) if (r.rev && r.pending?.length && r.id !== open?.id) await send(r).catch(e => { if (e.status === 0) throw e; store.put({ ...r, pending: [] }); });
   const known = Object.fromEntries(store.all().filter(r => r.rev).map(r => [r.id, [r.rev!, r.chatAt ?? 0]]));
@@ -95,9 +98,8 @@ async function upload(r: Rec) {
   if (r.messages.length) chatAt = (await api<{ at: number }>(`trips/${r.id}/chat`, 'PUT', { messages: r.messages, chips: r.chips }).catch(() => ({ at: 0 }))).at;
   store.put({ ...store.get(r.id)!, rev, chatAt, role: 'owner', by: '', others: 0 }); await books.created(r.id).catch(() => {}); return rev;
 }
-/** 刪掉。連不上就記著，下次再刪 */
 const erasing = new Map<string, Promise<unknown>>();
-hooks.erase = id => { if (state.me) erasing.set(id, api('trips/' + id, 'DELETE').catch(e => { if (e.status === 0) ls.set(GONE, JSON.stringify([...gone(), id])); }).finally(() => erasing.delete(id))); };
+hooks.erase = id => { if (state.me) erasing.set(id, wipe(id).catch(() => {}).finally(() => erasing.delete(id))); };
 
 export interface Hear { trip(t: Trip, by?: string): void; /** 自己在別台裝置上聊的 */ chat(m: Msg[], chips: string[]): void; people(p: Person[]): void; busy(name: string): void; gone(): void; /** 別人記了帳 */ money(by: string, rows: unknown[]): void }
 /** 開著的那一份：自己的修改馬上生效、背景送出；別人的修改進來就疊在底下，再把還沒送出的重套一次 */

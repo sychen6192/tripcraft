@@ -2,7 +2,7 @@
 //   npm run user                        列出所有人
 //   npm run user -- link a@b.co         給他一個登入連結，一天內有效。沒設定寄信、或他收不到信的時候用
 //   npm run user -- email a@b.co c@d.co 換信箱
-//   npm run user -- remove a@b.co       刪掉帳號和他的行程，跟自己在選單裡按「刪除帳號」一樣
+//   npm run user -- remove a@b.co       刪掉帳號和他的行程，跟自己在畫面上按「刪除帳號」一樣
 import { makeAuth } from './auth.ts';
 import { config } from './config.ts';
 import { openDB } from './db.ts';

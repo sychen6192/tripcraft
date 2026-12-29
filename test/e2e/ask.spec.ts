@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ask, cards, device, HOME, idle, quiet, signUp, stored, tab } from './helpers.ts';
+import { ask, cards, device, fresh, HOME, idle, quiet, signUp, stored, tab } from './helpers.ts';
 
 // 先問再排：說一句話，先把日期、人數、步調問完才動手
 const quiz = (p: Page) => p.locator('.quiz'), of = (p: Page, q: string) => quiz(p).getByRole('group', { name: q, exact: true }), chip = (p: Page, q: string, name: string) => of(p, q).getByRole('button', { name, exact: true }), go = (p: Page) => quiz(p).getByRole('button', { name: '開始排' }).click();
@@ -24,21 +24,27 @@ test('已經講過的不再問；用打字回答也行；問問題的時候卡�
   await ask(page, '你會做什麼？'); await idle(page); await expect(page.locator('.log')).toContainText('先說要去哪'); await expect(quiz(page)).toBeVisible(); expect(sent[0].trip).toBeNull();
   await ask(page, '3/12 出發，四個人'); await expect(quiz(page)).toHaveCount(0); await idle(page); expect(sent[1].trip).toEqual(expect.objectContaining({ startDate: expect.stringMatching(/-03-12$/), brief: { days: 3, people: 4, who: ['朋友'], pace: '輕鬆' } }));
   // 都講了、或說不用問，就不要攔他
-  await page.goto(HOME); await page.getByRole('button', { name: '我的行程' }).click(); await page.getByRole('button', { name: '排新的行程' }).click(); await ask(page, '台南三天，其他你決定'); await expect(page.locator('.wait')).toBeVisible(); await expect(quiz(page)).toHaveCount(0); expect(sent[2].trip.brief).toEqual({ days: 3, guess: true });
+  await fresh(page); await ask(page, '台南三天，其他你決定'); await expect(page.locator('.wait')).toBeVisible(); await expect(quiz(page)).toHaveCount(0); expect(sent[2].trip.brief).toEqual({ days: 3, guess: true });
 });
 test('一個都不選也能排；沒說去哪會再問一次；復原之後卡片還在，選過的也在', async ({ page }) => {
   const sent = watch(page); await page.goto(HOME); await ask(page, '幫我排行程'); expect((await labels(page))[0]).toBe('想去哪'); await ask(page, '兩個人，三天'); await expect(page.locator('.log')).toContainText('記下了。想去哪？'); expect(sent).toHaveLength(0); await expect(quiz(page)).toHaveCount(1);
   await of(page, '想去哪').getByRole('textbox').fill('台南'); await chip(page, '哪天出發', '還沒決定').click(); await expect(of(page, '哪天出發')).toContainText('先抓'); await go(page); await idle(page); await expect(page.locator('.log .user').last()).toContainText('去台南，日期還沒定，先抓'); expect(sent[0].trip.brief).toEqual({ days: 3, people: 2, guess: true });
   await page.getByRole('button', { name: '復原' }).click(); await expect(quiz(page)).toBeVisible(); await expect(of(page, '想去哪').getByRole('textbox')).toHaveValue('台南'); await go(page); await idle(page); expect(sent).toHaveLength(2);
 });
-test('問到一半重新整理：題目和選過的都還在', async ({ page }) => {
+test('問到一半重新整理、按到上一頁：題目和選過的都還在；天數打太多會講', async ({ page }) => {
   await page.goto(HOME); await ask(page, '我想去台南玩'); await chip(page, '幾天', '4').click(); await chip(page, '幾個人', '更多人').click(); await of(page, '幾個人').getByLabel('幾個人').fill('8'); await chip(page, '跟誰去', '同事').click(); await page.reload();
   await expect(chip(page, '幾天', '4')).toHaveAttribute('aria-pressed', 'true'); await expect(of(page, '幾個人').getByLabel('幾個人')).toHaveValue('8'); await expect(chip(page, '跟誰去', '同事')).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.log .user')).toHaveText('我想去台南玩');
+  await page.goBack(); await expect(page.locator('.home')).toBeVisible(); await expect(page.locator('#list')).toHaveCount(0); await page.goForward(); await expect(chip(page, '幾天', '4')).toHaveAttribute('aria-pressed', 'true'); await expect(chip(page, '跟誰去', '同事')).toHaveAttribute('aria-pressed', 'true');
+  await chip(page, '幾天', '更多天').click(); const days = of(page, '幾天').getByLabel('幾天'); await days.fill('60'); await expect(of(page, '幾天')).toContainText('最多 40 天'); await days.press('Enter'); await expect(days).toHaveValue('40');
 });
 test('條件只給一起編的人：分享頁、複製出去的都沒有', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); await ask(a.p, '台南三天，我老婆懷孕'); await go(a.p); await idle(a.p); await stored(a.p); await a.p.getByRole('button', { name: '分享', exact: true }).click(); await a.p.getByRole('button', { name: '產生連結' }).first().click();
   const url = await a.p.locator('.lk input').first().inputValue(), html = await (await a.p.request.get(url)).text(); expect(html).toContain('赤崁樓'); expect(html).not.toMatch(/懷孕|brief/);
   const copy = await a.p.request.get(`${HOME}api/copy/${url.split('/').pop()}`); expect((await copy.json()).trip.brief).toBeUndefined(); const mine = await a.p.evaluate(() => JSON.parse(localStorage[Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!]).trip.brief); expect(mine.care).toEqual(['懷孕']); await a.c.close();
+});
+test('題目全打開也只有對話那塊在捲：整頁不會被撐高，輸入框不會跑掉', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 }); await page.goto(HOME); await ask(page, '我想去台南玩'); await quiz(page).getByRole('button', { name: '交通、預算、想玩的' }).click(); await of(page, '要注意的').getByRole('textbox').fill('吃素');
+  expect(await page.evaluate(() => [document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollTop])).toEqual([0, 0]); await expect(page.locator('#msg')).toBeInViewport();
 });
 test('電腦、小螢幕：不會左右捲，鍵盤也能選', async ({ page }) => {
   for (const [width, height] of [[1280, 800], [320, 568]] as const) {

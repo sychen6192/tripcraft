@@ -42,6 +42,8 @@
 - `Tailscale-User-*` 標頭只在聽本機、而且不是從 Cloudflare 進來時才信。改 `auth.ts` 的 `who()` 時不要放寬。
 - `web/public/sw.js` 只接首頁和 `/t/` 的換頁。多一個自己的頁面不用動它；讓它接了，那一頁會被當成首頁存起來，離線打開就錯了。
 - app 自己的頁面有 CSP（`server/app.ts` 的 `OWN`），畫面要連新的網址就會被擋，先改那裡。
+- 網址只能經過 `web/where.ts` 改。它會記得首頁是不是墊在底下，自己呼叫 `history` 會讓上一頁跳錯地方。
+- 面板的 `useEffect` 不要直接回傳瀏覽器函式的結果（例如 `scrollIntoView`，新的 Chrome 會回一個 Promise），React 會把它當成收尾的函式來呼叫，整頁就壞了。
 - 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
 - `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
 

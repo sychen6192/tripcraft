@@ -9,7 +9,7 @@ import { saveFile } from './platform.ts';
 import { Share } from './Share.tsx';
 import { Sheet } from './Sheet.tsx';
 import { useStore } from './store.ts';
-import { Icon } from './ui.tsx';
+import { Icon, type Say } from './ui.tsx';
 
 export type Pop = '' | 'check' | 'out' | 'look';
 /** 檢查的結果，分成四種講：互相矛盾的、還缺的、查不到的、可以再看一下的 */
@@ -20,7 +20,7 @@ export function verdict(t: Trip | null) {
 /** 每種顏色叫什麼、在畫面上是哪個色（跟 shared/look.css 的主色同一組） */
 const COLORS: Record<string, [string, string]> = { ocean: ['藍', 'light-dark(#0066cc,#4aa8ff)'], forest: ['綠', 'light-dark(#1d7a34,#30db5b)'], sunset: ['橘', 'light-dark(#b84a00,#ffb340)'], blossom: ['粉', 'light-dark(#c4215a,#ff7a95)'], night: ['靛', 'light-dark(#5856d6,#a5a3ff)'], tea: ['棕', 'light-dark(#7f6545,#c2a27c)'] };
 
-export function Panels(p: { pop: Pop; set(x: Pop): void; id: string; trip: Trip; busy: boolean; example: boolean; canSave: boolean; onLogin(why: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast(s: string): void }) {
+export function Panels(p: { pop: Pop; set(x: Pop): void; id: string; trip: Trip; busy: boolean; example: boolean; canSave: boolean; onLogin(why: string): void; onEdit(op: Op): void; onAsk(s: string): void; toast: Say }) {
   const { trip, pop } = p, saved = useStore().list.find(r => r.id === p.id)?.rev, shut = () => p.set('');
   const save = async (f: string, d: string) => { const m = await saveFile(f, d); if (m) p.toast(m); };
 
@@ -33,7 +33,7 @@ export function Panels(p: { pop: Pop; set(x: Pop): void; id: string; trip: Trip;
     </Sheet>;
   }
   if (pop === 'out') return <Sheet title={__ARTIFACT__ ? '匯出' : '分享'} onClose={shut} corner>
-    {!__ARTIFACT__ && !p.example && <Share id={p.id} title={trip.title || '旅遊行程'} saved={!!saved} secret={!!trip.transport?.booked?.some((x: { code?: string }) => x.code)} onLogin={p.onLogin} toast={p.toast} />}
+    {!__ARTIFACT__ && !p.example && <Share id={p.id} title={trip.title || '旅遊行程'} saved={!!saved} secret={!!trip.transport?.booked?.some((x: { code?: string }) => x.code)} onLogin={p.onLogin} />}
     {p.canSave ? <ul className="rows files">
       <li><button type="button" className="open" onClick={() => void save(fileName(trip) + '.html', tripPage(trip))}><Icon n="down" /><span className="t">下載網頁檔</span></button></li>
       <li><button type="button" className="open" onClick={() => { const s = engine.buildICS(trip); if (s) void save(fileName(trip) + '.ics', s); else p.toast('行程裡還沒有時間'); }}><Icon n="cal" /><span className="t">下載行事曆</span></button></li>

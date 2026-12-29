@@ -36,9 +36,11 @@ function upgrade(r: any): Rec | null {
 }
 
 const all = new Map<string, Rec>();
-let cloud: Collection | null = null, snap = { list: [] as Rec[], cloud: false };
+let cloud: Collection | null = null, loaded = false, snap = { list: [] as Rec[], cloud: false, /** 有沒有雲端，已經問清楚了 */ loaded };
 const subs = new Set<() => void>();
-const changed = () => { snap = { list: [...all.values()].sort((a, b) => b.updatedAt - a.updatedAt), cloud: !!cloud }; subs.forEach(f => f()); };
+/** 剛刪掉、還能復原的，和它的計時器。畫面上看不到，但什麼都還沒動：雲端的、分享的連結、帳本都還在 */
+const bin = new Map<string, number>();
+const changed = () => { snap = { list: [...all.values()].filter(r => !bin.has(r.id)).sort((a, b) => b.updatedAt - a.updatedAt), cloud: !!cloud, loaded }; subs.forEach(f => f()); };
 const local = (id: string) => ls.set(KEY + id, JSON.stringify(all.get(id)));
 
 // 同一份文件一次只寫一筆；寫的途中又改了，就再寫最新的那份
@@ -58,6 +60,10 @@ const push = (id: string) => writeDoc(id, () => { const r = all.get(id); return 
 export const hooks: { /** 刪掉還在寫的那份：叫主機停 */ halt?: (run: string) => void; erase?: (id: string) => void; book?: (docs: any[]) => void; shut?: (id: string) => void } = {};
 export const store = {
   get: (id: string) => all.get(id),
+  /** 先收起來，過幾秒才真的刪。回傳的函式是反悔 */
+  toss(id: string) { const go = () => { if (bin.delete(id)) store.remove(id); }; clearTimeout(bin.get(id)); bin.set(id, window.setTimeout(go, 6500)); changed(); return () => { clearTimeout(bin.get(id)); if (bin.delete(id)) changed(); }; },
+  /** 人要走了，收起來的現在就刪。回傳有沒有刪到 */
+  sweep() { const ids = [...bin.keys()]; for (const id of ids) { clearTimeout(bin.get(id)); bin.delete(id); store.remove(id); } return ids.length > 0; },
   all: () => [...all.values()],
   /** 照原樣寫進這台裝置，不送雲端。cloud.ts 用 */
   put(r: Rec) { all.set(r.id, r); local(r.id); changed(); },
@@ -73,7 +79,8 @@ export const store = {
     const ok = local(r.id); push(r.id); changed(); return ok || !!cloud;
   },
   remove(id: string) { const had = all.get(id)?.rev, run = all.get(id)?.run; if (run) hooks.halt?.(run.id); this.drop(id); push(id); if (__ARTIFACT__) writeDoc(MONEY_DOC + id, () => null); if (had) hooks.erase?.(id); },
-  async load() {
+  load: () => store.open().finally(() => { loaded = true; changed(); }),
+  async open() {
     try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEY)) { const r = upgrade(parse(ls.get(k))); if (r) all.set(r.id, r); } } catch { /* 瀏覽器不給用 */ }
     changed();
     const col = await openCloud(); if (!col) return;

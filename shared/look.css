@@ -13,6 +13,7 @@ html[data-theme] {
   --pink: light-dark(#c4215a, #ff7a95); --teal: light-dark(#00748c, #5de6ff); --brown: light-dark(#7f6545, #c2a27c); --indigo: light-dark(#5856d6, #a5a3ff);
   --d1: var(--blue); --d2: var(--orange); --d3: var(--green); --d4: var(--purple); --d5: var(--pink); --d6: var(--teal); --d7: var(--brown);
   --radius: 18px; --radius-sm: 12px;
+  --more: calc(clamp(17px, 1rem, 28px) - 17px); /* 系統字調大了多少，沒調是 0。每個字級加上它，由 look.ts 換進去 */
 }
 html[data-theme="tea"] { --accent: var(--brown); --d1: var(--brown); --d2: var(--blue); --d3: var(--green); --d4: var(--orange); --d5: var(--purple); --d6: var(--teal); --d7: var(--pink); }
 html[data-theme="ocean"] { --accent: var(--blue); }
@@ -21,7 +22,8 @@ html[data-theme="sunset"] { --accent: var(--orange); --d1: var(--orange); --d2: 
 html[data-theme="night"] { --accent: var(--indigo); --d1: var(--indigo); --d4: var(--pink); --d5: var(--teal); --d6: var(--brown); --d7: var(--blue); }
 html[data-theme="blossom"] { --accent: var(--pink); --d1: var(--pink); --d2: var(--blue); --d4: var(--orange); --d5: var(--purple); }
 
-body { font: 400 17px/1.55 system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; -webkit-font-smoothing: antialiased; }
+body { font: 400 17px/1.55 system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; -webkit-font-smoothing: antialiased; text-wrap: pretty; }
+button, a, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--accent); border-radius: 8px; }
 .skip { padding: 10px 16px; }
 small, .fine { font-size: 14px; }
@@ -42,7 +44,9 @@ small, .fine { font-size: 14px; }
 .hero__kicker { order: 1; margin: 6px 0 0; color: var(--text-dim); font-size: 17px; font-weight: 400; letter-spacing: 0; }
 .hero__dates { order: 2; margin-top: 6px; font-size: 17px; font-weight: 600; }
 .hero__meta { order: 3; margin-top: 2px; color: var(--text-dim); }
-.now { order: 4; align-self: stretch; margin-top: 18px; padding: 12px 16px; border-radius: 14px; background: var(--bg-card); font-weight: 600; }
+/* 出發前只有一行倒數，跟在日期後面就好；旅途中有「現在在哪、接下來去哪」才用卡片 */
+.now { order: 4; margin-top: 0; padding: 0; background: none; color: var(--text-dim); font-size: 15px; font-weight: 400; }
+.now:has(a) { align-self: stretch; margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--bg-card); color: inherit; font-size: 17px; font-weight: 600; }
 .now a { min-height: 44px; color: var(--accent); }
 .hero__in > .btn, .hero__in > .acts { order: 5; }
 
@@ -62,6 +66,8 @@ small, .fine { font-size: 14px; }
 .ov__num { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
 .ov__num::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--day); }
 .ov__theme { font-weight: 600; }
+.ov__day a:active, .tick:active { background: var(--fill); }
+.ov__day a:focus-visible { outline-offset: -3px; border-radius: 16px; }
 .no { font-weight: 700; }
 .tick { border: 0; border-radius: 0; background: none; }
 .tick label { min-height: 56px; padding: 11px 16px; }

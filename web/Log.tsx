@@ -37,9 +37,12 @@ export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
   const n = p.messages.length;
   useEffect(() => { stick.current = true; }, [n]);
+  // 有新的字、輸入框長高、鍵盤跳出來，都要看得到最後一句。人自己往上捲了就不要拉回來；在問問題的時候也不拉，不然選了一題就跳到最底下
+  const asks = !!p.quiz, still = useRef(asks); still.current = asks;
+  const down = () => { const b = box.current; if (b && stick.current && !still.current) b.scrollTop = b.scrollHeight; };
   // 卡片比較高：從題目開頭看，不要一出來就捲到最底下
-  const asks = !!p.quiz; useEffect(() => { if (!asks) return; const b = box.current!, top = b.querySelector('.quiz')!.closest('li')!.previousElementSibling ?? b; b.scrollTop += top.getBoundingClientRect().top - b.getBoundingClientRect().top - 14; if (matchMedia('(pointer:coarse)').matches) (document.activeElement as HTMLElement | null)?.blur(); }, [asks, n]);
-  useEffect(() => { const b = box.current!; if (stick.current && !asks) b.scrollTop = b.scrollHeight; });
+  useEffect(() => { if (!asks) return; const b = box.current!, top = b.querySelector('.quiz')!.closest('li')!.previousElementSibling ?? b; b.scrollTop += top.getBoundingClientRect().top - b.getBoundingClientRect().top - 14; if (matchMedia('(pointer:coarse)').matches) (document.activeElement as HTMLElement | null)?.blur(); }, [asks, n]);
+  useEffect(down); useEffect(() => { const o = new ResizeObserver(down); o.observe(box.current!); return () => o.disconnect(); }, []);
   const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
   const gone = (m: Msg) => doubtOf(m).filter(x => p.doubt.includes(x)), warn = (a: string[]) => a.length > 0 && `查不到${a.map(x => `「${x}」`).join('')}。可能是小店沒登記，也可能是 AI 記錯，去之前先確認。`;

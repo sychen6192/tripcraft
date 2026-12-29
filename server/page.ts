@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { engine } from '../shared/engine.ts';
-import { dress } from '../shared/look.ts';
+import { bigger, dress, ROOT } from '../shared/look.ts';
 import type { Trip } from '../shared/trip.ts';
 
 const read = (f: string) => readFileSync(new URL('../skill/' + f, import.meta.url), 'utf8');
@@ -28,6 +28,6 @@ export function tripPage(t: Trip, o: { rev: number; url: string; cover: string; 
   const foot = `${BAR}<aside class="tc" aria-label="TripCraft"><button type="button" id="tc-go" hidden>有更新，看最新的</button>${o.copy ? `<a href="${esc(o.copy)}">複製一份來改</a>` : ''}</aside>${WATCH(etag(o.rev))}`;
   return engine.buildHTML(TEMPLATE, t, SCRIPT, VERSION).replace(/<link rel="icon"[^>]*>\n?/, '').replace('</head>', () => head + '\n</head>').replace(/<\/body>(?![\s\S]*<\/body>)/, () => foot + '\n</body>');
 }
-/** 只有字的頁面。顏色跟 web/styles.css 同一組 */
-export const plain = (title: string, body: string, css = '') => `<!DOCTYPE html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>:root{color-scheme:light dark}body{margin:0 auto;padding:0 24px;font:17px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;background:#fff;color:#1d1d1f}h1{margin:0;font-size:28px;line-height:1.3}p{margin:10px 0 0}a{color:#06c}.dim{color:#68686d}@media(prefers-color-scheme:dark){body{background:#000;color:#f5f5f7}a{color:#4aa8ff}.dim{color:#a1a1a6}}${css}</style>${body}</html>`;
+/** 只有字的頁面。顏色跟 web/styles.css 同一組，字的大小跟著系統 */
+export const plain = (title: string, body: string, css = '') => `<!DOCTYPE html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${ROOT}:root{color-scheme:light dark;--more:calc(clamp(17px,1rem,28px) - 17px)}${bigger(`body{margin:0 auto;padding:0 24px;font:400 17px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;background:#fff;color:#1d1d1f}h1{margin:0;font-size:28px;line-height:1.3}p{margin:10px 0 0}a{color:#06c}.dim{color:#68686d}@media(prefers-color-scheme:dark){body{background:#000;color:#f5f5f7}a{color:#4aa8ff}.dim{color:#a1a1a6}}${css}`)}</style>${body}</html>`;
 export const GONE = plain('這個連結不能用了', '<h1>這個連結不能用了</h1><p class="dim">分享的人可能收回了連結，或刪掉了行程。跟他要一個新的。</p>', 'body{max-width:26em;margin-top:24vh;text-align:center}').replace('<title>', '<meta name="robots" content="noindex"><title>');

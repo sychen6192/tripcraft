@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { again, ask, cards, device, fresh, HOME, idle, plan, quiet, setDate, tab, wobbly } from './helpers.ts';
+import { again, ask, cards, device, erase, fresh, HOME, idle, plan, quiet, setDate, tab, wobbly } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => { await quiet(page); await page.goto('http://127.0.0.1:8899/'); });
 
@@ -31,10 +31,10 @@ test('指定某一站、復原、停止', async ({ page }) => {
   await plan(page); await idle(page); await tab(page, '行程');
   await page.locator('.stop').getByRole('button', { name: '請 AI 改' }).nth(3).click(); await expect(page.locator('.pick')).toContainText('第 2 天的「安平古堡」');
   await page.getByRole('button', { name: '復原' }).click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(0);
-  await page.getByRole('button', { name: '開新行程' }).click(); await plan(page); await tab(page, '行程'); await expect(cards(page).first()).toBeVisible(); await tab(page, '對話');
+  await fresh(page); await plan(page, '花蓮'); await tab(page, '行程'); await expect(cards(page).first()).toBeVisible(); await tab(page, '對話');
   await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText('改了');
 });
-test('電腦：面板點旁邊就關；復原到空行程，分享收起來、換成開新行程', async ({ page }) => {
+test('電腦：面板點旁邊就關；復原到空行程，分享收起來', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await plan(page); await idle(page);
   await page.getByRole('button', { name: '分享', exact: true }).click(); await expect(page.locator('.sheet.corner')).toBeVisible(); await page.mouse.click(500, 500); await expect(page.locator('.sheet')).toHaveCount(0);
   await page.getByRole('button', { name: '復原' }).click(); await expect(page.getByRole('button', { name: '分享', exact: true })).toHaveCount(0); await expect(page.locator('#msg')).toBeVisible(); await expect(cards(page)).toHaveCount(0); await expect(page.locator('.blank')).toBeVisible();
@@ -47,8 +47,7 @@ test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', as
   await page.keyboard.press('Escape'); await setDate(page, '2027-03-15'); await expect(page.locator('.act.err')).toContainText('衝突');
   await again(page); await expect(page.locator('.home .open', { hasText: '2027/03/15' })).toBeVisible();
   await page.locator('#file').setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: readFileSync(await html.path()) }); await expect(cards(page)).toHaveCount(9);
-  await page.getByRole('button', { name: '我的行程' }).click(); await expect(page.locator('#list .open')).toHaveCount(2);
-  await page.locator('#list .icon').first().click(); await page.getByRole('button', { name: '確定刪除' }).click(); await expect(page.locator('.home .open', { hasText: '台南' }).first()).toBeVisible();
+  await fresh(page); await expect(page.locator('#list .open')).toHaveCount(2); await erase(page); await expect(page.locator('.toast')).toContainText('刪掉「台南 3 天 2 夜」了'); await expect(page.locator('#list .open')).toHaveCount(1);
 });
 test('旅途中：首頁排最前面、標出第幾天；打開直接翻到今天，上面那排也標出來', async ({ browser }) => {
   const { p, c, errors } = await device(browser, HOME, undefined, '2027-03-05T14:20:00+08:00'); await p.locator('#file').setInputFiles('skill/samples/okinawa-4d3n.trip.json');
@@ -89,8 +88,8 @@ test('排到一半去看別的：首頁看得到還在寫、寫好了，點進�
   await expect(page.locator('.home .open').first()).toContainText('寫好了', { timeout: 40_000 }); await page.locator('.home .open').first().click(); await whole(page);
   await again(page);
   // 還在寫就刪掉：主機也停下來
-  const run = page.waitForRequest(r => r.url().endsWith('/api/chat')); await plan(page, '花蓮'); const { run: id } = (await run).postDataJSON(); await expect(page.locator('.grow .done').first()).toBeVisible(); await page.getByRole('button', { name: '我的行程' }).click(); await page.locator('#list .icon').first().click(); await page.getByRole('button', { name: '確定刪除' }).click(); await expect(page.locator('.home')).toBeVisible();
-  await expect.poll(async () => (await (await page.request.get(`${HOME}api/chat/${id}/state`)).json()).done).toBe(true); expect(await left(page)).toBe(0);
+  const run = page.waitForRequest(r => r.url().endsWith('/api/chat')); await plan(page, '花蓮'); const { run: id } = (await run).postDataJSON(); await expect(page.locator('.grow .done').first()).toBeVisible(); await fresh(page); const halt = page.waitForRequest(r => r.method() === 'DELETE' && r.url().endsWith('/api/chat/' + id)); await erase(page); await expect(page.locator('#list .open')).toHaveCount(1);
+  await halt; await expect.poll(async () => (await (await page.request.get(`${HOME}api/chat/${id}/state`)).json()).done).toBe(true); expect(await left(page)).toBe(0);
 });
 test('排到一半斷線：不會跳錯誤，連上了就從斷掉的地方接著寫', async ({ page }) => {
   const net = await wobbly(); await page.goto(net.url); await plan(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓');
@@ -105,5 +104,5 @@ test('手機切出去太久，回來的連線是死的：自己重接，不用�
 });
 test('按停止就真的停，重新整理也不會自己又寫起來；只問問題不會留下空的行程', async ({ page }) => {
   await plan(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); await page.getByRole('button', { name: '停止' }).click(); await idle(page); expect(await left(page)).toBe(0); await page.reload(); await expect(page.locator('.did')).toBeVisible(); await expect(page.locator('.wait')).toHaveCount(0); await again(page);
-  await expect(page.locator('.home .open').first()).toContainText('台南 3 天 2 夜'); await expect(page.locator('.home .soon', { hasText: '寫' })).toHaveCount(0); await fresh(page); await ask(page, '你會做什麼？'); await idle(page); await expect(page.locator('.log .bot').last()).toContainText('先說要去哪'); const n = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length); expect(n).toBe(1);
+  await expect(page.locator('.home .open').first()).toContainText('台南 3 天 2 夜'); await expect(page.locator('.home .soon', { hasText: '寫' })).toHaveCount(0); await ask(page, '你會做什麼？'); await idle(page); await expect(page.locator('.log .bot').last()).toContainText('先說要去哪'); const n = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length); expect(n).toBe(1);
 });

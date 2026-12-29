@@ -13,12 +13,14 @@ const done = { enterKeyHint: 'done', onKeyDown: (e: React.KeyboardEvent<HTMLInpu
 
 /** 1 到 5 直接點，再多的自己打 */
 function Count(p: { label: string; unit: string; max: number; value?: number; set(n?: number): void }) {
-  const [more, setMore] = useState((p.value ?? 0) > 5);
-  return <div className="picks">
-    {[1, 2, 3, 4, 5].map(n => <Chip key={n} on={!more && p.value === n} pick={() => { setMore(false); p.set(!more && p.value === n ? undefined : n); }}>{n}</Chip>)}
-    {more ? <label className="chip in num"><input {...done} autoFocus={!p.value} inputMode="numeric" maxLength={2} aria-label={p.label} defaultValue={p.value} onChange={e => { const n = Number(e.target.value.normalize('NFKC')); p.set(Number.isInteger(n) && n > 0 && n <= p.max ? n : undefined); }} />{p.unit}</label>
+  const [more, setMore] = useState((p.value ?? 0) > 5), [over, setOver] = useState(false);
+  /** 打太多就用最多的那個數，在底下講；離開那一格時字也換過來 */
+  const type = (s: string) => { const n = Number(s.normalize('NFKC')); setOver(n > p.max); p.set(Number.isInteger(n) && n > 0 ? Math.min(n, p.max) : undefined); };
+  return <><div className="picks">
+    {[1, 2, 3, 4, 5].map(n => <Chip key={n} on={!more && p.value === n} pick={() => { setMore(false); setOver(false); p.set(!more && p.value === n ? undefined : n); }}>{n}</Chip>)}
+    {more ? <label className="chip in num"><input {...done} autoFocus={!p.value} inputMode="numeric" maxLength={2} aria-label={p.label} defaultValue={p.value} onChange={e => type(e.target.value)} onBlur={e => { e.target.value = String(p.value ?? ''); }} />{p.unit}</label>
       : <button type="button" className="chip add" aria-label={`更多${p.unit}`} onClick={() => { setMore(true); p.set(undefined); }}>更多</button>}
-  </div>;
+  </div>{over && <p className="hint" role="status">最多 {p.max} {p.unit}</p>}</>;
 }
 type Part<T extends Brief> = { b: T; set(b: T): void };
 /** 幾個人、跟誰。一個人去就不用問跟誰；只點了另一半，人數就是兩個 */
