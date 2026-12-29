@@ -13,6 +13,8 @@ const two = (n: number) => String(n).padStart(2, '0'), uniq = (a: string[]) => [
 const dow = (iso: string) => (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7;
 /** 3/12（五） */
 export const short = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8)}（${'一二三四五六日'[dow(iso)]}）`;
+/** 離今天半年以上的加上年份，不然同一個日子會有兩個 */
+export const dated = (iso: string, today: string) => (Math.abs(Date.parse(iso) - Date.parse(today)) > 183 * 864e5 ? iso.slice(0, 4) + '/' : '') + short(iso);
 
 // —— 日期 ——
 /** 農曆的節日。瀏覽器內建的農曆在新月剛好落在半夜的年份會差一天（2027 年初一），所以寫成表 */
@@ -247,8 +249,8 @@ const about = (h: Heard, day?: string) => [h.where && (day ? `去${h.where}` : h
 export const gist = (h: Heard) => about(h);
 /** 填完那張卡，替他說出來的那句話。day 是最後要用的出發日 */
 export const says = (h: Heard, day: string) => [h.where === undefined && '地點你推薦', ...about(h, day)].filter(Boolean).join('，') + '。' + (h.days && h.people && h.pace ? '' : '其他你決定。');
-/** 開始排之前先記進行程的：條件和出發日。沒挑日子就先抓一天 */
-export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [{ set: 'brief', value: { ...b, ...(!start && { guess: true, ...(when && { when }) }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
+/** 開始排之前先記進行程的：名稱、條件和出發日。沒挑日子就先抓一天。名稱先照他說的地方和天數取，還沒排好的時候才不會是「未命名行程」，模型之後可以改 */
+export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [...(where ? [{ set: 'title', value: where + (h.days ? ` ${h.days} 天${h.days > 1 ? ` ${h.days - 1} 夜` : ''}` : '') }] : []), { set: 'brief', value: { ...b, ...(!start && { guess: true, ...(when && { when }) }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
 /** 後來說的蓋過前面說的 */
 export function merge(a: Heard, b: Heard): Heard {
   const x: Heard = { ...a, ...b }, both = (k: 'like' | 'care') => { if (a[k] && b[k]) x[k] = uniq([...a[k], ...b[k]]); }; both('like'); both('care');

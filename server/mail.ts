@@ -7,9 +7,9 @@ const post = m && createTransport({ host: m.host, port: m.port, secure: m.port =
 export const canMail = !!post;
 
 const TEXT = (code: string, link: string) => `${link ? `按這裡登入：\n${link}\n\n或輸入 ${code}` : `在登入畫面輸入 ${code}`}\n\n15 分鐘內有效。不是你要登入的話，不用理它。\n`;
-const HTML = (code: string, link: string) => `<div style="max-width:420px;margin:0 auto;padding:32px 20px;font:16px/1.6 -apple-system,BlinkMacSystemFont,'PingFang TC','Microsoft JhengHei',sans-serif;color:#1d1d1f">
-${link ? `<p style="margin:0 0 24px"><a href="${link}" style="display:inline-block;padding:12px 28px;border-radius:999px;background:#0071e3;color:#ffffff;text-decoration:none;font-weight:600">登入 TripCraft</a></p>\n` : ''}<p style="margin:0 0 24px">${link ? '或輸入' : '在登入畫面輸入'}<br><b style="font-size:28px;letter-spacing:4px">${code}</b></p>
-<p style="margin:0;font-size:13px;color:#6e6e73">15 分鐘內有效。不是你要登入的話，不用理它。</p>
+const HTML = (code: string, link: string) => `<div style="max-width:420px;margin:0 auto;padding:32px 20px;font:16px/1.6 -apple-system,BlinkMacSystemFont,'PingFang TC','Microsoft JhengHei',sans-serif;color:#000000">
+${link ? `<p style="margin:0 0 24px"><a href="${link}" style="display:inline-block;padding:12px 28px;border-radius:999px;background:#006ff5;color:#ffffff;text-decoration:none;font-weight:600">登入 TripCraft</a></p>\n` : ''}<p style="margin:0 0 24px">${link ? '或輸入' : '在登入畫面輸入'}<br><b style="font-size:28px;letter-spacing:4px">${code}</b></p>
+<p style="margin:0;font-size:13px;color:#6c6c70">15 分鐘內有效。不是你要登入的話，不用理它。</p>
 </div>`;
 /** link 是空的就只寄數字 */
 export const sendLogin = (to: string, code: string, link: string) => post!.sendMail({ from: m!.from, to, subject: `登入 TripCraft：${code}`, text: TEXT(code, link), html: HTML(code, link) });

@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { BASE, cash, CATS, costs, CUR, curName, curOf, guess, hints, nameOf, nowAt, people, rateRow, rateText, whenText, type Cat, type Cost, type Row, type Who } from '../shared/money.ts';
+import { dated } from '../shared/ask.ts';
+import { BASE, cash, CATS, costs, CUR, curName, curOf, divide, guess, hints, nameOf, nowAt, people, rateRow, rateText, whenText, type Cat, type Cost, type Row, type Who } from '../shared/money.ts';
 import { todayISO, validISO, type Trip } from '../shared/trip.ts';
 import { fillRates, newCard, put, rateFor } from './money.ts';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Icon, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Icon, Pick, PickWhen, Toggle, wrong, type Say } from './ui.tsx';
 
 /** 「12,600」「１２６００」都收 */
 export const toNum = (s: string) => { const v = Number(s.normalize('NFKC').replace(/[,\s]/g, '')); return s.trim() && isFinite(v) && v > 0 ? v : 0; };
-/** 加一個一起分帳的名字，不用有帳號 */
+/** 加一個一起分帳的名字，不用有帳號。是清單最後面的一列 */
 export function AddWho(p: { label: string; rows: Row[]; onAdd(w: Who): void }) {
   const [on, setOn] = useState(false), [name, setName] = useState(''), box = useRef<HTMLInputElement>(null);
   const go = () => { const v = name.trim().slice(0, 20); if (!v) return box.current?.focus(); const had = p.rows.find((r): r is Who => r.k === 'who' && r.name === v); p.onAdd(had ? { ...had, out: undefined } : { k: 'who', id: newCard('p'), name: v }); setName(''); setOn(false); };
-  if (!on) return <button type="button" className="chip add" onClick={() => setOn(true)}><Icon n="plus" />{p.label}</button>;
-  return <span className="chip in"><input ref={box} autoFocus enterKeyHint="done" autoComplete="off" aria-label="一起分帳的人的名字" placeholder="名字" maxLength={20} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} /><button type="button" onClick={go}>加入</button></span>;
+  if (!on) return <button type="button" className="open do" onClick={() => setOn(true)}><Dot n="plus" /><span className="t">{p.label}</span></button>;
+  return <span className="fr in"><input ref={box} autoFocus enterKeyHint="done" autoComplete="off" aria-label="一起分帳的人的名字" placeholder="名字" maxLength={20} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} /><button type="button" onClick={go}>加入</button></span>;
 }
 
 /** 記一筆，或改一筆 */
@@ -39,23 +40,28 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
     const r = money === BASE ? 1 : rate; put(p.id, { k: 'cost', id: c?.id ?? newCard(), name: name.trim() || CATS[kind], amt: n, cur: money, rate: r, date, cat: kind, by: mine ? me : by, to: mine ? [me] : to, ...(split && { parts: split }), ...(mine && { mine: true as const }), at: c?.at ?? Date.now() });
     if (r === null) void fillRates(p.id); p.toast(c ? '改好了' : '記好了'); p.onClose();
   };
-  const pick = (k: string, on: boolean, label: string, f: () => void, at?: string) => <button key={k} type="button" className="chip" data-at={at} aria-pressed={on} onClick={f}>{label}</button>;
-  return <Sheet title={c ? '改這筆' : '記一筆'} onClose={p.onClose} wide dirty={filled !== was.current} go={{ form: 'spend', label: c ? '存起來' : '記下來' }}><form id="spend" ref={form} className="form spend" onSubmit={save} noValidate>
-    <div><div className="amt"><select aria-label="幣別" value={money} onChange={e => setCur(e.target.value)}>{[...new Set([money, curOf(p.trip, date), BASE, ...Object.keys(CUR)])].map(k => <option key={k} value={k}>{curName(k)}</option>)}</select>
+  // 每個人要出多少，照帳本的算法先算給他看
+  const each = !mine && !parts && n && rate ? divide(Math.round(n * rate), to, by) : null, half = (on: boolean, label: string, icon: 'people' | 'lock') => <button type="button" aria-pressed={mine === on} onClick={() => setMine(on)}><Icon n={icon} />{label}</button>;
+  return <Sheet title={c ? '改這筆' : '記一筆'} onClose={p.onClose} dirty={filled !== was.current} go={{ form: 'spend', label: c ? '完成' : '記下來' }}><form id="spend" ref={form} className="form" onSubmit={save} noValidate>
+    <div><div className="rows amt"><label className="cur"><span aria-hidden="true">{curName(money)}</span><Icon n="updown" /><select aria-label="幣別" value={money} onChange={e => setCur(e.target.value)}>{[...new Set([money, curOf(p.trip, date), BASE, ...Object.keys(CUR)])].map(k => <option key={k} value={k}>{curName(k)}</option>)}</select></label>
       <input data-first data-at="amt" aria-label="金額" inputMode={CUR[money]?.[2] ? 'decimal' : 'numeric'} enterKeyHint="next" autoComplete="off" placeholder="0" value={amt} onChange={e => { setAmt(e.target.value); ok(); }} {...wrong('sp-amt', say('amt'))} /></div>
       <Bad id="sp-amt" say={say('amt')} />
       {money !== BASE && <p className="hint">{rate ? `${n ? `約 ${cash(n * rate)}，` : ''}${cash(1, money)} = NT$${rateText(rate)}` : __ARTIFACT__ ? '還沒有匯率，記下來之後再填' : '還沒有匯率，連上網路會自動補'}</p>}</div>
-    <label>項目<input value={name} maxLength={60} autoComplete="off" enterKeyHint="done" placeholder="買了什麼" onFocus={e => e.target.select()} onChange={e => { setName(e.target.value); if (!picked) setCat(null); }} /></label>
-    {list.length > 0 && <div className="chips" role="group" aria-label="從行程帶入">{list.map(h => <button key={h.name} type="button" onClick={() => { setName(h.name); setCat(h.cat); }}>{h.name}</button>)}</div>}
-    {group && <div className="half" role="group" aria-label="這筆怎麼算"><button type="button" aria-pressed={!mine} onClick={() => setMine(false)}><Icon n="people" />一起分</button><button type="button" aria-pressed={mine} onClick={() => setMine(true)}><Icon n="lock" />自己的</button></div>}
-    {mine ? group ? <p className="hint">只有你看得到</p> : <div className="picks"><AddWho label="跟別人一起分" rows={rows} onAdd={add} /></div> : <>
-      <div className="field"><b>誰付的</b><div className="picks" role="group" aria-label="誰付的">{crew.map(w => pick(w.id, by === w.id, nameOf(rows, w.id, me), () => setBy(w.id)))}</div></div>
-      <div className="field"><b>誰要分</b><div className="picks" role="group" aria-label="誰要分" aria-describedby={say('to') ? 'sp-to' : undefined}>{crew.map((w, i) => pick(w.id, to.includes(w.id), nameOf(rows, w.id, me), () => { setTo(to.includes(w.id) ? to.filter(x => x !== w.id) : crew.map(x => x.id).filter(x => x === w.id || to.includes(x))); ok(); }, i ? undefined : 'to'))}<AddWho label="加人" rows={rows} onAdd={add} /></div><Bad id="sp-to" say={say('to')} />
-        {to.length > 1 && <button type="button" className="link" onClick={() => { setParts(parts ? null : {}); ok(); }}>{parts ? '改回平均分' : '每個人不一樣'}</button>}
-        {parts && to.length > 1 && <><div className="parts">{to.map((i, k) => <label key={i}>{nameOf(rows, i, me)}<input data-at={k ? undefined : 'parts'} {...wrong('sp-parts', say('parts'))} inputMode="decimal" enterKeyHint="done" autoComplete="off" value={parts[i] ?? ''} placeholder={empty.length === 1 && empty[0] === i && left > 0 ? String(left) : '0'} onChange={e => { setParts({ ...parts, [i]: e.target.value }); ok(); }} /></label>)}</div><Bad id="sp-parts" say={say('parts')} /></>}</div></>}
-    <div className="field"><b>分類</b><div className="picks" role="group" aria-label="分類">{(Object.keys(CATS) as Cat[]).map(k => <button key={k} type="button" className="chip" aria-pressed={kind === k} onClick={() => { setCat(k); setPicked(true); }}><Icon n={k} />{CATS[k]}</button>)}</div></div>
-    <div className="f"><label>哪一天<input type="date" data-at="date" value={date} onChange={e => { setDate(e.target.value); ok(); }} {...wrong('sp-date', say('date'))} /></label>{validISO(date) && <p className="hint">{whenText(p.trip, date)}</p>}<Bad id="sp-date" say={say('date')} /></div>
-    <button className="btn main">{c ? '存起來' : '記下來'}</button>
-    {c && <button type="button" className="link del" onClick={() => { p.onDrop(c); p.onClose(); }}>刪掉這筆</button>}
+    <div><div className="rows">
+      <label className="fr"><span>項目</span><input value={name} maxLength={60} autoComplete="off" enterKeyHint="done" placeholder="買了什麼" onFocus={e => e.target.select()} onChange={e => { setName(e.target.value); if (!picked) setCat(null); }} /></label>
+      <Pick label="分類" text={<><Icon n={kind} />{CATS[kind]}</>} value={kind} onChange={e => { setCat(e.target.value as Cat); setPicked(true); }}>{(Object.keys(CATS) as Cat[]).map(k => <option key={k} value={k}>{CATS[k]}</option>)}</Pick>
+      <PickWhen label={<>哪一天{validISO(date) && <small>{whenText(p.trip, date).split('　').slice(0, -1).join('')}</small>}</>} text={validISO(date) ? dated(date, todayISO()) : '挑日期'} data-at="date" value={date} onChange={e => { setDate(e.target.value); ok(); }} {...wrong('sp-date', say('date'))} />
+    </div><Bad id="sp-date" say={say('date')} />
+      {list.length > 0 && <div className="chips" role="group" aria-label="從行程帶入">{list.map(h => <button key={h.name} type="button" onClick={() => { setName(h.name); setCat(h.cat); }}>{h.name}</button>)}</div>}</div>
+    {!group ? <div className="rows"><AddWho label="跟別人一起分" rows={rows} onAdd={add} /></div> : <>
+      <div><div className="half" role="group" aria-label="這筆怎麼算">{half(false, '一起分', 'people')}{half(true, '自己的', 'lock')}</div>{mine && <p className="hint">只有你看得到</p>}</div>
+      {!mine && <>
+        <div className="rows"><Pick label="誰付的" text={nameOf(rows, by, me)} value={by} onChange={e => setBy(e.target.value)}>{crew.map(w => <option key={w.id} value={w.id}>{nameOf(rows, w.id, me)}</option>)}</Pick>
+          {to.length > 1 && <Toggle label="每個人不一樣" checked={!!parts} onChange={e => { setParts(e.target.checked ? {} : null); ok(); }} />}</div>
+        <div><h3 id="sp-who">誰要分</h3><div className="rows" role="group" aria-labelledby="sp-who" aria-describedby={say('to') ? 'sp-to' : undefined}>{crew.map((w, i) => { const on = to.includes(w.id), who = nameOf(rows, w.id, me), k = to.indexOf(w.id); return <div key={w.id} className="fr">
+          <label className="ck"><input type="checkbox" data-at={i ? undefined : 'to'} checked={on} onChange={() => { setTo(on ? to.filter(x => x !== w.id) : crew.map(x => x.id).filter(x => x === w.id || to.includes(x))); ok(); }} /><Dot n={on ? 'on' : 'off'} /><span>{who}</span></label>
+          {on && parts && to.length > 1 ? <input className="part" aria-label={`${who}出多少`} data-at={k ? undefined : 'parts'} {...wrong('sp-parts', say('parts'))} inputMode="decimal" enterKeyHint="done" autoComplete="off" value={parts[w.id] ?? ''} placeholder={empty.length === 1 && empty[0] === w.id && left > 0 ? String(left) : '0'} onChange={e => { setParts({ ...parts, [w.id]: e.target.value }); ok(); }} /> : on && each && <span className="v">{cash(each.get(w.id) ?? 0)}</span>}</div>; })}
+          <AddWho label="加人" rows={rows} onAdd={add} /></div><Bad id="sp-to" say={say('to')} /><Bad id="sp-parts" say={say('parts')} /></div></>}</>}
+    {c && <div className="rows"><button type="button" className="open del" onClick={() => { p.onDrop(c); p.onClose(); }}>刪掉這筆</button></div>}
   </form></Sheet>;
 }

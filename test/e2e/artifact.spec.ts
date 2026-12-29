@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { again, ask, cards, days, fresh, idle, ops, plan, quiet, tab, trip } from './helpers.ts';
+import { again, ask, cards, days, done, fresh, idle, ops, plan, quiet, tab, trip } from './helpers.ts';
 
 type Reply = { text?: string; cut?: boolean; code?: string; sources?: { url: string; title: string }[]; ms?: number };
 /** 模擬 artifact 裡的 window.claude：照劇本串流回覆，存檔放在記憶體 */
@@ -60,12 +60,12 @@ test('排到一半去看別份：在背後寫完；頁面被關掉的話說沒�
 });
 test('自己加一站：這裡查不到座標，說的是「要補」不是「衝突」，按一下就請 AI 補', async ({ page }) => {
   await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('沒有衝突'); await page.getByRole('button', { name: '自己排' }).first().click();
-  await page.getByLabel('加一站').fill('神農街'); await page.getByRole('button', { name: '加進來' }).click(); await expect(page.locator('li.row')).toHaveCount(4); await page.getByRole('button', { name: '關閉' }).click();
+  await page.getByLabel('加一站').fill('神農街'); await page.getByRole('button', { name: '加進來' }).click(); await expect(page.locator('li.row')).toHaveCount(4); await done(page);
   await page.getByRole('button', { name: '1 處要補' }).click(); await expect(page.locator('.says li')).toHaveText(['第 1 天「神農街」還沒有地圖位置']);
   await script(page, { text: '補好了。' }); await page.getByRole('button', { name: '請 AI 補' }).click(); await idle(page); expect((await calls(page))[0].last).toContain('「神農街」還沒有地圖位置');
 });
 test('記帳：存在自己的雲端，換裝置還在；外幣自己填匯率；用講的也行', async ({ page }) => {
-  await page.locator('.home .open').first().click(); await tab(page, '記帳'); const row = (t: string) => page.locator('.day-c button', { hasText: t }), save = () => page.locator('.sheet .btn.main').click();
+  await page.locator('.home .open').first().click(); await tab(page, '記帳'); const row = (t: string) => page.locator('.day-c button', { hasText: t }), save = () => done(page);
   await page.getByRole('button', { name: '記一筆' }).click(); await page.getByLabel('金額').fill('120'); await page.getByLabel('項目').fill('碗粿'); await save(); await expect(row('碗粿')).toContainText('NT$120');
   await page.getByRole('button', { name: '記一筆' }).click(); await page.getByLabel('幣別').selectOption('JPY'); await page.getByLabel('金額').fill('1000'); await page.getByLabel('項目').fill('拉麵'); await expect(page.locator('.sheet .hint').first()).toContainText('還沒有匯率'); await save(); await expect(row('拉麵')).toContainText('還沒有匯率'); await page.getByRole('button', { name: '填匯率' }).click(); await page.getByLabel('¥1 等於幾元台幣').fill('0.21'); await save(); await expect(row('拉麵')).toContainText('NT$210');
   await tab(page, '對話'); await script(page, { text: '{"add":[{"name":"牛肉湯","amount":150,"currency":"台幣"}]}' }); await ask(page, '牛肉湯 150 台幣'); await idle(page); await expect(page.locator('.did.cost')).toContainText('記好了：牛肉湯 NT$150'); expect((await calls(page))[0].last).not.toContain('<trip-ops>');

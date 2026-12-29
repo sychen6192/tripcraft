@@ -5,7 +5,8 @@ import { todayISO, type Trip } from '../shared/trip.ts';
 import { samples } from './files.ts';
 import { progress } from './follow.ts';
 import { useStore, type Rec } from './store.ts';
-import { Icon } from './ui.tsx';
+import { useSwipe } from './swipe.ts';
+import { Dot, Icon } from './ui.tsx';
 
 export const PASTE = '這是我現有的行程，幫我整理成行程頁：\n';
 const ASKS = ['台南三天兩夜，想吃小吃，步調慢一點', '大阪五天四夜，第一次去，帶爸媽', '花蓮兩天一夜，自己開車'];
@@ -39,22 +40,21 @@ const FEW = 4;
 let was = { top: 0, all: false };
 /** composer：電腦上輸入框直接接在標題下面。note：清單底下要講的一句話 */
 export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec): void; onDrop(r: Rec): void; onImport(): void; note?: string; composer?: ReactNode }) {
-  const list = sorted(useStore().list), [edit, setEdit] = useState(false), [all, setAll] = useState(was.all), box = useRef<HTMLDivElement>(null);
+  const list = sorted(useStore().list), [edit, setEdit] = useState(false), [all, setAll] = useState(was.all), box = useRef<HTMLDivElement>(null), swipe = useSwipe<HTMLUListElement>();
   useLayoutEffect(() => { const b = box.current!; b.scrollTop = was.top; return () => { was.top = b.scrollTop; }; }, []); was.all = all;
   return <div className="home scroll-y" ref={box}><div className="page">
     <h1 tabIndex={-1}>這次想去哪？</h1>
     {p.composer}
     <div className="cols">
       {list.length > 0 && <section><div className="head"><h2>我的行程</h2><button className="link" type="button" onClick={() => setEdit(!edit)}>{edit ? '完成' : '編輯'}</button></div>
-        <ul className="rows" id="list">{(all || edit ? list : list.slice(0, FEW)).map(r => <li key={r.id}>{edit ? <><span className="open"><Row rec={r} /></span><button className="sure" type="button" aria-label={`${r.by ? '退出' : '刪除'}「${nameOf(r)}」`} onClick={() => p.onDrop(r)}>{r.by ? '退出' : '刪除'}</button></> : <Open rec={r} onOpen={p.onOpen} />}</li>)}
+        <ul className="rows" id="list" ref={swipe}>{(all || edit ? list : list.slice(0, FEW)).map(r => <li key={r.id}>{edit ? <><button className="icon minus" type="button" aria-label={`${r.by ? '退出' : '刪除'}「${nameOf(r)}」`} title={r.by ? '退出' : '刪除'} onClick={() => p.onDrop(r)}><Dot n="minus" /></button><span className="open"><Row rec={r} /></span></> : <><div className="slide"><Open rec={r} onOpen={p.onOpen} /></div><button className="wipe" type="button" tabIndex={-1} aria-hidden="true" onClick={() => p.onDrop(r)}>{r.by ? '退出' : '刪除'}</button></>}</li>)}
           {list.length > FEW && !all && !edit && <li><button className="open do" type="button" onClick={() => setAll(true)}><span className="t">全部 {list.length} 份</span></button></li>}</ul>
         {p.note && <p className="where">{p.note}</p>}</section>}
       <section><h2>可以這樣說</h2><ul className="rows asks">
         {ASKS.map(t => <li key={t}><button className="open" type="button" onClick={() => p.onAsk(t)}><span className="t">{t}</span><Icon n="send" /></button></li>)}
-        <li><button className="open" type="button" onClick={p.onPaste}><span className="t">貼上現成的行程</span><Icon n="write" /></button></li>
-      </ul></section>
-      <section><h2>範例</h2><ul className="rows">{examples.map((r, i) => <li key={r.id}><button className="open" type="button" onClick={() => p.onOpen(r)}><span className="t"><b>{r.trip!.title}</b><small>{samples[i].note}</small></span><Icon n="next" /></button></li>)}</ul>
-        <button className="link" type="button" onClick={p.onImport}>匯入行程檔</button></section>
+      </ul>
+        <ul className="rows"><li><button className="open do" type="button" onClick={p.onPaste}><span className="t">貼上現成的行程</span><Icon n="write" /></button></li><li><button className="open do" type="button" onClick={p.onImport}><span className="t">匯入行程檔</span><Icon n="file" /></button></li></ul></section>
+      <section><h2>範例</h2><ul className="rows">{examples.map((r, i) => <li key={r.id}><button className="open" type="button" onClick={() => p.onOpen(r)}><span className="t"><b>{r.trip!.title}</b><small>{samples[i].note}</small></span><Icon n="next" /></button></li>)}</ul></section>
     </div>
     {!__ARTIFACT__ && <p className="fine"><a className="link" href="./privacy">隱私權</a><a className="link" href="./terms">使用條款</a></p>}
   </div></div>;

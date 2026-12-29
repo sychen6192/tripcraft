@@ -7,21 +7,28 @@ import { engine } from '../shared/engine.ts';
 const read = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const lum = (h: string) => { const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
-const long = (h: string) => (h.length === 4 ? '#' + [...h.slice(1)].map(c => c + c).join('') : h.slice(0, 7));
+const long = (h: string) => (h.length === 4 ? '#' + [...h.slice(1)].map(c => c + c).join('') : h);
+/** 半透明的疊在底色上，看起來是什麼顏色 */
+const over = (top: string, under: string) => { const a = top.length === 9 ? parseInt(top.slice(7), 16) / 255 : 1; return '#' + [1, 3, 5].map(i => Math.round(parseInt(top.slice(i, i + 2), 16) * a + parseInt(under.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, '0')).join(''); };
 /** 一塊樣式裡的顏色，淺色和深色各一份 */
 function colors(css: string, sel: string, base: [Record<string, string>, Record<string, string>] = [{}, {}]) {
   const at = css.indexOf(sel + '{') >= 0 ? css.indexOf(sel + '{') : css.indexOf(sel + ' {'); assert.ok(at >= 0, sel); const body = css.slice(at, css.indexOf('}', at)), out = [{ ...base[0] }, { ...base[1] }];
   for (const [, k, v] of body.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) { const two = /^light-dark\(\s*(#\w+)\s*,\s*(#\w+)\s*\)$/.exec(v.trim()), one = /^#\w+$/.exec(v.trim()), ref = /^var\((--[\w-]+)\)$/.exec(v.trim()); for (const i of [0, 1]) { const c = two ? two[i + 1] : one ? one[0] : ref ? out[i][ref[1]] : ''; if (c) out[i][k] = long(c); } }
   return out as [Record<string, string>, Record<string, string>];
 }
-const check = (sets: [Record<string, string>, Record<string, string>], pairs: string[], min: number, where: string) => { for (const [i, c] of sets.entries()) for (const p of pairs) { const [a, b] = p.split(' ').map(k => (k[0] === '#' ? k : c['--' + k])), r = ratio(a, b); assert.ok(r >= min, `${where}${i ? '深色' : '淺色'} ${p}：${r.toFixed(2)}，要 ${min}`); } };
+/** 一對是「字 底」。底寫成 fill/card 就是灰底疊在卡片上 */
+const check = (sets: [Record<string, string>, Record<string, string>], pairs: string[], min: number, where: string) => { for (const [i, c] of sets.entries()) for (const p of pairs) { const get = (k: string) => (k[0] === '#' ? k : c['--' + k]), [a, b] = p.split(' '), base = b.split('/').reverse().reduce((under, k) => over(get(k), under), '#ffffff'), r = ratio(over(get(a), base), base); assert.ok(r >= min, `${where}${i ? '深色' : '淺色'} ${p}：${r.toFixed(2)}，要 ${min}`); } };
 
 test('外殼的顏色：字和底的對比都過 WCAG AA，輸入框的邊看得到', () => {
   const css = read('web/styles.css'), root = colors(css, ':root'), sheet = colors(css, '.sheet,.drop', root);
   for (const [set, where] of [[root, '外殼 '], [sheet, '面板 ']] as const) {
-    check(set, ['ink bg', 'ink ground', 'ink card', 'ink fill', 'dim bg', 'dim ground', 'dim card', 'dim fill', 'link bg', 'link ground', 'link card', 'link fill', 'red bg', 'red ground', 'red card', 'red fill', 'green ground', '#ffffff blue', '#ffffff #0068d1'], 4.5, where);
-    check(set, ['edge card', 'edge ground', 'edge bg'], 3, where);
+    check(set, [...['ground', 'card', 'fill/ground', 'fill/card'].map(b => 'ink ' + b), ...['ink', 'dim', 'link', 'red'].flatMap(a => [`${a} ground`, `${a} card`]), 'dim2 fill/ground', '#ffffff blue', '#ffffff #0066e0'], 4.5, where);
+    check(set, ['edge card', 'edge ground'], 3, where);
   }
+  // 標題列、對話、分頁列只在外面有；灰底的小按鈕只放在白底和卡片上
+  check(root, ['ink bg', 'ink fill/bg', 'dim bg', 'link bg', 'red bg', 'green bg', 'green ground', 'dim soft', 'link soft', 'ink fill/soft', 'dim chrome', 'link chrome', 'link fill/bg', 'link fill/card'], 4.5, '外殼 '); check(root, ['edge bg', ...['food', 'ride', 'stay', 'fun', 'shop', 'other', 'paid'].map(k => '#ffffff c-' + k)], 3, '外殼 ');
+  // 設定裡開了「增加對比」就更深
+  const [, more, moreSheet] = css.split('prefers-contrast:more'), high = colors(more, ':root', root), highSheet = colors(moreSheet, '.sheet,.drop', sheet); check(high, ['dim ground', 'dim card', 'link ground', 'link card', 'red ground', 'red card'], 7, '增加對比 '); check(highSheet, ['dim ground', 'dim card', 'link card', 'red card'], 7, '增加對比 面板 ');
   // 提示是反過來的：淺色時黑底、深色時白底，上面那顆「復原」也要看得清楚
   const [bg, , on] = [...css.slice(css.indexOf('.toast{')).matchAll(/light-dark\((#\w+),(#\w+)\)/g)].map(m => [long(m[1]), long(m[2])]); for (const i of [0, 1]) assert.ok(ratio(bg[i], on[i]) >= 4.5, `提示上的復原 ${ratio(bg[i], on[i]).toFixed(2)}`);
 });
@@ -36,6 +43,6 @@ test('行程頁的顏色：六種主色、每天的號碼，深淺色都過 WCAG
 });
 test('舊手機看不懂 light-dark() 時，有一份只有淺色的可以用；套不上去要報錯，不能默默變回原樣', () => {
   const css = read('shared/look.css'), all = withFallback(css), old = all.slice(all.indexOf('@supports not')); assert.doesNotMatch(old.slice(60), /light-dark\(/); assert.equal(old.split('{').length, old.split('}').length);
-  assert.match(old, /html\[data-theme\] \{ color-scheme: light; --bg: #f5f5f7;/); assert.match(old, /html\[data-theme="tea"\]|--blue: #0066cc/);
+  assert.match(old, /html\[data-theme\] \{ color-scheme: light; --bg: #f2f2f7;/); assert.match(old, /html\[data-theme="tea"\]|--blue: #0062eb/);
   assert.ok(dress(read('skill/assets/template.html'), css).includes('--fill: light-dark(')); assert.throws(() => dress('<html></html>', css), /樣板改了/);
 });

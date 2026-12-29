@@ -96,7 +96,12 @@ test('改出發日會重算日期，檢核抓得到公休衝突', () => {
 test('檢核訊息給人看的時候沒有欄位名稱', () => {
   const t = tidy({ startDate: '2027-03-12', days: [{ slots: [{ name: '甲', time: '09:00–10:00', openingHours: '14:00–17:00' }, { name: '乙', time: '11:00–12:00', lat: 23, lng: 120.2, needsBooking: true }] }], transport: { candidates: [{ label: '高鐵', kind: '子彈列車' }] }, reminders: [{ item: '高鐵早鳥開賣', leadDays: 20 }] } as any), c = check(t, '2027-01-01'), all = [...c.errors, ...c.warnings].map(plain);
   assert.ok(all.includes('第 1 天「甲」還沒有地圖位置'), all.join('\n')); assert.ok(all.some(x => x.startsWith('還沒有行前須知')));
-  for (const x of all) assert.doesNotMatch(x, /\[\d|openingHours|closedDays|leadDays|preTrip|days\b|reminders|transport|candidates|opens|researchedAt|destination/, x);
+  // 引擎的話有一半是教模型怎麼改的，人看到的只留哪裡怪
+  const stop = (name: string, lat: number, lng: number, time: string) => ({ name, lat, lng, time, openingHours: '全天開放', closedDays: '無休' }), odd = { title: '台南', startDate: '2027-03-12', days: [{ date: '2027-03-12', slots: [stop('甲', 23, 120.2, '09:00–10:00'), stop('乙', 22.9975, 120.2025, '11:00–12:00'), stop('丙', 22.9975, 120.2025, '13:00–14:00'), stop('丁', 35.6586, 139.7454, '15:00–16:00')] }, { date: '2027-03-13', slots: [stop('戊', 22.9911, 120.1971, '09:00–10:00')] }],
+    transport: { booked: [{ label: '去程', kind: '高鐵' }] }, reminders: [{ item: '訂住宿', leadDays: 87 }, { item: '高鐵回程開賣', leadDays: 28, opens: true }, { item: '買門票', leadDays: 3, time: '早上' }, { item: '看展', leadDays: 3, date: '2027-05-01' }] }, said = [...check(odd as any, '2027-01-01').errors, ...check(odd as any, '2027-01-01').warnings].map(plain);
+  for (const x of ['待辦「訂住宿」要在 12/15 前做，已經過了', '交通「去程」還沒寫日期，不會進行事曆', '待辦「高鐵回程開賣」是回程票，還沒寫哪天搭', '待辦「買門票」的時間「早上」看不懂', '待辦「看展」的日期 2027-05-01 不在行程期間', '第 1 天「甲」的位置抓得很粗，可能差到一公里', '「乙」和「丙」標在同一個位置，其中一個多半標錯了']) assert.ok(said.includes(x), x + '\n' + said.join('\n'));
+  assert.ok(said.some(x => /^第 1 天「丁」離其他點最近也有 \d+ 公里，確認沒查錯城市$/.test(x)), said.join('\n'));
+  for (const x of [...all, ...said]) assert.doesNotMatch(x, /\[\d|openingHours|closedDays|leadDays|preTrip|days\b|reminders|transport|candidates|opens|researchedAt|destination|\bdate\b|\btime\b|座標|使用者/, x);
 });
 test('OpsStream：任意切點都一樣，標籤不會閃出來，沒收尾的也能用', () => {
   const full = '排好了。\n<trip-ops>\n{"set":"title","value":"有 { 和 \\" 的標題"}\n{"set":"day","n":1,"value":{"slots":[]}}\n</trip-ops>';

@@ -132,6 +132,9 @@ export const plain = (s: string) => s
   .replace(/days\[(\d+)\](?:\.(?:slots|dining)\[\d+\])?/g, (_, i) => `第 ${+i + 1} 天`).replace(/transport\.(?:booked|candidates)\[\d+\]/g, '交通').replace(/reminders\[\d+\]/g, '待辦')
   .replace(/needsBooking 是 true 但缺數字 leadDays/, '要預約，但沒寫要提前幾天').replace(/leadDays 要寫 (\d+)/, '要改成提前 $1 天').replace(/，頁面只會標「交通」。.*$/, '').replace(/，補上 "opens": true.*$/, '，要標成「開放」，不是期限')
   .replace(/，補上 "time": "00:00".*$/, '').replace(/。只在外面看看的話.*$/, '').replace(/；不是從上一站出發就補上.*$/, '').replace(/但 reminders 沒提到它.*$/, '但待辦沒提到它').replace(/出國行程沒寫 preTrip\.entry（(.+)）/, '還沒寫入境要準備什麼（$1）')
+  // 後半句是教模型怎麼改的，人只要知道哪裡怪
+  .replace(/的截止日 \d+-(\d+)-(\d+) 已經過了.*$/, (_, m, d) => `要在 ${+m}/${+d} 前做，已經過了`).replace(/沒寫 date，/, '還沒寫日期，').replace(/是回程票，補上 date.*$/, '是回程票，還沒寫哪天搭').replace(/time「(.*?)」看不懂.*$/, '的時間「$1」看不懂').replace(/date 寫 (\S+?)，不在行程期間。.*$/, '的日期 $1 不在行程期間')
+  .replace(/座標 \S+ 太粗.*$/, '的位置抓得很粗，可能差到一公里').replace(/座標離群：(.+?)（[-\d.,]+）$/, '$1').replace(/座標一模一樣，其中一個多半抄錯了$/, '標在同一個位置，其中一個多半標錯了')
   .replace(/出國行程沒寫 timezone，(.+?)；.*$/, '還沒填當地時區，$1').replace(/\b(openingHours|closedDays|leadDays|period|timezone|kind)\b/g, k => FIELD[k]);
 
 /** 使用者說過訂好了、買好了，或講得出班次、時刻，才准把東西標成「已預訂」 */

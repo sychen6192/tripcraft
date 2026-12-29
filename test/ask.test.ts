@@ -173,7 +173,7 @@ test('條件跟著行程走，但不算行程：檢核看不到、分享頁和�
   assert.equal(applyOp(t, { set: 'brief', value: { pace: '緊湊' } })!.label, null); assert.equal(applyOp(t, { set: 'brief', value: null })!.trip.brief, undefined);
 });
 test('開始排之前先記進行程；模型不能改條件，也不能改他挑好的出發日', () => {
-  const t = begun({ where: '台南', start: '2027-03-12', days: 2, people: 2, pace: '輕鬆' }); assert.deepEqual(t.brief, { days: 2, people: 2, pace: '輕鬆' }); assert.equal(t.startDate, '2027-03-12');
+  const t = begun({ where: '台南', start: '2027-03-12', days: 2, people: 2, pace: '輕鬆' }); assert.deepEqual(t.brief, { days: 2, people: 2, pace: '輕鬆' }); assert.equal(t.startDate, '2027-03-12'); assert.equal(t.title, '台南 2 天 1 夜'); assert.equal(begun({ where: '花蓮', days: 1 }).title, '花蓮 1 天'); assert.equal(begun({ where: '日本' }).title, '日本'); assert.equal(begun({ where: '', days: 3 }).title, undefined, '認不出地名就等模型取');
   const a = new Turn(t); assert.ok(a.told); assert.equal(a.apply(a.guard({ set: 'brief', value: { people: 9 } })), false); a.apply(a.guard({ reset: true })); a.apply(a.guard({ set: 'startDate', value: '2027-03-13' })); a.apply(a.guard({ set: 'day', n: 1, value: day }));
   assert.equal(a.trip!.startDate, '2027-03-12'); assert.equal(a.trip!.brief!.people, 2, '重來也留著'); assert.equal(a.expect, 2, '說好兩天，只寫了一天'); assert.match(a.todo().missing.join(), /總共 2 天，但第 2 天還沒寫/);
   // 日子是先幫他抓的，模型看得懂他的話就讓它改

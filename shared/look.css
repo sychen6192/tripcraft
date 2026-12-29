@@ -4,17 +4,20 @@
 @media screen {
 html[data-theme] {
   color-scheme: light dark;
-  --bg: light-dark(#f5f5f7, #000000); --bg-card: light-dark(#ffffff, #1c1c1e); --text: light-dark(#1d1d1f, #f5f5f7); --text-dim: light-dark(#68686d, #a1a1a6);
-  --border: light-dark(#e3e3e8, #38383a); --fill: light-dark(#f0f0f3, #2c2c2e); --edge: light-dark(#86868b, #7c7c80);
-  --accent: light-dark(#0066cc, #4aa8ff); --accent-ink: light-dark(#ffffff, #000000); --accent-soft: light-dark(#f0f0f3, #2c2c2e);
-  --ok: light-dark(#1d7a34, #30d158); --ok-soft: light-dark(#e8f4eb, #16331e); --warn: light-dark(#b84a00, #ffb340); --warn-soft: light-dark(#fdf1e7, #3a2a12);
-  --hero: light-dark(#f5f5f7, #000000); --hero-ink: light-dark(#1d1d1f, #f5f5f7); --day-ink: light-dark(#ffffff, #000000);
-  --blue: light-dark(#0066cc, #4aa8ff); --orange: light-dark(#b84a00, #ffb340); --green: light-dark(#1d7a34, #30db5b); --purple: light-dark(#8944ab, #da8fff);
-  --pink: light-dark(#c4215a, #ff7a95); --teal: light-dark(#00748c, #5de6ff); --brown: light-dark(#7f6545, #c2a27c); --indigo: light-dark(#5856d6, #a5a3ff);
+  --bg: light-dark(#f2f2f7, #000000); --bg-card: light-dark(#ffffff, #1c1c1e); --text: light-dark(#000000, #ffffff); --text-dim: light-dark(#6c6c70, #98989f);
+  --border: light-dark(#c6c6c8, #38383a); --rail: light-dark(#d8d8dc, #38383a); --fill: light-dark(#eeeef0, #2c2c2e); --edge: light-dark(#86868b, #7c7c80);
+  --accent: light-dark(#0062eb, #409cff); --accent-ink: light-dark(#ffffff, #000000); --accent-soft: light-dark(#eeeef0, #2c2c2e);
+  --ok: light-dark(#1d7a34, #30db5b); --ok-soft: light-dark(#e8f4eb, #16331e); --warn: light-dark(#b84a00, #ffb340); --warn-soft: light-dark(#fdf1e7, #3a2a12);
+  --hero: light-dark(#f2f2f7, #000000); --hero-ink: light-dark(#000000, #ffffff); --day-ink: light-dark(#ffffff, #000000);
+  --blue: light-dark(#0062eb, #409cff); --orange: light-dark(#b84a00, #ffb340); --green: light-dark(#1d7a34, #30db5b); --purple: light-dark(#8944ab, #da8fff);
+  --pink: light-dark(#d30f45, #ff6482); --teal: light-dark(#00748c, #5de6ff); --brown: light-dark(#7f6545, #c2a27c); --indigo: light-dark(#5856d6, #a5a3ff);
   --d1: var(--blue); --d2: var(--orange); --d3: var(--green); --d4: var(--purple); --d5: var(--pink); --d6: var(--teal); --d7: var(--brown);
-  --radius: 18px; --radius-sm: 12px;
+  --radius: 16px; --radius-sm: 10px; --hair: 1px;
   --more: calc(clamp(17px, 1rem, 28px) - 17px); /* 系統字調大了多少，沒調是 0。每個字級加上它，由 look.ts 換進去 */
 }
+/* 系統的線是一個像素 */
+@media (min-resolution: 1.5dppx) { html[data-theme] { --hair: .5px; } }
+@media (min-resolution: 2.5dppx) { html[data-theme] { --hair: .34px; } }
 html[data-theme="tea"] { --accent: var(--brown); --d1: var(--brown); --d2: var(--blue); --d3: var(--green); --d4: var(--orange); --d5: var(--purple); --d6: var(--teal); --d7: var(--pink); }
 html[data-theme="ocean"] { --accent: var(--blue); }
 html[data-theme="forest"] { --accent: var(--green); --d1: var(--green); --d2: var(--orange); --d3: var(--blue); }
@@ -33,7 +36,7 @@ small, .fine { font-size: 14px; }
 /* 按鈕：灰底加主色的字，不描邊 */
 .btn { min-height: 44px; border: 0; background: var(--fill); color: var(--accent); font-weight: 600; }
 .btn--hero { margin-top: 20px; background: var(--bg-card); color: var(--accent); }
-@media (hover: hover) { .btn:hover { background: var(--border); } }
+@media (hover: hover) { .btn:hover { filter: brightness(.94); } }
 .badge, .pill { border-radius: 8px; font-weight: 600; }
 
 /* 頁首：不要色塊，標題自己站著 */
@@ -61,7 +64,7 @@ small, .fine { font-size: 14px; }
 .ov, .budget, .tips, .ticks:not(.ticks--plain) { display: block; overflow: hidden; border: 0; border-radius: var(--radius); background: var(--bg-card); }
 .ov__day, .budget li, .tips li, .tick { position: relative; }
 .ov__day + .ov__day, .budget li + li, .tips li + li { border-top: 0; }
-.ov__day + .ov__day::before, .budget li + li::before, .tips li + li::before, .ticks:not(.ticks--plain) .tick + .tick::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--border); }
+.ov__day + .ov__day::before, .budget li + li::before, .tips li + li::before, .ticks:not(.ticks--plain) .tick + .tick::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: var(--hair); background: var(--border); }
 .ov__num, .day__num { padding: 0; background: none; color: var(--text); font-weight: 700; }
 .ov__num { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
 .ov__num::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--day); }
@@ -102,7 +105,7 @@ small, .fine { font-size: 14px; }
 .alts { padding: 14px 16px 16px; border-radius: var(--radius); background: var(--bg-card); }
 .alt__label { font-weight: 600; }
 .line > li { padding-left: 42px; }
-.line > li::before { left: 13px; width: 2px; background: var(--border); }
+.line > li::before { left: 13px; width: 2px; background: var(--rail); }
 .line > .leg--walk::before { left: 12px; width: 4px; background: radial-gradient(circle, var(--edge) 1.1px, transparent 1.5px) 0 0 / 4px 8px repeat-y; }
 .leg__go { padding-block: 11px; margin-block: -11px; font-weight: 600; text-decoration: none; }
 .stop__no { left: 0; top: 16px; width: 28px; height: 28px; border: 0; box-shadow: 0 0 0 4px var(--bg); font-size: 14px; font-weight: 700; }
@@ -116,7 +119,7 @@ small, .fine { font-size: 14px; }
 .stop__name { font-size: 20px; font-weight: 700; line-height: 1.35; }
 .stop__review { margin-top: 6px; font-size: 16px; }
 .facts { color: var(--text-dim); }
-.done-btn { border: 1.5px solid var(--border); }
+.done-btn { border: 1.5px solid var(--rail); }
 .done-btn[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--day-ink); }
 .is-now .card { outline: 2px solid var(--accent); outline-offset: 0; }
 .is-now .stop__time::after { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
@@ -127,7 +130,7 @@ small, .fine { font-size: 14px; }
 
 /* 票券、住宿、行前須知 */
 .pass, .hotel, .info { border: 0; border-radius: var(--radius); }
-.pass__stub { border-top: 1px solid var(--border); }
+.pass__stub { border-top: var(--hair) solid var(--border); }
 .pass__stub::before, .pass__stub::after { display: none; }
 .pass__label, .area__name, .hotel__name, .info h3 { font-weight: 600; }
 .pass__time b { font-weight: 700; }

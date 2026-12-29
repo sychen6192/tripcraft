@@ -18,12 +18,26 @@ export async function fresh(p: Page) { await p.getByRole('button', { name: '回�
 /** 重新整理，再從首頁開始（平常會回到剛才那一份） */
 export async function again(p: Page) { await p.reload(); const back = p.getByRole('button', { name: '回首頁' }); await expect(p.locator('.home').or(back)).toBeVisible(); if (await back.isVisible()) await fresh(p); }
 /** 首頁的清單按「編輯」，把第 n 份刪掉 */
-export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .sure').nth(n).click(); }
+export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .minus').nth(n).click(); }
 export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、人數、步調' }).click(); await p.locator('.sheet').getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
-export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); }
+/** 送出一句，等它出現在對話裡：換頁有動畫，晚一點才會到 */
+export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); await expect(p.locator('.log .user').last()).toContainText(text); }
 /** 排一趟新的：畫面會先問，日子挑範例那天，其他不選 */
-export async function plan(p: Page, text = '台南') { await ask(p, text); await p.locator('.quiz').getByLabel('出發日').fill('2027-03-12'); await p.getByRole('button', { name: '開始排' }).click(); }
+export async function plan(p: Page, text = '台南') { await ask(p, text); await p.locator('.quiz input[type=date]').fill('2027-03-12'); await p.getByRole('button', { name: '開始排' }).click(); }
+/** 假裝是 iPhone 的 Safari，要在打開頁面之前裝。鍵盤是蓋上來的，網頁不會變矮；整頁往上推多少，看游標進去「那一刻」那一格在哪。
+    日期欄位只要沒關掉系統外觀，就被改成 content-box，再寬 100% 就凸出去了 */
+export const iphone = (p: Page) => p.addInitScript(() => {
+  const KB = 336, v = Object.assign(new EventTarget(), { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1 }), text = 'textarea,input:not([type=checkbox],[type=date],[type=time],[type=file])'; Object.defineProperty(window, 'visualViewport', { value: v }); let t = 0;
+  const to = (height: number, offsetTop: number) => { Object.assign(v, { height, offsetTop }); v.dispatchEvent(new Event('resize')); v.dispatchEvent(new Event('scroll')); };
+  document.addEventListener('focusin', e => { const n = e.target as Element; if (!n.matches(text)) return; const r = n.getBoundingClientRect(), see = innerHeight - KB; clearTimeout(t); t = window.setTimeout(() => to(see, Math.max(0, Math.min(KB, r.top + r.height / 2 - see / 2))), 250); }, true);
+  document.addEventListener('focusout', () => { clearTimeout(t); t = window.setTimeout(() => { if (!document.activeElement?.matches(text)) to(innerHeight, 0); }, 60); }, true);
+  new MutationObserver(() => document.querySelectorAll<HTMLElement>('input[type=date],input[type=time]').forEach(e => { if (getComputedStyle(e).appearance !== 'none') { e.style.setProperty('box-sizing', 'content-box', 'important'); e.style.setProperty('min-width', '8.2em', 'important'); } })).observe(document, { childList: true, subtree: true });
+});
+/** 那一格在 iPhone 的螢幕上看不看得到：鍵盤上面、沒有被推出去 */
+export const seen = (p: Page, sel: string) => p.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(), v = visualViewport!; return r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1; });
 export const cards = (p: Page) => p.locator('.stop');
+/** 面板右上角那顆：完成、記下來 */
+export const done = (p: Page) => p.locator('dialog.sheet header .r button').last().click();
 export const idle = (p: Page) => expect(p.locator('.wait')).toHaveCount(0, { timeout: 40_000 });
 
 export const trip = sample();
