@@ -6,6 +6,8 @@ import { backup, openDB } from './db.ts';
 
 const db = openDB(config.dataDir), save = () => { try { backup(db, config.dataDir); } catch (e) { console.error('[backup]', e); } };
 save(); setInterval(save, 3600_000).unref();
+// 關掉時把還在 -wal 裡的寫回主檔。搬家的人只複製 tripcraft.db，也不會少東西
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => { try { db.close(); } catch { /* 已經關了 */ } process.exit(0); });
 serve({ fetch: (await createApp({ db })).fetch, port: config.port, hostname: config.host }, i => {
   console.log(`TripCraft 跑在 http://${config.host}:${i.port}`);
   console.log(`  模型端點 ${config.baseURL}（${config.model || '自動挑第一個'}）・模式 ${config.mode}・上網查證 ${canSearch ? '有' : '沒有'}`);
