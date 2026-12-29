@@ -107,6 +107,11 @@ test('分享頁：不用登入、永遠是最新的、使用者寫的字不會�
   assert.equal((await call({}, 'GET', '/api/copy/' + links.view.token)).json.trip.title, '改過了'); assert.equal((await call(ming, 'POST', '/api/join/' + links.view.token)).status, 404, '只能看的連結不能拿來加入編輯');
   await call(ming, 'DELETE', '/api/trips/trip-sh/share/view'); assert.equal((await call({}, 'GET', url)).status, 404);
 });
+test('有人拿一堆假信箱來灌：新的人一天只寄這麼多封，已經有帳號的照樣收得到信', async t => {
+  const { config } = await import('../server/config.ts'), old = `old${++n}@example.com`, ask = (email: string) => call({}, 'POST', '/api/login', { email, code: '巷口' }, ip()); await mailIn(old); t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 40_000 }); config.dailySignups = 3; const sent = box.all.length;
+  const got = []; for (let i = 0; i < 5; i++) got.push((await ask(`flood${++n}@example.com`)).status); assert.deepEqual(got, [200, 200, 200, 429, 429]); const late = `flood${++n}@example.com`; assert.match((await ask(late)).json.error, /今天新加入的人太多了/); assert.equal((await ask(old)).status, 200); assert.equal(box.all.length, sent + 4);
+  config.dailySignups = 0; assert.equal((await ask(late)).json.wait, 30, '沒寄成的不算剛寄過'); assert.ok(box.last(late));
+});
 test('PUBLIC_URL 漏寫 https:// 也要能用，不然信裡的按鈕按了沒反應；亂填的啟動時就說', async () => {
   const { site } = await import('../server/config.ts');
   for (const [a, b] of [['trip.example.com', 'https://trip.example.com'], [' https://trip.example.com/ ', 'https://trip.example.com'], ['http://trip.example.com', 'http://trip.example.com'], ['192.168.1.20:8787', 'http://192.168.1.20:8787'], ['box.tail1.ts.net:8443', 'https://box.tail1.ts.net:8443'], ['', undefined], [undefined, undefined]] as const) assert.equal(site(a, 'PUBLIC_URL'), b, a);

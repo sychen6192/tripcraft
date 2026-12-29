@@ -192,6 +192,7 @@ npm run ready      # Docker 是 docker compose exec app node server/ready.ts
 | `DAILY_TOTAL` | 整個網站一天請 AI 幾次 |
 | `DAILY_TOKENS` | 整個網站一天用掉幾個 token。接照量收費的雲端模型，用這個比較準 |
 | `LLM_TIMEOUT` | 模型幾秒完全沒動靜就放棄，換下一個人。預設 1800 |
+| `DAILY_SIGNUPS` | 一天寄幾封登入信給還沒有帳號的人。有人拿假信箱來灌的時候，寄信的額度才會留給老客人 |
 
 這幾個只擋得住從網站進來的。模型廠商的後台也要設每月上限，金鑰外流才不會燒光。
 

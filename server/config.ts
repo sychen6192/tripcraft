@@ -46,6 +46,7 @@ export const config = {
   backupDir: env.BACKUP_DIR || undefined, // 備份多放一份到這裡，要是別顆硬碟
   login: (['off', 'required'].includes(env.LOGIN ?? '') ? env.LOGIN : 'optional') as 'off' | 'optional' | 'required',
   signupCode: env.SIGNUP_CODE || undefined,
+  dailySignups: count(env.DAILY_SIGNUPS, 0), // 一天最多寄幾封登入信給還沒有帳號的人，0 是不限制
   mail: mailbox(env.MAIL_USER, env.MAIL_PASS),
   google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
   line: pair(env.LINE_CLIENT_ID, env.LINE_CLIENT_SECRET),

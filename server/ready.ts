@@ -26,6 +26,7 @@ export function ready(c: typeof config, x: Seen): { title: string; rows: Row[] }
     { title: '客人進得來、找得到你', rows: [
       [!!web && web.startsWith('https:') && (x.out ? null : true), '網址', !web ? '沒設 PUBLIC_URL，或只有家裡連得到。登入信裡不會有連結' : !web.startsWith('https:') ? `${web} 不是 https，登入的資料在路上看得到` : x.out ? `從這台連不到 ${web}（${x.out}）。拿手機關掉 Wi-Fi 打開看看` : `${web} 連得到`],
       [!!(c.mail || c.google || c.line) && (gmail ? null : true), '怎麼登入', !(c.mail || c.google || c.line) ? '沒有地方登入。設 MAIL_USER、MAIL_PASS，或 Google、LINE' : [c.mail && `登入信從 ${c.mail.user} 寄${gmail ? '。一般的 Gmail 一天最多 500 封，人多就換成寄信服務' : ''}`, c.google && 'Google', c.line && 'LINE'].filter(Boolean).join('、')],
+      ...(c.mail && !c.signupCode ? [[c.dailySignups > 0 || null, '一天幾個新的人', c.dailySignups ? `最多寄 ${c.dailySignups} 封給還沒有帳號的人` : '沒有上限。有人拿一堆假信箱來灌，寄信的額度會用光，老客人也登不進來。設 DAILY_SIGNUPS'] as Row] : []),
       [!!c.owner && !!hrefOf(c.reach), '誰在經營', !c.owner ? '沒設 SITE_OWNER。隱私權和條款上要寫是誰' : !c.reach ? '沒設 SITE_CONTACT，客人找不到你，分享頁也沒辦法檢舉' : !hrefOf(c.reach) ? `SITE_CONTACT=${c.reach} 按下去沒反應，填信箱或 https 網址` : `${c.owner}，${c.reach}`],
     ] },
     { title: '資料不會不見', rows: [
