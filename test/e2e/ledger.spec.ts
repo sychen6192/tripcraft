@@ -15,9 +15,9 @@ test('手動記：只要打金額，其他照行程先帶好；分帳、結清�
   // 加了人，之前自己的那筆改成大家分
   await p.getByRole('button', { name: '加人' }).click(); await p.getByLabel('一起分帳的人的名字').fill('阿美'); await p.getByRole('button', { name: '加入' }).click(); await expect(row(p, '岸本食堂')).toContainText('自己的'); await row(p, '岸本食堂').click(); await p.getByRole('button', { name: '一起分' }).click(); await save(p); await expect(row(p, '岸本食堂')).toContainText('你付，2 人分'); await expect(sums(p)).toContainText('NT$567');
   await add(p); await amount(p, 1000); await item(p, '高速公路過路費'); await expect(p.getByRole('button', { name: '交通' })).toHaveAttribute('aria-pressed', 'true'); await p.getByRole('group', { name: '誰付的' }).getByRole('button', { name: '阿美' }).click(); await p.getByRole('button', { name: '每個人不一樣' }).click(); await p.locator('.parts input').first().fill('300'); await save(p); await expect(row(p, '過路費')).toContainText('阿美付，2 人各自不同');
-  await expect(p.locator('.moves')).toContainText('阿美你NT$504'); await p.getByRole('button', { name: '給了' }).click(); await expect(p.locator('.money')).toContainText('目前互不相欠'); await expect(row(p, '阿美給你')).toBeVisible(); await row(p, '阿美給你').click(); await row(p, '再按一次就刪掉').click(); await expect(p.locator('.moves')).toContainText('NT$504');
+  await expect(p.locator('.moves')).toContainText('阿美你NT$504'); await p.getByRole('button', { name: '給了' }).click(); await expect(p.locator('.money')).toContainText('目前互不相欠'); await expect(row(p, '阿美給你')).toBeVisible(); await row(p, '阿美給你').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await expect(p.locator('.moves')).toContainText('NT$504');
   await sums(p).getByRole('button', { name: '你花了' }).click(); await p.getByRole('button', { name: '用 AI 估的每人 NT$24,000' }).click(); await save(p); await expect(sums(p)).toContainText('還剩 NT$23,370');
-  await row(p, '過路費').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await p.getByRole('button', { name: '再按一次就刪掉' }).click(); await expect(rows(p)).toHaveCount(1);
+  await row(p, '過路費').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await expect(rows(p)).toHaveCount(1); await p.locator('.toast').getByRole('button', { name: '復原' }).click(); await expect(row(p, '過路費')).toContainText('2 人各自不同'); await row(p, '過路費').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await expect(rows(p)).toHaveCount(1);
   // 自己換錢的匯率，之前記的也一起改
   await p.getByRole('button', { name: '改', exact: true }).click(); await p.getByLabel('¥1 等於幾元台幣').fill('0.22'); await p.getByLabel('之前記的 1 筆').check(); await save(p); await expect(row(p, '岸本食堂')).toContainText('NT$1,188'); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await again(p); await p.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(p, '記帳'); await expect(rows(p)).toHaveCount(1); await expect(p.locator('.rates')).toContainText('你填的'); expect(errors).toEqual([]); await c.close();
@@ -32,7 +32,7 @@ test('用講的記：秀出記了什麼，能復原；問花了多少，答案�
 test('同一台開兩個分頁：兩邊記的都在，刪掉的不會又跑回來', async ({ browser }) => {
   const { p, c } = await device(browser, HOME, PHONE, NOON); await open(p); await add(p); await amount(p, 500); await item(p, '冰'); await save(p);
   const q = await c.newPage(); await q.goto(HOME); await q.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(q, '記帳'); await expect(rows(q)).toHaveCount(1); await add(q); await amount(q, 800); await item(q, '茶'); await save(q); await expect(rows(p)).toHaveCount(2);
-  await row(p, '冰').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await p.getByRole('button', { name: '再按一次就刪掉' }).click(); await expect(rows(q)).toHaveCount(1); await add(q); await amount(q, 90); await item(q, '糖'); await save(q); await expect(rows(p)).toHaveCount(2);
+  await row(p, '冰').click(); await p.getByRole('button', { name: '刪掉這筆' }).click(); await expect(rows(q)).toHaveCount(1); await add(q); await amount(q, 90); await item(q, '糖'); await save(q); await expect(rows(p)).toHaveCount(2);
   await again(p); await p.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(p, '記帳'); await expect(rows(p)).toHaveCount(2); await expect(row(p, '冰')).toHaveCount(0); await c.close();
 });
 test('一起記：看得到對方記的，看不到對方自己的；沒網路先記著；分享頁沒有帳', async ({ browser }) => {
@@ -51,6 +51,7 @@ test('手動加的名字後來有帳號了：問一次，帳接過去；換裝�
 });
 /** 已經排好、記過帳才登入。整個走畫面，行程一直開著 */
 async function signUpLate(p: Page, name: string) {
-  const email = `late${Date.now()}@example.com`, menu = () => p.getByRole('button', { name: '我的行程' }).click(); await menu(); await p.locator('.drawer').getByRole('button', { name: '登入' }).click(); await p.getByLabel('信箱').fill(email); await p.getByLabel('信箱').press('Enter');
-  await p.getByLabel('或輸入信裡的 6 位數').fill((await mail(email)).code); await expect(p.getByRole('dialog')).toHaveCount(0); await menu(); await p.getByRole('button', { name: '改名字' }).click(); await p.getByLabel('名字').fill(name); await p.getByRole('button', { name: '存起來' }).click(); await expect(p.locator('.who b')).toHaveText(name); await p.keyboard.press('Escape'); await stored(p);
+  const email = `late${Date.now()}@example.com`; await p.getByRole('button', { name: '分享', exact: true }).click(); await p.getByRole('button', { name: '登入後產生連結' }).click(); await p.getByLabel('信箱').fill(email); await p.getByLabel('信箱').press('Enter');
+  await p.getByLabel('或輸入信裡的 6 位數').fill((await mail(email)).code); await expect(p.getByRole('dialog', { name: '去收信' })).toHaveCount(0); await expect(p.getByRole('dialog', { name: '分享' })).toBeVisible(); await p.keyboard.press('Escape'); await expect(p.getByRole('dialog')).toHaveCount(0); await stored(p);
+  expect((await p.request.post(HOME + 'api/me', { data: { name }, headers: { origin: HOME.slice(0, -1) } })).ok()).toBe(true);
 }

@@ -5,10 +5,10 @@ import { fileName } from './export.ts';
 import { verdict, type Pop } from './Panels.tsx';
 import { saveFile } from './platform.ts';
 import { TripView, type Section } from './trip-view.ts';
-import { Icon } from './ui.tsx';
+import { calm, Icon, type Say } from './ui.tsx';
 
 export type Focus = { sel: string; i: number; at: number };
-export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; onPop(x: Pop): void; toast(s: string): void }) {
+export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; onPop(x: Pop): void; toast: Say }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), nav = useRef<HTMLElement>(null), [sections, setSections] = useState<Section[]>([]), [at, setAt] = useState('');
   const latest = useRef(p); latest.current = p;
   const { clash, lack } = useMemo(() => verdict(trip), [trip]), has = !!trip?.days.length;
@@ -18,13 +18,15 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
     if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onLook: () => latest.current.onPop('look'), onIcs: p.canSave ? () => void ics() : null });
     const list = trip?.days.length ? view.current!.sections() : []; setSections(list); setAt(view.current!.at(list));
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
+  // 藏著的時候量不到位置，切過來再對一次現在讀到哪
+  useEffect(() => { if (p.visible && sections.length) setAt(view.current!.at(sections)); }, [p.visible]);
   // 要排在上面那個 render 後面；分頁還藏著就先不動，等切過來再捲
   const seen = useRef(0), landed = useRef(!p.opened);
   useEffect(() => { if (landed.current || !p.visible || !sections.length) return; landed.current = true; const t = sections.find(s => s.today); if (t) view.current!.go(t.sel); }, [p.visible, sections]);
   useEffect(() => { if (p.focus && p.visible && p.focus.at !== seen.current) { seen.current = p.focus.at; view.current!.flash(p.focus.sel, p.focus.i); } }, [p.focus, p.visible, trip]);
   // 讀到哪一塊，上面那排就亮哪個，並且捲到看得見的地方
   const wait = useRef(0), follow = () => { wait.current ||= requestAnimationFrame(() => { wait.current = 0; if (view.current) setAt(view.current.at(sections)); }); };
-  useEffect(() => { const n = nav.current, b = n?.querySelector<HTMLElement>('[aria-current]'); if (n && b) n.scrollTo({ left: b.offsetLeft - n.clientWidth / 2 + b.offsetWidth / 2, behavior: 'smooth' }); }, [at]);
+  useEffect(() => { const n = nav.current, b = n?.querySelector<HTMLElement>('[aria-current]'); if (n && b) n.scrollTo({ left: b.offsetLeft - n.clientWidth / 2 + b.offsetWidth / 2, behavior: calm() ? 'auto' : 'smooth' }); }, [at]);
 
   return <section className="trip" id="p-trip" role="tabpanel" aria-label="行程">
     {has && <div className="bar">

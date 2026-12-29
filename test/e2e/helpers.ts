@@ -13,10 +13,12 @@ export async function quiet(page: Page) {
   return errors;
 }
 export const tab = (p: Page, name: '對話' | '行程' | '記帳') => p.getByRole('tab', { name }).click();
-/** 行程開著的時候，手機右上角是分享，開新的要從選單 */
-export async function fresh(p: Page) { await p.getByRole('button', { name: '我的行程' }).click(); await p.getByRole('button', { name: '排新的行程' }).click(); }
+/** 回首頁 */
+export async function fresh(p: Page) { await p.getByRole('button', { name: '回首頁' }).click(); await expect(p.locator('.home')).toBeVisible(); }
 /** 重新整理，再從首頁開始（平常會回到剛才那一份） */
-export async function again(p: Page) { await p.reload(); await fresh(p); await expect(p.locator('.home')).toBeVisible(); }
+export async function again(p: Page) { await p.reload(); const back = p.getByRole('button', { name: '回首頁' }); await expect(p.locator('.home').or(back)).toBeVisible(); if (await back.isVisible()) await fresh(p); }
+/** 首頁的清單按「編輯」，把第 n 份刪掉 */
+export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .sure').nth(n).click(); }
 export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、換顏色' }).click(); await p.getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
 export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); }
 export const cards = (p: Page) => p.locator('.stop');

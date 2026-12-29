@@ -7,8 +7,13 @@ export function withFallback(css: string): string {
   });
   return `${css}\n@supports not (color: light-dark(#fff, #000)) { @media screen {\n${rules.join('\n')}\n} }\n`;
 }
+/** 系統字調大時跟著變大（--more 在 look.css，沒調就是 0）。圓圈裡、地圖上的號碼不動，會爆出來 */
+const FIXED = /\.(no|stop__no|side__ico|map-pin|map-scale|route-pin|leaflet-(bar|control))(?![a-z])/;
+export const bigger = (css: string) => css.replace(/([^{};]+)\{([^{}]*)\}/g, (all, sel: string, body: string) => (FIXED.test(sel) ? all : `${sel}{${body.replace(/font-size:\s*([\d.]+px|clamp\([^)]*\))/g, 'font-size: calc($1 + var(--more, 0px))').replace(/font:\s*400 (\d+px)\//, 'font: 400 calc($1 + var(--more, 0px))/')}}`));
 /** 接在 skill 樣板自己的樣式後面 */
 export function dress(template: string, look: string): string {
   if (!template.includes('</style>\n</head>')) throw new Error('skill 的樣板改了，look.ts 要跟著改：找不到樣式的結尾');
-  return template.replace('</style>\n</head>', () => `</style>\n<style>\n${withFallback(look)}</style>\n</head>`);
+  return template.replace(/<style>([\s\S]*?)<\/style>/, (_, css: string) => `<style>${bigger(css)}</style>`).replace('</style>\n</head>', () => `</style>\n<style>\n${ROOT}${withFallback(bigger(look))}</style>\n</head>`);
 }
+/** 分享頁、匯出檔自己是整頁，1rem 要自己設成系統的內文大小。app 裡面是外殼的 styles.css 在管 */
+const ROOT = 'html { font-size: 106.25%; }\n@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }\n';

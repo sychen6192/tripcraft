@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent as Drag } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent as Drag } from 'react';
 import { addSlot, dayLabel, editSlot, fitDay, moveSlot, removeSlot, span, timeText } from '../shared/edit.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
 import { Sheet } from './Sheet.tsx';
-import { Icon } from './ui.tsx';
+import { Bad, Icon, wrong, type Say } from './ui.tsx';
 
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
 const long = (m: number) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`);
@@ -30,7 +30,7 @@ function useSort(done: (from: number, to: number) => void) {
   return { ul, grab };
 }
 
-export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; onOps(ops: Op[]): Trip | null; onUndo(): void; onClose(): void; toast(s: string): void }) {
+export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; onOps(ops: Op[]): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
   const { trip, n } = p, day = trip.days[n - 1], [open, setOpen] = useState<string | null>(null), [say, setSay] = useState(''), latest = useRef(trip); latest.current = trip;
   // 先照直線距離估好，馬上看得到；真的路線查回來再換掉
   const real = async (t: Trip | null, days: number[]) => {
@@ -50,28 +50,36 @@ export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: bo
     {p.busy && <p className="lead">AI 正在改，等它寫完</p>}
     <ul className="stops" ref={ul} inert={p.busy}>{day.slots.map((s, i) => { const t = span(s), k = s.name + '|' + i; return <li key={k} className="row">
       {i > 0 && s.transport?.mode && <p className="leg">{s.transport.mode}{s.transport.duration ? `，${s.transport.duration}` : ''}</p>}
-      <div className="card">
+      <div className={open === k ? 'card on' : 'card'}>
         <button type="button" className="grip" aria-label={`移動「${s.name}」，可以拖拉，或用上下鍵`} onPointerDown={e => grab(e, i)} onKeyDown={e => { const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (d) { e.preventDefault(); move(i, i + d); requestAnimationFrame(() => ul.current?.querySelectorAll<HTMLElement>('.grip')[i + d]?.focus()); } }}><Icon n="grip" /></button>
         <button type="button" className="what" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}><b>{s.name}</b><span>{t ? timeText(t.from, t.to, t.open) : s.time || '還沒有時間'}</span></button>
         <button type="button" className="icon" aria-label={`拿掉「${s.name}」`} onClick={() => { act(removeSlot(trip, n, i)); setOpen(null); p.toast(`拿掉「${s.name}」了`); }}><Icon n="trash" /></button>
       </div>
-      {open === k && <Fields s={s} days={trip.days.length} n={n} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
+      {open === k && <Fields s={s} trip={trip} n={n} at={i} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onMove={to => { move(i, to); setOpen(s.name + '|' + to); requestAnimationFrame(() => ul.current?.querySelector<HTMLElement>('[data-nth]')?.focus()); }} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
     </li>; })}</ul>
     {!p.busy && <Add near={trip.destination ?? ''} onAdd={s => { act(addSlot(trip, n, s)); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
     <p className="sr" role="status">{say}</p>
   </Sheet>;
 }
 
-function Fields(p: { s: Slot; n: number; days: number; onPatch(x: Partial<Slot>): void; onDay(d: number): void }) {
-  const { s } = p, t = span(s), from = t?.from ?? 600, stay = t ? t.to - t.from : 60, [name, setName] = useState(s.name ?? ''), [note, setNote] = useState(s.review ?? ''), [at, setAt] = useState(t ? hm(t.from) : '');
+/** 跟著內容長高的多行輸入，字多的時候不會只看到半行 */
+function Grow(p: { value: string; onChange(s: string): void; onBlur(): void }) {
+  const t = useRef<HTMLTextAreaElement>(null); useLayoutEffect(() => { const e = t.current!; e.style.height = 'auto'; e.style.height = e.scrollHeight + 2 + 'px'; }, [p.value]);
+  return <textarea ref={t} rows={2} value={p.value} onChange={e => p.onChange(e.target.value)} onBlur={p.onBlur} />;
+}
+/** 一站的細項。at 是這天的第幾站（從 0 算）。順序除了拖拉、上下鍵，這裡也能選：不是每個人都拖得動 */
+function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Partial<Slot>): void; onMove(to: number): void; onDay(d: number): void }) {
+  const { s, trip } = p, t = span(s), from = t?.from ?? 600, stay = t ? t.to - t.from : 60, count = trip.days[p.n - 1].slots.length, [name, setName] = useState(s.name ?? ''), [note, setNote] = useState(s.review ?? ''), [at, setAt] = useState(t ? hm(t.from) : '');
   useEffect(() => { setAt(t ? hm(t.from) : ''); }, [s.time]);
   const start = () => { const m = /^(\d\d):(\d\d)$/.exec(at); if (m && at !== (t ? hm(t.from) : '')) { const a = +m[1] * 60 + +m[2]; p.onPatch({ time: timeText(a, a + stay, t?.open) }); } };
   return <div className="form fields">
     <div className="two"><label>幾點開始<input type="time" value={at} onChange={e => setAt(e.target.value)} onBlur={start} onKeyDown={e => e.key === 'Enter' && start()} /></label>
       <label>待多久<select value={stay} onChange={e => p.onPatch({ time: timeText(from, from + +e.target.value) })}>{[...new Set([...STAY, stay])].sort((a, b) => a - b).map(m => <option key={m} value={m}>{long(m)}</option>)}</select></label></div>
-    <label>名稱<input value={name} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() && name.trim() !== s.name) p.onPatch({ name: name.trim() }); else setName(s.name ?? ''); }} /></label>
-    <label>說明<textarea rows={2} value={note} onChange={e => setNote(e.target.value)} onBlur={() => note !== (s.review ?? '') && p.onPatch({ review: note.trim() })} /></label>
-    {p.days > 1 && <label>搬到別天<select value="" onChange={e => e.target.value && p.onDay(+e.target.value)}><option value="">留在這天</option>{Array.from({ length: p.days }, (_, i) => i + 1).filter(d => d !== p.n).map(d => <option key={d} value={d}>第 {d} 天</option>)}</select></label>}
+    {(count > 1 || trip.days.length > 1) && <div className="two">
+      {count > 1 && <label>第幾站<select data-nth value={p.at} onChange={e => p.onMove(+e.target.value)}>{Array.from({ length: count }, (_, i) => <option key={i} value={i}>第 {i + 1} 站</option>)}</select></label>}
+      {trip.days.length > 1 && <label>哪一天<select value={p.n} onChange={e => p.onDay(+e.target.value)}>{trip.days.map((_, i) => <option key={i} value={i + 1}>第 {i + 1} 天</option>)}</select></label>}</div>}
+    <label>名稱<input value={name} enterKeyHint="done" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} onBlur={() => { if (name.trim() && name.trim() !== s.name) p.onPatch({ name: name.trim() }); else setName(s.name ?? ''); }} /></label>
+    <label>說明<Grow value={note} onChange={setNote} onBlur={() => { if (note !== (s.review ?? '')) p.onPatch({ review: note.trim() }); }} /></label>
   </div>;
 }
 
@@ -79,12 +87,11 @@ function Add(p: { near: string; onAdd(s: Slot): void }) {
   const [q, setQ] = useState(''), [list, setList] = useState<Found[] | null>(null), [busy, setBusy] = useState(false), [bad, setBad] = useState('');
   const add = (s: Slot) => { p.onAdd(s); setQ(''); setList(null); setBad(''); };
   const go = async (e: FormEvent) => {
-    e.preventDefault(); const name = q.trim(); if (!name) return; if (__ARTIFACT__) return add({ name });
+    e.preventDefault(); const name = q.trim(); if (!name) return setBad('先填景點或店名'); if (__ARTIFACT__) return add({ name });
     setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : ''; let r = await api<Found[]>('places?q=' + encodeURIComponent(name + near)); if (!r.length && near) r = await api<Found[]>('places?q=' + encodeURIComponent(name)); setList(r); } catch (x) { setBad((x as Error).message); setList([]); } setBusy(false);
   };
   return <form className="form add" onSubmit={e => void go(e)}>
-    <label>加一站<span className="find"><input value={q} onChange={e => { setQ(e.target.value); setList(null); }} placeholder="景點或店名" /><button className="btn" disabled={busy || !q.trim()}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></span></label>
-    {bad && <p className="bad" role="alert">{bad}</p>}
+    <div className="f"><label htmlFor="add-stop">加一站</label><span className="find"><input id="add-stop" value={q} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /><button className="btn" disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></span><Bad id="add-bad" say={bad} /></div>
     {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }) })}><span className="t"><b>{x.name}</b><small>{x.address}</small></span><Icon n="plus" /></button></li>)}
       <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span><Icon n="plus" /></button></li></ul>}
   </form>;

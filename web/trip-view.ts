@@ -1,7 +1,7 @@
 // 行程頁：版面、內文、頁面腳本都直接用 skill 的原檔，關在 shadow root 裡，跟外殼互不干擾。
 import runPage from '../skill/assets/page.js?page';
 import { engine, type Point } from '../shared/engine.ts';
-import { withFallback } from '../shared/look.ts';
+import { bigger, withFallback } from '../shared/look.ts';
 import { todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
 import { ls, PAGE_KEY } from './store.ts';
@@ -13,7 +13,7 @@ const EXTRA = `
 :host([data-theme]){color-scheme:inherit}
 .cq{container:trip/inline-size;background:var(--bg);min-height:100%}
 .nav,.skip,.foot{display:none}
-.hero{padding-top:22px}.wrap{padding-bottom:48px}
+.hero,.wrap{padding-left:var(--pl);padding-right:var(--pr)}.hero{padding-top:22px}.wrap{padding-bottom:48px}
 .map-box{top:16px}
 .day,.sec,.stop,.map-box{scroll-margin-top:12px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.acts .btn{margin-top:0;background:var(--bg-card)}
@@ -33,7 +33,7 @@ const scope = (css: string) => css
   .replace(/(^|[\s}])html\s*\{/g, '$1:host{').replace(/(^|[\s}])body\s*\{/g, '$1.body{')
   .replace(/@media\s*\(min-width:/g, '@container trip (min-width:');
 // 樣板裡每種配色的寫法比較具體，這份要一樣具體才蓋得過去
-const LOOK = scope(withFallback(look).replace(/html\[data-theme\]/g, ':host([data-theme])'));
+const LOOK = scope(withFallback(bigger(look)).replace(/html\[data-theme\]/g, ':host([data-theme])'));
 const WIDE = 1024; // 樣板切成左右兩欄的寬度
 
 // skill 挑的圖磚載不到（或那一帶要向量圖，這裡沒帶）時的退路
@@ -45,7 +45,7 @@ export class TripView {
   private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null;
   constructor(host: HTMLElement) {
     this.host = host; this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-    this.root.innerHTML = `<style>${scope(/<style>([\s\S]*?)<\/style>/.exec(template)![1])}${LOOK}${EXTRA}</style><div class="cq"><div class="body"></div></div>`;
+    this.root.innerHTML = `<style>${scope(bigger(/<style>([\s\S]*?)<\/style>/.exec(template)![1]))}${LOOK}${bigger(EXTRA)}</style><div class="cq"><div class="body"></div></div>`;
     // 頁內連結要自己捲：瀏覽器找不到 shadow root 裡的錨點
     this.root.addEventListener('click', e => {
       const a = (e.target as Element).closest('a'), to = a?.getAttribute('href') ?? '';
@@ -65,7 +65,7 @@ export class TripView {
   }
   /** 現在讀到哪一塊 */
   at(list: Section[]): string {
-    const box = this.host.parentElement!, top = box.getBoundingClientRect().top + 72; if (box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) return list.at(-1)?.sel ?? '';
+    const box = this.host.parentElement!, top = box.getBoundingClientRect().top + 72; if (!box.clientHeight) return list[0]?.sel ?? ''; if (box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) return list.at(-1)?.sel ?? '';
     return list.findLast(s => { const n = this.q(s.sel); return n && n.getBoundingClientRect().top <= top; })?.sel ?? list[0]?.sel ?? '';
   }
   /** 捲到剛改過的地方並標一下，讓人一眼看到 AI 動了哪裡 */

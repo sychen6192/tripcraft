@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { dress, withFallback } from '../shared/look.ts';
+import { bigger, dress, withFallback } from '../shared/look.ts';
 import { engine } from '../shared/engine.ts';
 
 const read = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
@@ -17,11 +17,18 @@ function colors(css: string, sel: string, base: [Record<string, string>, Record<
 const check = (sets: [Record<string, string>, Record<string, string>], pairs: string[], min: number, where: string) => { for (const [i, c] of sets.entries()) for (const p of pairs) { const [a, b] = p.split(' ').map(k => (k[0] === '#' ? k : c['--' + k])), r = ratio(a, b); assert.ok(r >= min, `${where}${i ? '深色' : '淺色'} ${p}：${r.toFixed(2)}，要 ${min}`); } };
 
 test('外殼的顏色：字和底的對比都過 WCAG AA，輸入框的邊看得到', () => {
-  const css = read('web/styles.css'), root = colors(css, ':root'), sheet = colors(css, '.sheet,.drawer', root);
+  const css = read('web/styles.css'), root = colors(css, ':root'), sheet = colors(css, '.sheet,.drop', root);
   for (const [set, where] of [[root, '外殼 '], [sheet, '面板 ']] as const) {
-    check(set, ['ink bg', 'ink ground', 'ink card', 'ink fill', 'dim bg', 'dim ground', 'dim card', 'dim fill', 'link bg', 'link ground', 'link card', 'link fill', 'red bg', 'red ground', 'red card', 'green ground', '#ffffff blue'], 4.5, where);
+    check(set, ['ink bg', 'ink ground', 'ink card', 'ink fill', 'dim bg', 'dim ground', 'dim card', 'dim fill', 'link bg', 'link ground', 'link card', 'link fill', 'red bg', 'red ground', 'red card', 'red fill', 'green ground', '#ffffff blue', '#ffffff #0068d1'], 4.5, where);
     check(set, ['edge card', 'edge ground', 'edge bg'], 3, where);
   }
+  // 提示是反過來的：淺色時黑底、深色時白底，上面那顆「復原」也要看得清楚
+  const [bg, , on] = [...css.slice(css.indexOf('.toast{')).matchAll(/light-dark\((#\w+),(#\w+)\)/g)].map(m => [long(m[1]), long(m[2])]); for (const i of [0, 1]) assert.ok(ratio(bg[i], on[i]) >= 4.5, `提示上的復原 ${ratio(bg[i], on[i]).toFixed(2)}`);
+});
+test('系統字調大：行程頁每個字級都跟著變大，圓圈裡和地圖上的號碼不動；列印照原樣', () => {
+  const css = /<style>([\s\S]*?)<\/style>/.exec(read('skill/assets/template.html'))![1], big = bigger(css), rest = [...big.matchAll(/([^{};]+)\{[^{}]*font-size:\s*\d+px/g)].map(m => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim());
+  assert.deepEqual(rest, ['.no', '.map-pin text', '.map-scale__t', '.route-pin__num', '.stop__no', '.side__ico']); assert.match(big, /\.hero__title \{ font-size: calc\(clamp\(30px, 8\.4vw, 48px\) \+ var\(--more, 0px\)\)/); assert.match(big, /font: 400 calc\(16px \+ var\(--more, 0px\)\)\/1\.7/);
+  assert.equal(big.split('{').length, css.split('{').length); assert.match(big, /body \{ font-size: 11pt; \}/); const look = read('shared/look.css'); assert.ok(look.indexOf('--more:') > look.indexOf('@media screen')); assert.match(dress(read('skill/assets/template.html'), look), /-webkit-touch-callout: none\) \{ html \{ font: -apple-system-body; \} \}/);
 });
 test('行程頁的顏色：六種主色、每天的號碼，深淺色都過 WCAG AA', () => {
   const css = read('shared/look.css'), base = colors(css, 'html[data-theme]');

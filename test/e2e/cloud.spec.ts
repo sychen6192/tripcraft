@@ -14,8 +14,8 @@ test('換裝置：先排好再登入會自動上傳，另一台登入就看得�
   await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code === '000000' ? '111111' : '000000'); await expect(b.p.locator('.sheet .bad')).toHaveText('數字不對'); await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code); await expect(b.p.locator('.toast')).toHaveText('登入好了'); await expect(b.p.getByRole('heading', { name: '我的行程' })).toBeVisible(); await expect(b.p.getByRole('dialog')).toHaveCount(0); await b.p.locator('.home .open', { hasText: '台南' }).first().click(); await expect(b.p.locator('.log .user')).toContainText('台南'); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9);
   await setDate(b.p, '2027-04-02'); await expect(a.p.locator('.hero')).toContainText('4/2');
   // 登出要把帳號裡的行程收走，不留給下一個人看
-  await b.p.getByRole('button', { name: '我的行程' }).click(); await b.p.getByRole('button', { name: '改名字' }).click(); await b.p.getByLabel('名字').fill('小明'); await b.p.getByRole('button', { name: '存起來' }).click(); await expect(b.p.locator('.who b')).toHaveText('小明');
-  await b.p.getByRole('button', { name: '登出' }).click(); await expect(b.p.locator('.drawer')).toContainText('還沒有行程'); expect(a.errors.filter(e => !/409/.test(e))).toEqual([]); expect(b.errors.filter(e => !/40[01]/.test(e))).toEqual([]); // a 那邊兩個分頁同時登入，會搶著上傳同一份
+  await fresh(b.p); await b.p.getByRole('button', { name: /^帳號/ }).click(); await b.p.getByRole('button', { name: '改名字' }).click(); await b.p.getByLabel('名字').fill('小明'); await b.p.getByRole('button', { name: '存起來' }).click(); await expect(b.p.locator('.who b')).toHaveText('小明');
+  await b.p.getByRole('button', { name: '登出' }).click(); await expect(b.p.locator('.toast')).toContainText('登出了'); await expect(b.p.getByRole('dialog')).toHaveCount(0); await expect(b.p.getByRole('heading', { name: '我的行程' })).toHaveCount(0); expect(a.errors.filter(e => !/409/.test(e))).toEqual([]); expect(b.errors.filter(e => !/40[01]/.test(e))).toEqual([]); // a 那邊兩個分頁同時登入，會搶著上傳同一份
   await a.c.close(); await b.c.close();
 });
 test('分享連結：不用登入就能看、是最新的、可以複製成自己的、收回就失效', async ({ browser }) => {
@@ -42,7 +42,7 @@ test('邀請連結：沒有帳號的人填信箱，按信裡的連結就直接�
   const a = await device(browser); await signUp(a.p, '小明'); await ask(a.p, '台南'); await idle(a.p); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生邀請連結' }).click(); const url = await a.p.getByLabel('一起編輯的連結').inputValue();
   const b = await device(browser, url), email = `mei${Date.now()}@example.com`; await expect(b.p.locator('.sheet .lead')).toHaveText('小明邀你一起排「台南 3 天 2 夜」，登入就能加入。'); await b.p.getByLabel('信箱').fill(email); await b.p.getByRole('button', { name: '寄登入連結給我' }).click();
   const { link } = await mail(email); expect(new URL(link).search).toBe(new URL(url).search); await b.p.close(); const p = await b.c.newPage(), errors = await quiet(p); await p.goto(link);
-  await expect(p.locator('.toast')).toContainText('加入「台南'); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); expect(p.url()).toBe(HOME); expect(errors).toEqual([]); await a.c.close(); await b.c.close();
+  await expect(p.locator('.toast')).toContainText('加入「台南'); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); expect(p.url()).toMatch(/:8899\/#trip=\w+$/); expect(errors).toEqual([]); await a.c.close(); await b.c.close();
 });
 test('自己排：拖拉換順序、改時間、換天、加景點，交通時間換成查到的，每一步都能復原', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '自己排' }).first().click();
@@ -53,7 +53,7 @@ test('自己排：拖拉換順序、改時間、換天、加景點，交通時�
   await expect.poll(first).toEqual([before[2], before[0], before[1]]); await expect(page.locator('.leg').first()).toContainText(/步行，約 17 分鐘|計程車或開車，約 12 分鐘/);
   await page.locator('.grip').first().focus(); await page.keyboard.press('ArrowDown'); await expect.poll(first).toEqual([before[0], before[2], before[1]]); await expect(page.locator('.grip').nth(1)).toBeFocused();
   while (await page.getByRole('button', { name: '復原' }).isEnabled()) await page.getByRole('button', { name: '復原' }).click(); await expect.poll(first).toEqual(before);
-  await rows.first().click(); await page.getByLabel('待多久').selectOption('180'); await page.getByLabel('說明').fill('早點到'); await page.getByLabel('說明').blur(); await page.getByLabel('搬到別天').selectOption('2'); await expect(rows).toHaveCount(2);
+  await rows.first().click(); await page.getByLabel('待多久').selectOption('180'); await page.getByLabel('說明').fill('早點到'); await page.getByLabel('說明').blur(); await page.locator('.sheet').getByLabel('哪一天').selectOption('2'); await expect(rows).toHaveCount(2);
   await page.getByRole('group', { name: '換一天' }).getByRole('button', { name: '第 2 天' }).click(); await expect(rows).toHaveCount(4); await expect(rows.last()).toContainText(before[0]);
   await page.getByLabel('加一站').fill('林百貨二館'); await page.getByRole('button', { name: '找地點' }).click(); await page.locator('.hits button', { hasText: '臺南市' }).click(); await expect(rows).toHaveCount(5); await expect(rows.last()).toContainText('林百貨二館');
   await page.getByLabel('加一站').fill('沒有這家'); await page.getByRole('button', { name: '找地點' }).click(); await page.getByRole('button', { name: '直接加' }).click(); await expect(rows).toHaveCount(6); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

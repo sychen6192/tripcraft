@@ -15,6 +15,7 @@ import { Panels, verdict, type Pop } from './Panels.tsx';
 import { newId, store, type Rec, type Run } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
+import type { Say } from './ui.tsx';
 
 export type Session = { /** 是哪一次打開的 */ key: string; id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void };
 export type Tab = 'chat' | 'trip' | 'money';
@@ -24,11 +25,11 @@ function blockOf(op: Op): Omit<Focus, 'at'> | null {
   if ('insert' in op || ('set' in op && op.set === 'day')) return { sel: '.day', i: Number(op.n) - 1 };
   return 'set' in op && BLOCK[op.set] ? { sel: BLOCK[op.set], i: 0 } : null;
 }
-export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast(s: string): void; bar(o: { title: string; tab: Tab; setTab(t: Tab): void; /** 哪些分頁有新東西 */ dot: ReadonlySet<Tab>; /** 有行程才有得記帳 */ money: boolean; people: Person[]; /** 有行程才有得分享 */ share: (() => void) | null }): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab }): void }) {
+export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast: Say; bar(o: { title: string; tab: Tab; setTab(t: Tab): void; /** 哪些分頁有新東西 */ dot: ReadonlySet<Tab>; /** 有行程才有得記帳 */ money: boolean; people: Person[]; /** 有行程才有得分享 */ share: (() => void) | null }): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; onGone(): void; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab }): void }) {
   const [trip, setTripState] = useState<Trip | null>(() => (p.rec.trip ? tidy(structuredClone(p.rec.trip)) : null));
   const [chips, setChips] = useState(p.rec.chips), [example, setExample] = useState(!!p.rec.example || !!p.rec.run?.example), [status, setStatus] = useState(''), [lost, setLost] = useState(false), [cut, setCut] = useState(false), [expect, setExpect] = useState(p.rec.run?.expect ?? 0);
   const [tab, setTab] = useState<Tab>(p.tab ?? (p.rec.trip?.days.length && !p.first && !p.draft && !p.rec.run ? 'trip' : 'chat')), [dot, setDot] = useState(false), [coin, setCoin] = useState(false);
-  const [pop, setPop] = useState<Pop>(''), [draft, setDraft] = useState(p.draft ?? ''), [pick, setPick] = useState<string | null>(null), [focusKey, setFocus] = useState(0);
+  const [pop, setPop] = useState<Pop>(''), [draft, setDraft] = useState(p.draft ?? ''), [pick, setPick] = useState<string | null>(null), [focusKey, setFocus] = useState(0), /** 這台存不進去 */ [stuck, setStuck] = useState(false);
 
   // 串流的回呼要讀寫「現在」的行程，不能等 React 重畫，所以真正的狀態放在 ref，畫面跟著它走
   const id = useRef(p.rec.example ? newId() : p.rec.id), live = useRef(trip), touched = useRef(new Set<string>(p.rec.run?.did)), undo = useRef(new Map<string, { trip: Trip | null; example: boolean }>()), before = useRef<{ trip: Trip | null; example: boolean }>(p.rec.run?.before ?? { trip, example });
@@ -89,7 +90,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   });
   const busy = chat.status === 'submitted' || chat.status === 'streaming';
   const save = (messages: Msg[]) => {
-    if (!store.save({ id: id.current, updatedAt: 0, trip: live.current, messages, chips: state.current.chips, example: state.current.example })) p.toast('瀏覽器不讓網頁存檔，離開前記得先匯出');
+    setStuck(!store.save({ id: id.current, updatedAt: 0, trip: live.current, messages, chips: state.current.chips, example: state.current.example }));
     const r = store.get(id.current); if (r) void link.current?.saved(r);
   };
   // 一起編輯：別人的修改進來就換上，復原紀錄作廢，免得把別人的也一起退掉
@@ -155,21 +156,24 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const has = !!trip?.days.length; useEffect(() => { if (!has) setPop(''); }, [has]);
   const growing = busy && !p.wide && look.current.fresh && trip && expect > 1 ? { trip, total: Math.max(expect, trip.days.length) } : null;
 
+  useEffect(() => { if (__ARTIFACT__ || p.hidden) return; document.title = trip?.title ? `${trip.title}｜TripCraft` : 'TripCraft'; return () => { document.title = 'TripCraft'; }; }, [trip?.title, p.hidden]);
+  const idea = pick ? `${/「.+」/.exec(pick)?.[0] ?? pick}想怎麼改？` : !trip?.days.length ? '例如：台南三天兩夜，想吃小吃' : money && trip.days.some(d => d.date === todayISO()) ? '想改哪裡？也能記帳：晚餐 1200' : '想改哪裡？例如第二天少一站';
+
   if (p.hidden) return null;
   return <>
     {p.bar({ title: trip?.title || 'TripCraft', tab, setTab: see, dot: new Set<Tab>([...(dot && tab === 'chat' && !p.wide ? ['trip' as const] : []), ...(coin && tab !== 'money' ? ['money' as const] : [])]), money, people, share: has ? () => setPop('out') : null })}
+    {stuck && <div className="banner" role="alert">這台裝置不讓網頁存檔，離開前先匯出。</div>}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
         {other && <div className="banner">{other}正在請 AI 改行程，等他改完再動</div>}
         <Log messages={chat.messages} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={() => { begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />
-        <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey}
-          placeholder={trip?.days.length ? money && trip.days.some(d => d.date === todayISO()) ? '想改哪裡？也能記帳：晚餐 1200' : '想改哪裡？例如：第二天太趕，少一站' : '例如：台南三天兩夜，想吃小吃'} {...p.extras} />
+        <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey} placeholder={idea} {...p.extras} />
       </section>
       <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={busy} expect={expect} example={example} canSave={p.canSave} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onPop={setPop} toast={p.toast} />
       {money && <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} />}
     </main>
-    {pop && has && <Panels pop={pop} set={setPop} id={id.current} trip={trip!} busy={busy} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />}
+    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={busy} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />}
     {hand > 0 && trip && <DayEditor trip={trip} n={Math.min(hand, trip.days.length)} busy={busy} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }

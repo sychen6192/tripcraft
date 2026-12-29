@@ -37,7 +37,9 @@ export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
   const n = p.messages.length;
   useEffect(() => { stick.current = true; }, [n]);
-  useEffect(() => { const b = box.current!; if (stick.current) b.scrollTop = b.scrollHeight; });
+  // 有新的字、輸入框長高、鍵盤跳出來，都要看得到最後一句。人自己往上捲了就不要拉回來
+  const down = () => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; };
+  useEffect(down); useEffect(() => { const o = new ResizeObserver(down); o.observe(box.current!); return () => o.disconnect(); }, []);
   const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
   const loud = p.busy ? label : last?.role === 'assistant' ? [textOf(last), tell(didOf(last)), costOf(last)].filter(Boolean).join('。') : '';
