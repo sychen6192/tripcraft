@@ -47,7 +47,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   const app = new Hono(), on = config.login !== 'off';
   let trips: ReturnType<typeof makeTrips> | undefined;
   const auth = on ? await makeAuth(db, dir, t => !!trips?.link(t, 'edit')) : null; trips = on ? makeTrips(db) : undefined;
-  const who = async (c: Context): Promise<User | null> => (await auth?.who(c.req.raw.headers))?.user ?? null;
+  /** 是誰送來的。畫面會說它以為自己是誰（x-me）：旁邊的分頁換人登入了、它還不知道的話，不能拿新的這個人的身分去改、去刪 */
+  const who = async (c: Context): Promise<User | null> => { const u = (await auth?.who(c.req.raw.headers))?.user ?? null, as = c.req.header('x-me') ?? c.req.query('me'); return u && as && as !== u.id ? null : u; };
   const enter = makeGate(config.concurrency), runs = makeRuns(), often = makeLimit(), shelf = makeShelf(); let closing = false, told = '';
   // 沒有加 HSTS：它管的是整個主機名，同一台上別的埠還在用 http 的服務會打不開。要加就加在反向代理
   app.use('*', async (c, next) => {

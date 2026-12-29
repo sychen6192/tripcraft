@@ -12,7 +12,7 @@ const at = (run: string, more = '') => `./api/chat/${run}${more}`;
 /** 只有按停止、刪掉行程才會真的停。離開畫面不用 */
 export const halt = (run: string) => void fetch(at(run), { method: 'DELETE' }).catch(() => {});
 /** 人離開之後，主機那邊寫得怎樣了。lost 是主機重開過 */
-export async function progress(run: string): Promise<'busy' | 'done' | 'lost'> { const r = await fetch(at(run, '/state')).catch(() => null); return r?.status === 404 ? 'lost' : r?.ok && ((await r.json()) as { done: boolean }).done ? 'done' : 'busy'; }
+export async function progress(run: string): Promise<'busy' | 'done' | 'lost'> { const r = await fetch(at(run, '/state')).catch(() => null), x = (await r?.json().catch(() => null)) as { done?: boolean; error?: string } | null; return r?.status === 404 && x?.error ? 'lost' : x?.done ? 'done' : 'busy'; }
 
 /** 同一份工作只讓一個分頁收，不然同一個修改會套兩次。回 null 就是別的分頁正在收 */
 export const hold = (run: string) => new Promise<(() => void) | null>(ok => {
@@ -46,10 +46,9 @@ export function follow(run: string, o: { send?(signal: AbortSignal): Promise<Res
       o.signal?.addEventListener('abort', quit); document.addEventListener('visibilitychange', seen); addEventListener('online', quit); alive();
       try {
         // 同一個代號送兩次，主機只會寫一次，所以沒收到回應就再送
-        const r = await (send ? send(cut.signal) : fetch(at(run, `?from=${n}`), { signal: cut.signal }));
-        if (send && !r.ok) return end((await said(r)) ?? '伺服器出錯了，等一下再試'); send = undefined;
-        if (r.status === 404) return end((await said(r)) ?? '剛才那句沒寫完。');
-        if (!r.ok || !r.body) throw new Error(String(r.status));
+        const r = await (send ? send(cut.signal) : fetch(at(run, `?from=${n}`), { signal: cut.signal })), why = r.ok ? '' : await said(r);
+        if (send && !r.ok) return end(why ?? '伺服器出錯了，等一下再試'); if (r.status === 404 && why) return end(why);
+        if (!r.ok || !r.body || !r.headers.get('content-type')?.includes('event-stream')) throw new Error(String(r.status)); send = undefined; // 飯店登入頁那種網頁，不是主機回的，當作沒連上
         for await (const e of events(r.body, cut.signal)) { if (e === '[DONE]') return end(); n++; tries = 0; alive(); net(false); const x = JSON.parse(e) as { type: string }; if (!(ACTS.has(x.type) && acts++ < (o.skip ?? 0))) put(x); }
       } catch { /* 下面會重接 */ } finally { clearTimeout(watch); o.signal?.removeEventListener('abort', quit); document.removeEventListener('visibilitychange', seen); removeEventListener('online', quit); }
       if (o.signal?.aborted) break;

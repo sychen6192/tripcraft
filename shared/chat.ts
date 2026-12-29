@@ -31,6 +31,18 @@ export const costOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data
 export const doubtOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-doubt'); return p?.type === 'data-doubt' && Array.isArray(p.data) ? p.data : []; };
 export const askOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-ask'); return p?.type === 'data-ask' && Array.isArray(p.data) ? p.data : null; };
 
+/** 兩台同時都在聊：那邊的在前，這邊多的接在後面。同一句兩邊都有的，用這邊的 */
+export function both(theirs: Msg[], mine: Msg[]): Msg[] { const my = new Map(mine.map(m => [m.id, m])), had = new Set(theirs.map(m => m.id)); return [...theirs.map(m => my.get(m.id) ?? m), ...mine.filter(m => !had.has(m.id))]; }
+/** 匯入的檔案裡的對話。檔案誰都能改，認得的才收 */
+export function asChat(raw: unknown): Msg[] {
+  const text = (x: unknown) => typeof x === 'string', part = (p: any): Msg['parts'] => {
+    if (p?.type === 'text' && text(p.text)) return [{ type: 'text', text: p.text.slice(0, 20_000) }]; if ((p?.type === 'data-did' || p?.type === 'data-cost') && text(p.data)) return [{ type: p.type, data: p.data.slice(0, 2000) }];
+    if (p?.type === 'data-ask' && Array.isArray(p.data)) return [{ type: 'data-ask', data: p.data.filter((x: unknown) => text(x) && Object.hasOwn(ASKED, x as string)) }]; if (p?.type === 'data-doubt' && Array.isArray(p.data)) return [{ type: 'data-doubt', data: p.data.filter(text).slice(0, 40) }];
+    return p?.type === 'source-url' && text(p.url) && /^https?:\/\//.test(p.url) ? [{ type: 'source-url', sourceId: p.url, url: p.url, ...(text(p.title) && { title: p.title.slice(0, 200) }) }] : [];
+  };
+  return (Array.isArray(raw) ? raw : []).slice(-60).flatMap((m: any, i): Msg[] => { const parts = (m?.role === 'user' || m?.role === 'assistant') && Array.isArray(m.parts) ? m.parts.slice(0, 50).flatMap(part) : []; return parts.length ? [{ id: `old-${i}`, role: m.role, parts }] : []; });
+}
+
 /** 存檔和送出時只留人看得到的東西。tool 的輸入輸出很大，行程本身已經包含結果 */
 export const slim = (ms: Msg[], keep = 60): Msg[] => ms.slice(-keep).map(m => {
   const text = textOf(m);

@@ -72,6 +72,19 @@ test('存檔和同步：只回傳比手上新的；別人看不到、也改不�
   assert.equal((await call(ming, 'GET', '/api/trips/trip-one')).json.trip.title, sample().title);
   assert.equal((await call(ming, 'PUT', '/api/trips/bad id!', { trip: sample() })).status, 400); assert.equal((await call(ming, 'PUT', '/api/trips/trip-two', { trip: { days: 'x' } })).status, 400);
 });
+test('對話：兩台同時都在聊就合在一起，不會蓋掉；送壞的不收，原本的還在', async () => {
+  const ming = await signUp('小明'), say = (id: string, text = id) => ({ id, role: 'user', parts: [{ type: 'text', text }] }), put = (body: object) => call(ming, 'PUT', '/api/trips/two-talk/chat', body), ids = async () => (await call(ming, 'POST', '/api/trips/sync', { known: {} })).json.recs[0].messages.map((m: any) => m.id + ':' + m.parts[0].text).join();
+  await call(ming, 'PUT', '/api/trips/two-talk', { trip: sample() }); const a = (await put({ messages: [say('a')], seen: 0 })).json; assert.equal(a.messages, undefined);
+  const b = (await put({ messages: [say('a'), say('b')], seen: a.at })).json; assert.ok(b.at > a.at); assert.equal(b.messages, undefined, '看過最新的，直接換掉');
+  const c = (await put({ messages: [say('a', '改過'), say('c')], seen: a.at })).json; assert.ok(c.at > b.at); assert.deepEqual(c.messages.map((m: any) => m.id), ['a', 'b', 'c'], '別台多聊的還給他'); assert.equal(await ids(), 'a:改過,b:b,c:c');
+  for (const bad of [{}, { messages: 'x' }, { messages: null, seen: c.at }]) assert.equal((await put(bad)).status, 400); assert.equal(await ids(), 'a:改過,b:b,c:c');
+  assert.equal((await put({ messages: [say('z')] })).status, 200); assert.equal(await ids(), 'z:z', '改版前就開著的頁面不會說它看過哪一版，照舊換掉');
+});
+test('旁邊的分頁換人登入了，它還不知道：不能拿新的那個人的身分去改、去刪', async () => {
+  const ming = await signUp('小明'), mei = await signUp('小美'), id = async (w: Who) => (await call(w, 'GET', '/api/me')).json.user.id as string, [m, e] = [await id(ming), await id(mei)]; await call(ming, 'PUT', '/api/trips/not-hers', { trip: sample() });
+  for (const [how, path, body] of [['DELETE', '', undefined], ['POST', '/ops', { base: 1, ops: [{ set: 'title', value: '改' }] }], ['PUT', '/chat', { messages: [] }], ['GET', '/live?me=' + e, undefined]] as const) { const r = await call(ming, how, '/api/trips/not-hers' + path, body, path.includes('me=') ? {} : { 'x-me': e }); assert.equal(r.status, 401, how + path); }
+  assert.equal((await call(ming, 'POST', '/api/trips/not-hers/ops', { base: 1, ops: [{ set: 'title', value: '改' }] }, { 'x-me': m })).json.rev, 2); assert.equal((await call(ming, 'GET', '/api/me', undefined, { 'x-me': e })).json.user.id, m, '問「我是誰」照實回答，它才知道換人了');
+});
 test('一起改：依到達順序套用，落後的人拿到整份，開著的人即時收到', async () => {
   const ming = await signUp('小明'), mei = await signUp('小美'); await call(ming, 'PUT', '/api/trips/trip-co', { trip: sample() });
   const { token } = (await call(ming, 'POST', '/api/trips/trip-co/share', { role: 'edit' })).json.links.edit; assert.ok(token.length >= 24);

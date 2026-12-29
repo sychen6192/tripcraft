@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { slim, textOf } from '../shared/chat.ts';
+import { asChat, both, slim, textOf, type Msg } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
@@ -129,4 +129,13 @@ test('一天的 JSON 壞了一角：把還完整的撿回來，不會多出怪�
     const r = salvageDay(s) as any; assert.deepEqual([r.theme, r.slots.map((x: any) => x.name), r.dining[0].place], ['老城', ['赤崁樓', '花園夜市'], '阿堂'], s);
   }
   assert.equal(salvageDay('{"theme":"老城"'), undefined); assert.match(where(`{"slots":[${a} ${b}]}`), /壞在「….*lng":120\.2\} 」後面/);
+});
+test('兩台的對話合在一起：那邊的在前，這邊多的接在後面，同一句用這邊的', () => {
+  const m = (id: string, text = id): Msg => ({ id, role: 'user', parts: [{ type: 'text', text }] }), ids = (ms: Msg[]) => ms.map(x => x.id + ':' + textOf(x)).join();
+  assert.equal(ids(both([m('a'), m('b')], [m('a', '改過'), m('c')])), 'a:改過,b:b,c:c'); assert.equal(ids(both([], [m('a')])), 'a:a'); assert.equal(ids(both([m('a')], [])), 'a:a');
+});
+test('匯入的對話：認得的才收，檔案亂改也不會讓畫面壞掉', () => {
+  const said = [{ id: 'x', role: 'user', parts: [{ type: 'text', text: '去台南' }] }, { role: 'assistant', parts: [{ type: 'text', text: '好了。' }, { type: 'data-did', data: '第 2 天' }, { type: 'data-ask', data: ['when', 'toString', 3] }, { type: 'data-doubt', data: ['甲店', 1] }, { type: 'source-url', url: 'https://a.b/c', title: '標題' }, { type: 'source-url', url: 'javascript:alert(1)' }, { type: 'tool-x' }] }];
+  const ms = asChat(said); assert.deepEqual(ms.map(m => m.id), ['old-0', 'old-1'], '代號重新編，不會跟這台的撞在一起'); assert.deepEqual(ms[1].parts, [{ type: 'text', text: '好了。' }, { type: 'data-did', data: '第 2 天' }, { type: 'data-ask', data: ['when'] }, { type: 'data-doubt', data: ['甲店'] }, { type: 'source-url', sourceId: 'https://a.b/c', url: 'https://a.b/c', title: '標題' }]);
+  for (const bad of [null, 'x', {}, [null, 1, 'x', {}, { role: 'user' }, { role: 'system', parts: [{ type: 'text', text: 'x' }] }, { role: 'user', parts: {} }, { role: 'user', parts: [null, 5, { type: 'text', text: {} }] }]]) assert.deepEqual(asChat(bad), []); assert.equal(asChat(Array(300).fill(said[0])).length, 60);
 });

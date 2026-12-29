@@ -5,7 +5,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import type { Msg } from '../shared/chat.ts';
+import { both, type Msg } from '../shared/chat.ts';
 import { int, word } from '../shared/fit.ts';
 import { applyOp, isObj, MOST, tidy, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import type { User } from './auth.ts';
@@ -174,10 +174,12 @@ export function makeTrips(db: DB) {
     app.get('/:id/past', c => { const r = own(c); if (r instanceof Response) return r; const me = c.get('me').id; return c.json({ list: (s.past.all(r.id) as { at: number; ai: number; days: number; stops: number; user: string | null; name: string | null }[]).map(x => ({ at: x.at, by: x.user === me ? '' : x.name ?? '旅伴', ai: !!x.ai, days: x.days, stops: x.stops })) }); });
     app.get('/:id/past/:at', c => { const r = own(c); if (r instanceof Response) return r; const x = s.old.get(r.id, Number(c.req.param('at')) || 0) as { data: Uint8Array } | undefined; return x ? c.json({ trip: JSON.parse(inflateRawSync(x.data).toString()) }) : c.json({ error: '這一份沒有留著了，挑別的' }, 404); });
     app.put('/:id/chat', async c => {
-      const m = mine(c), b = await body(c); if (!m) return lost(c);
-      const data = JSON.stringify({ messages: Array.isArray(b.messages) ? b.messages.slice(-60) : [], chips: Array.isArray(b.chips) ? b.chips.slice(0, 4) : [] }); if (data.length > MAX_BYTES) return c.json({ error: '這份的對話太長，雲端存不下，只留在這台裝置上。' }, 413);
-      const me = c.get('me').id, had = s.chat.get(m.r.id, me) as { data: string } | undefined; if (!fits(me, Buffer.byteLength(data) - Buffer.byteLength(had?.data ?? ''))) return c.json({ error: FULL }, 413);
-      const at = Date.now(); s.say.run(m.r.id, me, data, at); return c.json({ at });
+      const m = mine(c), b = await body(c); if (!m) return lost(c); if (!Array.isArray(b.messages)) return c.json({ error: '格式不對' }, 400);
+      // seen 是他看過的那一版。別台後來也聊了，就合在一起還給他，不能蓋掉
+      const me = c.get('me').id, had = s.chat.get(m.r.id, me) as { data: string; at: number } | undefined, says = b.messages.filter(isObj) as unknown as Msg[], more = !!had && b.seen !== undefined && had.at > int(b.seen), messages = (more ? both((JSON.parse(had.data) as { messages: Msg[] }).messages, says) : says).slice(-60);
+      const data = JSON.stringify({ messages, chips: Array.isArray(b.chips) ? b.chips.slice(0, 4) : [] }); if (data.length > MAX_BYTES) return c.json({ error: '這份的對話太長，雲端存不下，只留在這台裝置上。' }, 413);
+      if (!fits(me, Buffer.byteLength(data) - Buffer.byteLength(had?.data ?? ''))) return c.json({ error: FULL }, 413);
+      const at = Math.max(Date.now(), (had?.at ?? 0) + 1); s.say.run(m.r.id, me, data, at); return c.json({ at, ...(more && { messages }) });
     });
     app.delete('/:id', c => {
       const m = mine(c); if (!m) return lost(c);

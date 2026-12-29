@@ -10,7 +10,8 @@ const back = () => { for (const s of ['sessionStorage', 'localStorage'] as const
 class Guard extends Component<{ children: ReactNode }, { broken: boolean; code: string }> {
   state = { broken: false, code: '' };
   static getDerivedStateFromError() { return { broken: true }; }
-  componentDidCatch(e: unknown) { void oops(e, true).then(code => this.setState({ code })); }
+  /** 收掉的時候又壞一次的話，給他看第一個代號，那個才是原因 */
+  componentDidCatch(e: unknown) { void oops(e, true).then(code => this.setState(s => ({ code: s.code || code }))); }
   render() { return this.state.broken ? <main className="broken"><h1>畫面出錯了</h1><p>行程都有存著，回首頁再打開就好。{this.state.code && `還是不行的話，把代號 ${this.state.code} 給管理的人。`}</p><button className="btn main" type="button" onClick={back}>回首頁</button></main> : this.props.children; }
 }
 function boot(resume: any) { void store.load().catch(e => console.error('cloud', e?.code ?? e)); createRoot(document.getElementById('root')!).render(<Guard><App resume={resume ?? {}} /></Guard>); }

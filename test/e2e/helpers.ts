@@ -89,4 +89,4 @@ export const cloud = (p: Page) => p.evaluate(async () => { const id = Object.key
 /** 帳真的送上雲端了 */
 export const sent = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:money:')).every(k => { const b = JSON.parse(localStorage[k]); return b.n > 0 && !b.dirty.length; }))).toBe(true);
 /** 等這份行程真的存上雲端 */
-export const stored = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).every(k => { const r = JSON.parse(localStorage[k]); return r.rev && !r.pending?.length; }))).toBe(true);
+export const stored = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).every(k => { const r = JSON.parse(localStorage[k]), chat = JSON.parse(localStorage[k.replace('trip', 'chat')] ?? '{}'); return r.rev && !r.pending?.length && !chat.owe; }))).toBe(true);
