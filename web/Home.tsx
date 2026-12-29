@@ -45,7 +45,7 @@ export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec
     <h1 tabIndex={-1}>這次想去哪？</h1>
     {p.composer}
     <div className="cols">
-      {list.length > 0 && <section><div className="head"><h2>我的行程</h2><button className="link" type="button" aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? '完成' : '編輯'}</button></div>
+      {list.length > 0 && <section><div className="head"><h2>我的行程</h2><button className="link" type="button" onClick={() => setEdit(!edit)}>{edit ? '完成' : '編輯'}</button></div>
         <ul className="rows" id="list">{(all || edit ? list : list.slice(0, FEW)).map(r => <li key={r.id}>{edit ? <><span className="open"><Row rec={r} /></span><button className="sure" type="button" aria-label={`${r.by ? '退出' : '刪除'}「${nameOf(r)}」`} onClick={() => p.onDrop(r)}>{r.by ? '退出' : '刪除'}</button></> : <Open rec={r} onOpen={p.onOpen} />}</li>)}
           {list.length > FEW && !all && !edit && <li><button className="open do" type="button" onClick={() => setAll(true)}><span className="t">全部 {list.length} 份</span></button></li>}</ul>
         {p.note && <p className="where">{p.note}</p>}</section>}

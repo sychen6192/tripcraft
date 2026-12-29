@@ -12,7 +12,8 @@
   /* 左右留白：平常 16，橫放時讓開瀏海 */ --pl:max(16px,var(--safe-l));--pr:max(16px,var(--safe-r));/* 最上面那排多高 */ --bar:52px}
 /* 1rem 是系統的內文大小：iPhone 照「設定 > 螢幕顯示與亮度 > 文字大小」，其他瀏覽器照它自己的字級設定。沒調過都剛好是 17px */
 html{font-size:106.25%}@supports (font:-apple-system-body) and (-webkit-touch-callout:none){html{font:-apple-system-body}}
-@media(max-height:480px){:root{--bar:44px}}
+/* 手機橫放。min-width 是怕直的手機跳出鍵盤時也變矮 */
+@media(max-height:480px) and (min-width:560px){:root{--bar:44px}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -41,7 +42,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .top{position:fixed;inset:0 0 auto;height:calc(var(--bar) + var(--safe-t));padding:var(--safe-t) max(6px,var(--safe-r)) 0 max(6px,var(--safe-l));display:flex;align-items:center;gap:4px;background:var(--bg);border-bottom:1px solid var(--line);z-index:5}
 .top.plain{background:var(--ground);border-color:transparent}.top.plain .logo{padding-left:10px}
 .top h1:not(.sr){flex:1;font-size:var(--t-body);font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;flex:none;color:var(--ink)}
+.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;flex:none;color:var(--ink)}.top>.icon:first-child .i{width:24px;height:24px;stroke-width:2.1}
 .logo{display:flex;align-items:center;gap:8px;flex:1;font-size:var(--t-body);font-weight:600}.logo img{width:26px;height:26px}
 .act{flex:none;min-width:44px;min-height:44px;padding:0 12px;justify-content:center;font-weight:600;font-size:var(--t-call);color:var(--link);display:inline-flex;align-items:center;gap:5px;border-radius:12px}
 .act .i{width:19px;height:19px}.act.ok{color:var(--green)}.act.err{color:var(--red)}
@@ -185,7 +186,7 @@ button.open:active:not(:disabled){opacity:1;background:var(--fill)}
 .form input,.form select,.form textarea,.lk input{width:100%;min-height:48px;border:1px solid var(--edge);border-radius:12px;background-color:var(--card);padding:0 14px;font-weight:400;font-size:var(--t-body);color:inherit}.form textarea{display:block;padding:11px 14px;line-height:1.45;resize:none;overflow:hidden}
 .form .bad{font-size:var(--t-sub);line-height:1.4}
 /* 箭頭自己畫，每個瀏覽器的位置才一樣 */
-select{appearance:none;background:no-repeat right 12px center/12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2386868b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E")}.form select{padding-right:32px;text-overflow:ellipsis}
+select{appearance:none;cursor:pointer;background:no-repeat right 12px center/12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2386868b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E")}.form select{padding-right:32px;text-overflow:ellipsis}
 .form input::placeholder{color:var(--dim);opacity:1}
 .form input:focus,.form select:focus,.form textarea:focus{outline:2px solid var(--link);outline-offset:-1px}.form .btn{margin-top:4px}.form .hint{margin-top:0}
 /* 字調大了，兩格並排放不下就自己換成一格一排 */
@@ -235,7 +236,7 @@ select{appearance:none;background:no-repeat right 12px center/12px url("data:ima
 .amt:has([aria-invalid=true]){border-color:var(--red);outline-color:var(--red)!important}.amt~:is(.hint,.bad){padding:6px 4px 0}.spend .chips{margin:-6px -16px 0;padding:0 16px}
 .half{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:13px;background:var(--fill)}.half button{min-height:42px;display:flex;align-items:center;justify-content:center;gap:7px;font-weight:500;border-radius:10px}.half .i{width:18px;height:18px}.half [aria-pressed=true]{background:light-dark(#fff,#636366);font-weight:600;box-shadow:0 1px 4px #00000024}
 .field b{display:block;font-size:var(--t-sub);font-weight:500;margin-bottom:8px}.parts{display:grid;gap:8px;margin-top:4px}.form .parts label{grid-template-columns:minmax(4em,1fr) minmax(5em,9em);align-items:center;font-weight:400;font-size:var(--t-body)}.form .parts input{text-align:right;font-variant-numeric:tabular-nums}
-.del{color:var(--red);justify-content:center}.form label.tick{display:flex;align-items:center;gap:10px;font-weight:400;font-size:var(--t-body);min-height:44px}.form .tick input{width:22px;min-height:22px;accent-color:var(--blue);flex:none}
+.del{color:var(--red);justify-content:center}.form label.tick{cursor:pointer;display:flex;align-items:center;gap:10px;font-weight:400;font-size:var(--t-body);min-height:44px}.form .tick input{width:22px;min-height:22px;accent-color:var(--blue);flex:none}
 .quick{padding:0 8px;font-weight:600}@media(pointer:fine){.quick{display:none}}
 @media(min-width:880px){.money .dock{order:-1;width:100%;max-width:calc(680px + var(--pl) + var(--pr));margin:0 auto;padding:16px var(--pr) 0 var(--pl);display:flex;align-items:center}.money .dock h2{display:block;flex:1;margin:0;font-size:var(--t-1);font-weight:700;line-height:1.3}.money .dock .btn{width:auto;min-height:44px;margin:0;border-radius:999px;padding:0 24px}}
 

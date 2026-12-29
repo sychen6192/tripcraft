@@ -46,7 +46,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   const [behind, setBehind] = useState<(Open & { id: string })[]>([]);
   const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [acct, setAcct] = useState(false), [wide, setWide] = useState(media.matches), [toast, setToast] = useState<{ n: number; text: string; undo?: () => void } | null>(null);
   const [conf, setConf] = useState<Conf | null>(null), [down, setDown] = useState(false), [model, setModel] = useState(ls.get('tpw:model') ?? ''), [canWeb, setCanWeb] = useState(false), [web, setWeb] = useState(ls.get('tpw:web') !== '0'), [canSave, setCanSave] = useState(false);
-  const { me, ready, conf: met } = useCloud(), synced = useStore().cloud, [ask, setAsk] = useState<{ why?: string; invite?: string; bad?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
+  const { me, ready, conf: met } = useCloud(), { cloud: synced, loaded } = useStore(), [ask, setAsk] = useState<{ why?: string; invite?: string; bad?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
   const session = useRef<Session | null>(null), file = useRef<HTMLInputElement>(null), snap = useRef<Spot>({ draft: '' }), stay = (s: Spot) => { snap.current = s; spot.set(s); };
 
   /** 跟主機打招呼：有哪些模型、我是誰。連不到（多半是 Tailscale 沒開）就先用這台裝置上有的 */
@@ -141,7 +141,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
     {!open && <>{top(' plain', <><p className="logo"><img src={LOGO} alt="" />TripCraft</p>{conf?.login && (me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} aria-haspopup="dialog" onClick={() => setAcct(true)}><Face who={me} /></button> : ready && <button className="act" type="button" aria-haspopup="dialog" onClick={() => setAsk({})}>登入</button>)}</>)}
         <main className="app" data-mode="home"><section className="chat" aria-label="開始排行程">
           {offline || away ? <div className="banner">{offline ? '沒有網路' : '連不到主機，看一下 Tailscale 有沒有連上'}。行程照樣能看、能改。</div> : down && <div className="banner">AI 連不上，行程照樣能看、能改。在主機上跑 npm run doctor 看得到原因。</div>}
-          <Home onAsk={start} onOpen={show} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={me || synced ? '' : conf?.login ? '還沒登入，行程只存在這台' : '行程只存在這台'} composer={wide ? composer : undefined} />
+          <Home onAsk={start} onOpen={show} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || synced ? '' : conf?.login ? '還沒登入，行程只存在這台' : '行程只存在這台'} composer={wide ? composer : undefined} />
           {!wide && composer}
         </section></main></>}
     {acct && me && <Sheet title="帳號" corner onClose={() => setAcct(false)}><Account me={me} toast={say} onOut={() => setAcct(false)} /></Sheet>}
