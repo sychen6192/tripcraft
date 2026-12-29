@@ -17,3 +17,10 @@ test('請 AI 換掉：把是哪幾個講給它聽；重新整理之後提醒還�
   // 示範的假模型不會改行程，所以還是查不到
   await tab(p, '行程'); await expect(p.locator('.unsure')).toHaveCount(1);
 });
+test('推薦的住宿查不到，標在那一間，說「真的有」就拿掉；手機上不會撐破', async ({ page: p }) => {
+  await p.setViewportSize({ width: 375, height: 760 }); await quiet(p); await p.goto('http://127.0.0.1:8899/'); await plan(p); await idle(p);
+  const name = await p.evaluate(() => { const k = Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!, r = JSON.parse(localStorage[k]), x = r.trip.hotelAreas[0].options[0].name as string; localStorage[k] = JSON.stringify({ ...r, trip: { ...r.trip, doubt: [x] } }); return x; });
+  await p.reload(); await tab(p, '行程'); const inn = p.locator('.hotel', { hasText: name }); await expect(inn.locator('.unsure')).toContainText('查不到這間，訂之前先確認'); await expect(p.locator('.unsure')).toHaveCount(1);
+  await inn.scrollIntoViewIfNeeded(); await p.screenshot({ path: test.info().outputPath('hotel.png') }); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await inn.getByRole('button', { name: '真的有' }).click(); await expect(p.locator('.unsure')).toHaveCount(0);
+});
