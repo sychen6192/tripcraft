@@ -26,7 +26,9 @@ function own(s: string, cities: string[] = []): string {
   const cut = (x: string) => { const f = flat(x), y = cities.reduce((a, c) => a.replace(flat(c), ''), f).replace(/(?:總店|本店|創始店|旗艦店|分店|門市)$/, ''); return y.length > 1 ? y : f; };
   const a = cut(s.split(/\s+/).filter(w => wide(w)).join('')); return wide(a) > 1 ? a : cut(s);
 }
-const words = new Intl.Segmenter('zh-Hant', { granularity: 'word' }), /** 像店家的。編出來的幾乎都是這種，對的時候要嚴一點 */ SHOP = /咖啡|茶|酒|食堂|餐廳|小館|冰室|書店|民宿|旅店|甜點|麵包|[店屋坊舖鋪]$/;
+/** 像店家、住宿的。編出來的幾乎都是這種，對的時候要嚴一點 */
+const SHOP = /咖啡|茶|酒|食堂|餐廳|小館|冰室|書店|民宿|旅館|旅店|文旅|行館|甜點|麵包|[店屋坊舖鋪]$/;
+const words = new Intl.Segmenter('zh-Hant', { granularity: 'word' });
 /** 「太魯閣砂卡礑步道」前面多寫了地區，地圖上只有「砂卡礑步道」。剩下太短的、是店的不拆，「海風老宅咖啡館」拆出來的「老宅咖啡館」到處都對得上 */
 export function drop(name: string): string { const first = [...words.segment(name)][0]?.segment ?? '', rest = name.slice(first.length); return first.length > 1 && wide(rest) > 3 && !SHOP.test(rest) ? rest.trim() : ''; }
 /** 兩串字照順序有幾個一樣 */

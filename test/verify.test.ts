@@ -78,7 +78,7 @@ test('整份寫完問一次地圖上登記的名字，再查一次：大景點�
   assert.deepEqual(await doubt('1. สยามพารากอน｜Siam Paragon\n2. 不知道'), ['月光下的老宅咖啡']); assert.deepEqual(await doubt('1、สยามพารากอน | Siam Paragon\n2、ร้านกาแฟบ้านเก่า | Old House Cafe under the Moonlight'), ['月光下的老宅咖啡'], '硬翻的名字地圖上也沒有');
   assert.equal((await doubt(new Error('斷線')))!.length, 2, '沒回答就兩個都提醒'); assert.deepEqual((await look([at('赤崁樓', 22.9975, 120.2025)])).said, [], '都查得到就不用問');
   // 編出來的店被硬翻成附近有點像的地方，不能算；景點的正式名稱差一點就算
-  const sea = await look([at('海雲貓巷咖啡', 35.16, 129.16), at('海雲台海水浴場', 35.159, 129.161)], { trip: base({ destination: '釜山' }), says: '1. 해운대 고양이 골목｜Haeundae Cat Alley\n2. 해운대 해변' }); assert.deepEqual(sea.lost, ['海雲貓巷咖啡', '海雲台海水浴場']); assert.deepEqual(sea.turn.trip!.doubt, ['海雲貓巷咖啡']);
+  const sea = await look([at('海雲貓巷咖啡', 35.16, 129.16), at('海雲台海水浴場', 35.159, 129.161), at('月光海景文旅', 35.16, 129.162)], { trip: base({ destination: '釜山' }), says: '1. 해운대 고양이 골목｜Haeundae Cat Alley\n2. 해운대 해변\n3. 해운대 해변' }); assert.deepEqual(sea.lost, ['海雲貓巷咖啡', '海雲台海水浴場', '月光海景文旅']); assert.deepEqual(sea.turn.trip!.doubt, ['海雲貓巷咖啡', '月光海景文旅']);
   // 在台灣，問來的名字要跟原本的像，不能拿另一家來頂
   const r = await look([at('海風老宅咖啡館', 22.99, 120.2)], { says: '1. 林百貨' }); assert.deepEqual(r.turn.trip!.doubt, ['海風老宅咖啡館']); assert.doesNotMatch(r.said[0], /當地文字/);
 });
