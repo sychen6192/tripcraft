@@ -9,7 +9,7 @@
 # 它做的事：下載到 ~/tripcraft、建置、找這台上的模型、設成你帳號底下的 systemd 服務；
 # 有 Tailscale 的話，再開一個只有你的裝置連得到的 https 網址。原本的 .env 和 Tailscale 設定都不會動。
 # 這台沒有夠新的 Node，會另外放一份在同一個資料夾裡，不動系統的。
-# 可以先設的環境變數：TRIPCRAFT_DIR（裝在哪）、HTTPS_PORT（Tailscale 網址的埠，預設 8443）
+# 可以先設的環境變數：LLM_BASE_URL（模型在別台機器時的網址）、TRIPCRAFT_DIR（裝在哪）、HTTPS_PORT（Tailscale 網址的埠，預設 8443）
 set -euo pipefail
 
 REPO="${TRIPCRAFT_REPO:-https://github.com/sychen6192/tripcraft}"
@@ -117,11 +117,13 @@ main() {
   else
     cp .env.example .env
     for p in 8080 8000 11434 1234; do
+      [ -z "${LLM_BASE_URL:-}" ] || break
       if [[ "$(curl -fs -m 5 "http://localhost:$p/v1/models" 2>/dev/null)" == *'"data"'* ]]; then found="http://localhost:$p/v1"; set_env LLM_BASE_URL "$found"; echo "  找到模型：$found"; break; fi
     done
-    [ -n "$found" ] || note "這台上沒找到正在跑的模型。裝完再改 $DIR/.env 的 LLM_BASE_URL"
+    [ -n "$found${LLM_BASE_URL:-}" ] || note "這台上沒找到正在跑的模型。裝完再改 $DIR/.env 的 LLM_BASE_URL"
     for p in 8787 8789 8790 8791; do if free_port "$p"; then set_env PORT "$p"; break; fi; done
   fi
+  if [ -n "${LLM_BASE_URL:-}" ]; then set_env LLM_BASE_URL "$LLM_BASE_URL"; echo "  模型用 $LLM_BASE_URL"; fi
   if [ -n "$with_search" ]; then search; fi
   port="$(get_env PORT)"; port="${port:-8787}"
 

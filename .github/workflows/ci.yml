@@ -73,7 +73,8 @@ jobs:
         run: |
           git -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty -m 新版本
           echo 'MY_NOTE=keep' >>~/tripcraft/.env
-          TRIPCRAFT_REPO="$PWD" bash ~/tripcraft/scripts/install.sh
+          LLM_BASE_URL=http://127.0.0.1:8080/v1 TRIPCRAFT_REPO="$PWD" bash ~/tripcraft/scripts/install.sh
+          grep -x LLM_BASE_URL=http://127.0.0.1:8080/v1 ~/tripcraft/.env
           grep MY_NOTE=keep ~/tripcraft/.env && test "$(git -C ~/tripcraft log -1 --format=%s)" = 新版本
           curl -sf http://127.0.0.1:8787/healthz && test "$(tailscale serve status --json | grep -o 127.0.0.1:8787 | wc -l)" = 1
       - name: 移除

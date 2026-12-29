@@ -34,6 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/sychen6192/tripcraft/main/scripts/i
 
 會裝到 `~/tripcraft`、自己找這台上的模型、開機自動啟動。有 Tailscale 就再開一個只有你的裝置連得到的 https 網址，手機直接能用。重跑一次就是更新，`.env` 不會被動到。
 
+模型在別台機器（例如裝在 Proxmox 的 VM 裡）就把網址寫在 `bash` 前面：`curl … | LLM_BASE_URL=http://模型主機:8080/v1 bash`。
+
 | 接在最後面 | 會怎樣 |
 | :-- | :-- |
 | `-s -- --search` | 用 Docker 多跑一個 SearXNG，讓它上網核對營業時間 |
