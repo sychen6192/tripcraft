@@ -110,7 +110,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 
 帳跟行程分開存：復原行程不會動到帳，分享給別人看的連結裡也沒有帳。
 
-`npm run hear` 會拿 11 句話考你的模型，看它聽不聽得懂。匯率查 [Frankfurter](https://frankfurter.dev)，免費、不用金鑰，只送出幣別；不想連出去就設 `RATES_URL=off`，自己填。
+`npm run hear` 會拿 14 句話考你的模型，看它聽不聽得懂。匯率查 [Frankfurter](https://frankfurter.dev)，免費、不用金鑰，只送出幣別；不想連出去就設 `RATES_URL=off`，自己填。
 
 ## 帳號、分享、一起編輯
 

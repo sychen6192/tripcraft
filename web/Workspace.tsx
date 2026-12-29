@@ -44,7 +44,7 @@ export function Workspace(p: { rec: Rec; first?: string; draft?: string; wide: b
     const s = scene.current; if (!s) return; const rows = rowsOf(id.current), me = myId(), o = resolve(t, { rows, me, trip: live.current, ...s, text: asked.current, newId: newCard }), { says, back } = noted.current;
     for (const x of [...o.put.map(c => c.id), ...o.drop]) if (!back.has(x)) back.set(x, rows.find(r => r.id === x) ?? null);
     put(id.current, ...o.put, ...o.drop.map((x): Gone => ({ id: x, gone: true }))); if (o.put.some(c => c.k === 'cost' && c.rate === null)) void fillRates(id.current);
-    says.push(...o.says, ...(t.ask ? [answer(rowsOf(id.current), me, t.ask, live.current)] : []), ...(o.blank ? [`「${o.blank.name}」多少錢？沒聽清楚，再說一次，或到記帳頁按「記一筆」。`] : []));
+    says.push(...o.says, ...(o.ask ? [answer(rowsOf(id.current), me, o.ask, live.current)] : []), ...(o.blank ? [`「${o.blank.name}」多少錢？沒聽清楚，再說一次，或到記帳頁按「記一筆」。`] : []));
   };
 
   const chat = useChat<Msg>({
