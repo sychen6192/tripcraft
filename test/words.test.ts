@@ -22,6 +22,7 @@ test('用字：待辦、備案名稱、推薦 App 也要整理；車票的起訖
   assert.equal(of({ set: 'reminders', value: [{ item: note, leadDays: 7 }] })[0].item, good); assert.equal(of({ set: 'day', n: 1, value: { slots: [], alternatives: [{ label: note }] } }).alternatives[0].label, good); assert.deepEqual(of({ set: 'preTrip', value: { apps: [note] } }).apps, [good]);
   for (const [a, b] of [['台北 → 台南', '台北 → 台南'], ['台北—台南', '台北—台南'], ['台北➡️台南', '台北 → 台南'], ['台南 → 台北(備案)', '台南 → 台北（備案）'], ['雨天備案——奇美博物館', '雨天備案，奇美博物館']]) assert.equal(neat(a, 'label'), b);
   assert.equal(tw('先去孔廟\n➡️ 林百貨'), '先去孔廟\n→ 林百貨');
+  for (const [a, b] of [['打車', '叫車'], ['公交车', '公車'], ['捷運+步行', '捷運+步行'], ['台鐵（自強號）', '台鐵（自強號）']]) assert.equal(neat(a, 'mode'), b);
   for (const s of ['美團外賣', '滴滴打車', 'Yahoo!乗換案内', 'Google 地圖', '台灣高鐵 T Express']) assert.equal(neat(s, 'apps'), s.replace('内', '內'));
 });
 test('對話：收尾的客套話拿掉，問問題的不動，使用者打的字不碰', () => {

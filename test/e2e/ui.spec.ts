@@ -13,6 +13,12 @@ test('上一頁回首頁、下一頁再進去；網址存起來，換個分頁�
   const deep = await page.evaluate(() => history.length); await fresh(page); await page.locator('#list .open').first().click(); await expect(cards(page)).toHaveCount(9); await fresh(page); expect(await page.evaluate(() => history.length)).toBe(deep); expect(page.url()).toBe(HOME);
   const q = await context.newPage(); await quiet(q); await q.goto(link); await expect(cards(q)).toHaveCount(9); await q.goto(HOME + '#trip=nope123'); await expect(q.locator('.sheet .lead')).toHaveText('登入才看得到這份行程。'); await q.keyboard.press('Escape'); await expect(q.locator('.home')).toBeVisible(); expect(q.url()).toBe(HOME); await q.close();
 });
+test('隱私權、條款從首頁點得到，手機上沒有東西跑出去；用到的套件和授權看得到，中文沒有變亂碼', async ({ page }) => {
+  const errors = await quiet(page); for (const [name, says] of [['隱私權', '會送到哪裡'], ['使用條款', 'AI 會寫錯']] as const) {
+    await page.goto(HOME); await page.getByRole('link', { name, exact: true }).click(); await expect(page.getByRole('heading', { name, exact: true })).toBeVisible(); await expect(page.getByRole('heading', { name: says })).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await page.getByRole('link', { name: '套件名稱和授權' }).click(); for (const s of ['react - ', 'leaflet - ', 'Permission is hereby granted', '說人話', 'Lucide', 'TERMS AND CONDITIONS']) await expect(page.locator('body')).toContainText(s); expect(errors).toEqual([]);
+});
 test('別台裝置打開自己的網址：先請他登入，登入完直接看到那份', async ({ browser }) => {
   const a = await device(browser), email = await signUp(a.p, '小明'); await plan(a.p); await stored(a.p); const b = await device(browser, a.p.url()); await expect(b.p.locator('.sheet .lead')).toHaveText('登入才看得到這份行程。');
   await b.p.getByLabel('信箱').fill(email); await b.p.getByLabel('信箱').press('Enter'); const m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(email))).json(); await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code); await expect(cards(b.p)).toHaveCount(9); await expect(b.p.getByRole('dialog')).toHaveCount(0);

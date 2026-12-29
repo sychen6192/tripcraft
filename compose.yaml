@@ -5,7 +5,7 @@ services:
     build: .
     env_file: .env
     environment: { HOST: 0.0.0.0, PORT: "8787", DATA_DIR: /data }
-    volumes: ["data:/data"] # 帳號和行程都在這裡，每天會在 /data/backup 留一份
+    volumes: ["data:/data"] # 帳號和行程都在這裡，每天會在 /data/backup 留一份。.env 有設 BACKUP_DIR 的話，那個資料夾也要掛進來，例如 "/mnt/backup:/mnt/backup"
     ports: ["${APP_PORT:-8787}:8787"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     restart: unless-stopped

@@ -45,6 +45,8 @@ export function netOf(ip: string): string {
   const [a, b] = ip.split('%')[0].split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : [], gap = b === undefined ? 0 : 8 - head.length - tail.length;
   return [...head, ...Array<string>(Math.max(0, gap)).fill('0'), ...tail].slice(0, 4).map(x => (parseInt(x, 16) || 0).toString(16)).join(':') + '::';
 }
+/** 送來的東西有多重：五萬個位元組算一次，分段送、看不出多大的當成最重的。拆開一份 1 MB 的垃圾要幾十毫秒，只數次數的話，幾個人一直送就能把主機佔滿 */
+export const heft = (h: Headers) => Math.max(1, Math.ceil(Number(h.get('content-length') ?? (h.has('transfer-encoding') ? 3e6 : 0)) / 50_000) || 1);
 /** 一段時間（秒）內最多幾次。還可以就回 0 並記 n 次，超過就回還要等幾秒。記太多了就忘掉最久沒來的，不能整批忘掉 */
 export function makeLimit(room = 20_000) {
   const all = new Map<string, number[]>();

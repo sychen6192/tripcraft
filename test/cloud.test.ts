@@ -110,7 +110,7 @@ test('分享頁：不用登入、永遠是最新的、使用者寫的字不會�
 test('PUBLIC_URL 漏寫 https:// 也要能用，不然信裡的按鈕按了沒反應；亂填的啟動時就說', async () => {
   const { site } = await import('../server/config.ts');
   for (const [a, b] of [['trip.example.com', 'https://trip.example.com'], [' https://trip.example.com/ ', 'https://trip.example.com'], ['http://trip.example.com', 'http://trip.example.com'], ['192.168.1.20:8787', 'http://192.168.1.20:8787'], ['box.tail1.ts.net:8443', 'https://box.tail1.ts.net:8443'], ['', undefined], [undefined, undefined]] as const) assert.equal(site(a, 'PUBLIC_URL'), b, a);
-  assert.throws(() => site('我的網站 com', 'PUBLIC_URL'), /PUBLIC_URL 不是網址/);
+  for (const x of ['我的網站 com', 'https://', 'http:']) assert.throws(() => site(x, 'PUBLIC_URL'), /PUBLIC_URL 不是網址/, x);
 });
 test('Tailscale：自動登入，中文名字解得開；從 Cloudflare 進來的標頭不信；搶先用這個信箱的人要讓出來', async () => {
   const ts = { headers: { 'tailscale-user-login': 'Chen@example.com', 'tailscale-user-name': '=?utf-8?q?=E9=99=B3=E5=B0=8F=E6=98=8E?=' } };

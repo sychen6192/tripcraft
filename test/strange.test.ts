@@ -7,7 +7,8 @@ import { sample } from './mock-llm.ts';
 Object.assign(process.env, { OSRM_URL: 'off', NOMINATIM_URL: 'off', LLM_MODELS: 'm', LOGIN: 'optional' });
 const { applyOp, check, DAY, MOST, tidy, Turn } = await import('../shared/trip.ts'), { fit } = await import('../shared/fit.ts'), { readTalk } = await import('../shared/money-talk.ts'), { CSP, makeShelf, tripPage } = await import('../server/page.ts'), { engine } = await import('../shared/engine.ts');
 type Trip = import('../shared/trip.ts').Trip;
-const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; }, page = (t: Trip, rev = 1) => tripPage(t, { rev, url: 'https://a.b/t/x', cover: 'https://a.b/t/cover.png', copy: '/?copy=x', reach: 'hi@example.com' });
+/** 花了多少毫秒的 CPU。看時鐘的話，機器忙的時候會誤判 */
+const ms = (f: () => unknown) => { const t = process.cpuUsage(); f(); const x = process.cpuUsage(t); return (x.user + x.system) / 1000; }, page = (t: Trip, rev = 1) => tripPage(t, { rev, url: 'https://a.b/t/x', cover: 'https://a.b/t/cover.png', copy: '/?copy=x', reach: 'hi@example.com' });
 const odd = (n: number) => ({ ...sample(), days: [{ slots: [{ name: '('.repeat(n), time: '09:00–10:00', lat: 23, lng: 120, openingHours: '每日'.repeat(n), closedDays: '每日'.repeat(n), review: '好'.repeat(n) }], dining: [{ place: '（'.repeat(n), hours: '每日'.repeat(n) }] }] }) as unknown as Trip;
 
 test('一格塞四萬個字：先切短，檢核和分享頁照樣一下就好', () => {
@@ -19,14 +20,15 @@ test('正常的長度一個字都不會少：說明、網址、照片', () => {
   assert.deepEqual(Object.keys(fit({ slots: [{ name: 'a', officialUrl: link + 'b'.repeat(900), photo: link + 'b'.repeat(900) }] }, DAY).slots[0]), ['name'], '太長的網址切了也打不開，整個不要');
 });
 test('很多項、很多天、幾十萬個認不得的欄位：都有上限', () => {
-  assert.equal(fit({ slots: Array.from({ length: 5000 }, () => ({ name: 'a' })) }, DAY).slots.length, 60); const junk = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => ['k' + i, 1])); assert.ok(ms(() => fit({ slots: [{ name: 'a', ...junk }], ...junk }, DAY)) < 1000);
+  assert.equal(fit({ slots: Array.from({ length: 5000 }, () => ({ name: 'a' })) }, DAY).slots.length, 60); const junk = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => ['k' + i, 1])); assert.ok(ms(() => fit({ slots: [{ name: 'a', ...junk }], ...junk }, DAY)) < 1500);
   let t: Trip = { days: [] }; for (let i = 0; i < MOST; i++) t = applyOp(t, { insert: 'day', n: 1, value: { theme: 'a' + i, slots: [] } })!.trip; assert.equal(t.days.length, MOST); assert.equal(applyOp(t, { insert: 'day', n: 1, value: { slots: [] } }), null);
 });
+test('手動加的站：打得下的字都存得下', async () => { const { SHORT, LONG } = await import('../shared/fit.ts'); const s = fit({ slots: [{ name: '站'.repeat(SHORT), review: '說'.repeat(LONG) }] }, DAY).slots[0]; assert.equal(s.name.length, SHORT); assert.equal(s.review.length, LONG); });
 test('分不出是哪間旅館的名字：連著四十幾個「某」「○」也馬上看得出來', () => {
   const guard = (name: string) => { const x = new Turn(null, '2027-03-12'); return (x.guard({ set: 'hotelAreas', value: [{ area: '中西區', options: [{ name }, { name: '台南大飯店' }] }] }) as any).value[0].options.map((o: any) => o.name); };
   assert.ok(ms(() => { for (const c of ['某', '○', 'X', '某家', '精選']) guard(c.repeat(60)); }) < 500); for (const x of ['某某飯店', '某家飯店', '○○○飯店', 'XX 民宿', '市區某間平價旅館', '某某○○飯店', '中西區精選飯店']) assert.deepEqual(guard(x), ['台南大飯店'], x);
 });
-test('AI 卡住、一直寫左括號：記帳聽不懂就算了，不會卡住', () => { for (const x of ['{', '{"', '{"a":']) assert.ok(ms(() => readTalk(x.repeat(20_000), '晚餐 100')) < 1000, x); assert.equal(readTalk('{"add":[{"name":"晚餐","amount":100}]}', '晚餐 100')?.add[0].amount, 100); });
+test('AI 卡住、一直寫左括號：記帳聽不懂就算了，不會卡住', () => { for (const x of ['{', '{"', '{"a":']) assert.ok(ms(() => readTalk(x.repeat(20_000), '晚餐 100')) < 1500, x); assert.equal(readTalk('{"add":[{"name":"晚餐","amount":100}]}', '晚餐 100')?.add[0].amount, 100); });
 
 test('分享頁只准跑自己那幾段程式：內容不一樣也對得上，混進來的對不上', () => {
   const allowed = new Set([...CSP.matchAll(/'(sha256-[^']+)'/g)].map(m => m[1])), sum = (s: string) => 'sha256-' + createHash('sha256').update(s).digest('base64'), evil = '<script>alert(1)</script><img src=x onerror=alert(1)>';

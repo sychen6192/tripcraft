@@ -31,6 +31,7 @@ test('隱私權、條款：不用登入；照實際接的服務寫，自架的�
   const p = await call(null, 'GET', '/privacy'), t = await call(null, 'GET', '/terms');
   for (const x of [p, t]) { assert.equal(x.status, 200); assert.match(x.text, /小島&#60;b&#62;旅遊經營/); assert.match(x.text, /href="mailto:hi@example\.com"/); assert.doesNotMatch(x.text, /undefined|null|false|NaN|\[object/); }
   for (const s of ['nominatim.openstreetmap.org', 'open-meteo.com', 'Tavily', 'tiles.example.com', '模型是自己架的', '下載我的資料', '刪除帳號', '只留最近 14 份']) assert.ok(p.text.includes(s), s); assert.doesNotMatch(p.text, /127\.0\.0\.1|查匯率|查走路/, '自架的沒有送出去，關掉的沒有在用');
+  for (const s of ['用掉多少 token', '被停用的信箱', '看不出信箱的代號', '登出所有裝置']) assert.ok(p.text.includes(s), s); for (const s of ['檢舉這一頁', 'href="./licenses.txt"']) assert.ok(t.text.includes(s), s); assert.doesNotMatch(t.text, /一天的上限/, '沒設上限就不寫');
   assert.match(t.text, /AI 會寫錯/); for (const x of ['/privacy', '/terms']) assert.equal((await call(null, 'GET', x, undefined, { 'x-forwarded-host': 'share.example', 'x-forwarded-proto': 'https' })).status, 404, x);
 });
 test('安全標頭：自己的頁面只跑自己的程式、不能被框進別的網站；帳號的資料不留在快取', async () => {

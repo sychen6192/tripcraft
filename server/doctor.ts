@@ -3,7 +3,7 @@
 import { isStepCount, streamText, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { down, explain, rules } from './agent.ts';
-import { canSearch, config } from './config.ts';
+import { canSearch, config, hosted } from './config.ts';
 import { addDays, todayISO } from '../shared/trip.ts';
 import { hear, SAYINGS } from './hear.ts';
 import { canMail, tryMail } from './mail.ts';
@@ -80,4 +80,5 @@ if (config.login !== 'off') { const why = canMail ? await tryMail() : ''; line(c
 
 console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
 console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');
+if (hosted || config.publicUrl) console.log('要給外人用的話，再跑 npm run ready');
 process.exit(ctx ? 0 : 1);

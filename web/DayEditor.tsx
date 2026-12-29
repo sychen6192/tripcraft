@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent as Drag } from 'react';
 import { addSlot, dayLabel, editSlot, fitDay, moveSlot, removeSlot, span, timeText } from '../shared/edit.ts';
+import { LONG, SHORT } from '../shared/fit.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
 import { Sheet } from './Sheet.tsx';
@@ -65,7 +66,7 @@ export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: bo
 /** 跟著內容長高的多行輸入，字多的時候不會只看到半行 */
 function Grow(p: { value: string; onChange(s: string): void; onBlur(): void }) {
   const t = useRef<HTMLTextAreaElement>(null); useLayoutEffect(() => { const e = t.current!; e.style.height = 'auto'; e.style.height = e.scrollHeight + 'px'; }, [p.value]);
-  return <textarea ref={t} rows={2} value={p.value} onChange={e => p.onChange(e.target.value)} onBlur={p.onBlur} />;
+  return <textarea ref={t} rows={2} maxLength={LONG} value={p.value} onChange={e => p.onChange(e.target.value)} onBlur={p.onBlur} />;
 }
 /** 一站的細項。at 是這天的第幾站（從 0 算）。順序除了拖拉、上下鍵，這裡也能選：不是每個人都拖得動 */
 function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Partial<Slot>): void; onMove(to: number): void; onDay(d: number): void }) {
@@ -77,7 +78,7 @@ function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Part
     <Pick label="待多久" text={long(stay)} value={stay} onChange={e => p.onPatch({ time: timeText(from, from + +e.target.value) })}>{[...new Set([...STAY, stay])].sort((a, b) => a - b).map(m => <option key={m} value={m}>{long(m)}</option>)}</Pick>
     {count > 1 && <Pick label="第幾站" text={`第 ${p.at + 1} 站`} data-nth value={p.at} onChange={e => p.onMove(+e.target.value)}>{Array.from({ length: count }, (_, i) => <option key={i} value={i}>第 {i + 1} 站</option>)}</Pick>}
     {trip.days.length > 1 && <Pick label="哪一天" text={`第 ${p.n} 天`} value={p.n} onChange={e => p.onDay(+e.target.value)}>{trip.days.map((_, i) => <option key={i} value={i + 1}>第 {i + 1} 天</option>)}</Pick>}
-    <label className="fr"><span>名稱</span><input value={name} enterKeyHint="done" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} onBlur={() => { if (name.trim() && name.trim() !== s.name) p.onPatch({ name: name.trim() }); else setName(s.name ?? ''); }} /></label>
+    <label className="fr"><span>名稱</span><input value={name} maxLength={SHORT} enterKeyHint="done" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} onBlur={() => { if (name.trim() && name.trim() !== s.name) p.onPatch({ name: name.trim() }); else setName(s.name ?? ''); }} /></label>
     <label className="fr long"><span>說明</span><Grow value={note} onChange={setNote} onBlur={() => { if (note !== (s.review ?? '')) p.onPatch({ review: note.trim() }); }} /></label>
   </div>;
 }
@@ -90,7 +91,7 @@ function Add(p: { near: string; onAdd(s: Slot): void }) {
     setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : ''; let r = await api<Found[]>('places?q=' + encodeURIComponent(name + near)); if (!r.length && near) r = await api<Found[]>('places?q=' + encodeURIComponent(name)); setList(r); } catch (x) { setBad((x as Error).message); setList([]); } setBusy(false);
   };
   return <form className="add" onSubmit={e => void go(e)}>
-    <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
+    <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} maxLength={80} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
     {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }) })}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{x.address}</small></span></button></li>)}
       <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><Dot n="plus" /><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span></button></li></ul>}
   </form>;

@@ -14,6 +14,7 @@
     "demo": "npm run build && node scripts/demo.ts",
     "start": "node server/index.ts",
     "doctor": "node server/doctor.ts",
+    "ready": "node server/ready.ts",
     "try": "node server/try.ts",
     "user": "node server/user.ts",
     "hear": "node server/hear.ts",

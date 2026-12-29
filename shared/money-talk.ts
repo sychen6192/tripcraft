@@ -96,7 +96,7 @@ function pieces(raw: string): Record<string, any>[] {
     for (const v of [u, u.replace(/,\s*([}\]])/g, '$1').replace(/[\n\r\t]+/g, ' ')]) try { const o = JSON.parse(v); if (isObj(o)) return o; } catch { /* 換下一種 */ }
     return null;
   };
-  const scan = (t: string, ok: (o: Record<string, any>) => boolean) => { const out: Record<string, any>[] = []; for (let i = t.indexOf('{'), left = 500; i >= 0 && left--;) { const e = closing(t, i), o = e < 0 ? null : parse(t.slice(i, e)), hit = !!o && ok(o); if (hit) out.push(o!); i = t.indexOf('{', hit ? e : i + 1); } return out; };
+  const scan = (t: string, ok: (o: Record<string, any>) => boolean) => { const out: Record<string, any>[] = []; for (let i = t.indexOf('{'), left = 100; i >= 0 && left--;) { const e = closing(t, i), o = e < 0 ? null : parse(t.slice(i, e)), hit = !!o && ok(o); if (hit) out.push(o!); i = t.indexOf('{', hit ? e : i + 1); } return out; };
   const whole = (o: object) => ['add', 'edit', 'remove', 'ask', 'other'].some(k => k in o), mend = s.replace(/\}\s*,\s*(?="(?:name|amount|i)"\s*:)/g, '},{');
   for (const [t, ok] of [[s, whole], [mend, whole], [s, (o: object) => 'amount' in o]] as const) { const out = scan(t, ok); if (out.length) return out; }
   return s.includes('{') ? scan(s, () => true).slice(0, 1) : [];

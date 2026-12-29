@@ -51,6 +51,19 @@ jobs:
           api localhost:8787/api/trips/docker1 | grep 第一天在台南
           api localhost:8787/api/trips/docker1/money | grep 牛肉湯
           docker exec app ls -la /data /data/backup
+      - name: 開門前檢查跑得起來；照 README 的步驟從備份還原，刪掉的行程回得來
+        run: |
+          api() { curl -sf -b jar -c jar -H 'content-type: application/json' "$@"; }
+          up() { for i in $(seq 20); do curl -sf localhost:8787/healthz && break; sleep 1; done; }
+          docker exec app node server/ready.ts | tee ready.txt || true; grep -q '✗ 誰在經營' ready.txt && grep -q '✓ 硬碟' ready.txt
+          # 今天那份是還沒有行程的時候做的，重做一份
+          docker exec app sh -c 'rm /data/backup/*.db' && docker restart app && up
+          for i in $(seq 20); do docker exec app sh -c 'ls /data/backup/*.db' && break; sleep 1; done
+          api -X DELETE localhost:8787/api/trips/docker1 && test "$(curl -s -b jar -o /dev/null -w '%{http_code}' localhost:8787/api/trips/docker1)" = 404
+          docker stop app
+          docker run --rm -v data:/data tripcraft sh -c 'rm -f /data/tripcraft.db-wal /data/tripcraft.db-shm && cp /data/backup/tripcraft-*.db /data/tripcraft.db'
+          docker start app && up
+          api localhost:8787/api/trips/docker1 | grep 第一天在台南
 
   # 一行安裝：在真的 systemd 上裝一次、更新一次，確認排得出行程、分享得出去，最後移除
   install:

@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import type { Msg } from '../shared/chat.ts';
 import { applyOp, isObj, MOST, tidy, type Op, type Trip } from '../shared/trip.ts';
 import type { User } from './auth.ts';
+import { heft } from './gate.ts';
 import { together, type DB } from './db.ts';
 import { makeMoney } from './money.ts';
 
@@ -103,7 +104,7 @@ export function makeTrips(db: DB) {
   const routes = (who: Who, often: (key: string, max: number, per: number, n?: number) => number) => {
     const app = new Hono<{ Variables: { me: User } }>();
     app.use('*', bodyLimit({ maxSize: 3 * MAX_BYTES, onError: c => c.json({ error: BIG }, 413) }), async (c, next) => {
-      const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); if (c.req.method !== 'GET' && often('save:' + me.id, SAVES, 60)) return c.json({ error: '存太快了，等一下再試' }, 429);
+      const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); if (c.req.method !== 'GET' && often('save:' + me.id, SAVES, 60, heft(c.req.raw.headers))) return c.json({ error: '存太快了，等一下再試' }, 429);
       c.set('me', me); await next();
     });
     const body = async (c: Context) => { const b = await c.req.json().catch(() => null); return isObj(b) ? b : {}; };

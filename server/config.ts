@@ -13,7 +13,7 @@ export const isHome = (host: string) => /^(localhost|\[::1\]|127(\.\d+){3}|10(\.
 /** 給人打開的網址。漏寫 https:// 就補上，不然放進信裡的連結按了沒反應 */
 export function site(s: string | undefined, name: string) {
   const u = url(s?.trim()); if (!u) return undefined; const full = /^https?:\/\//i.test(u) ? u : `https://${u}`;
-  if (!URL.canParse(full)) throw new Error(`${name} 不是網址：${s}`);
+  if (/^https?:?$/i.test(u) || !URL.canParse(full)) throw new Error(`${name} 不是網址：${s}`);
   return full !== u && isHome(new URL(full).hostname) ? `http://${u}` : full;
 }
 

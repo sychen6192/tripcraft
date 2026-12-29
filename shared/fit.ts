@@ -6,7 +6,8 @@ const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 
 const scalar = (x: unknown) => typeof x === 'string' || typeof x === 'number';
 
 /** 一格最多幾個字、一個網址最長、一串最多幾項（一個物件最多看兩倍的欄位）。真的行程最長的一格不到一百字。沒有上限的話，有人塞一格四萬字的進來，排版和檢核會越算越久，整台主機的人都要等他 */
-const SHORT = 200, LONG = 1000, LINK = 2000, MANY = 60;
+export const SHORT = 200, LONG = 1000;
+const LINK = 2000, MANY = 60;
 /** 引擎會拆開來看的短欄位：名字、時間、價錢。沒列到的都當成一段話，契約加了新欄位不用來這裡補 */
 const BRIEF = new Set('name place area label title destination theme timezone period time hours openingHours closedDays meal tier kind code mode from fare duration price priceRange ticketPrice amount total phone photoCredit'.split(' '));
 const cut = (k: string, v: any, spec: Spec): any => {
@@ -37,8 +38,8 @@ export function fit(v: unknown, spec: Spec): any {
     return typeof v === 'string' && v && main ? { [main]: v } : undefined;
   }
   const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v).slice(0, MANY * 2)) {
-    const guess = Object.hasOwn(spec, k) ? k : engine.suggest(k, keys), key = guess && (guess === k || !(guess in v)) ? guess : '', y = key ? cut(key, fit(x, spec[key]), spec[key]) : undefined;
+  for (const k of Object.keys(v).slice(0, MANY * 2)) {
+    const x = v[k], guess = Object.hasOwn(spec, k) ? k : engine.suggest(k, keys), key = guess && (guess === k || !(guess in v)) ? guess : '', y = key ? cut(key, fit(x, spec[key]), spec[key]) : undefined;
     if (y !== undefined && y !== '' && !(key in out)) out[key] = y;
   }
   return Object.keys(out).length ? out : undefined;

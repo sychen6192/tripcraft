@@ -15,7 +15,7 @@ import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
 import { canSearch, config, hosted, isHome } from './config.ts';
 import { openDB, sick, type DB } from './db.ts';
-import { ALL, dry, makeGate, makeLimit, netOf, refund, spend, tally } from './gate.ts';
+import { ALL, dry, heft, makeGate, makeLimit, netOf, refund, spend, tally } from './gate.ts';
 import { privacyPage, termsPage } from './legal.ts';
 import { canMail, sendLogin, whyNot } from './mail.ts';
 import { counted, getModel, listModels, pickModel } from './model.ts';
@@ -91,7 +91,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     app.on(['GET', 'POST'], '/api/auth/*', c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404); const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); return auth.handler(r); });
     app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ? { user: w.user, auto: w.auto } : { user: null }); });
     app.post('/api/me', bodyLimit({ maxSize: 4096 }), async c => {
-      const me = await who(c), name = String(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name ?? '').trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400);
+      const me = await who(c), name = String(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name ?? '').trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400); if (often('name:' + me.id, 20, 60)) return c.json({ error: '改太快了，等一分鐘再改' }, 429);
       await auth.rename(me.id, name); trips!.renamed(me.id, name); return c.json({ ok: true });
     });
     app.post('/api/me/out', async c => { const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); auth.leave(me.id); return c.json({ ok: true }); });
@@ -125,7 +125,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     // 還沒登入的人拿著邀請連結來，先讓他知道是誰邀的、哪一份
     app.get('/api/join/:token', c => { const r = trips!.invite(c.req.param('token')); return r ? c.json(r) : c.json({ error: '這個邀請連結不能用了，跟他要一個新的' }, 404); });
     app.post('/api/join/:token', async c => { const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); const id = trips!.join(c.req.param('token'), me); return id ? c.json({ id }) : c.json({ error: '這個邀請連結不能用了，跟他要一個新的' }, 404); });
-    app.get('/api/copy/:token', c => { const r = trips!.link(c.req.param('token'), 'view'); return r ? c.json({ trip: bare(JSON.parse(r.data)) }) : c.json({ error: '這個連結不能用了' }, 404); });
+    app.get('/api/copy/:token', c => { if (often('copy:' + ipOf(c), 30, 60)) return c.json({ error: '複製太多次了，等一分鐘再來' }, 429); const r = trips!.link(c.req.param('token'), 'view'); return r ? c.json({ trip: bare(JSON.parse(r.data)) }) : c.json({ error: '這個連結不能用了' }, 404); });
     app.route('/api/trips', trips.routes(who, often));
   }
 
@@ -150,7 +150,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.post('/api/chat', bodyLimit({ maxSize: 1024 * 1024, onError: c => c.json({ error: '太長了，AI 讀不完。分幾次送。' }, 413) }), async c => {
     // 只收 JSON：瀏覽器跨站送 JSON 會先被擋，別的網站就不能偷用你的模型
     if (!c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: '只收 application/json' }, 415);
-    const ok = await allowed(c); if (!ok) return login(c);
+    const ok = await allowed(c); if (!ok) return login(c); const by = tag(ok.me, c); if (often('ask:' + by, 60, 60, heft(c.req.raw.headers))) return c.json({ error: '送太快了，等一分鐘再送。' }, 429);
     const b = (await c.req.json().catch(() => null)) as { messages?: Msg[]; trip?: Trip; model?: string; id?: string; run?: string; money?: unknown } | null;
     if (!b || !Array.isArray(b.messages) || !b.messages.length || !b.messages.every(m => Array.isArray(m?.parts) && m.parts.every(p => typeof p?.type === 'string' && (p.type !== 'text' || typeof p.text === 'string')))) return c.json({ error: '格式不對' }, 400);
     // 手機沒收到回應會再送一次，同一個代號就接著收，不要寫兩份
@@ -162,7 +162,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const id = await pickModel(b.model);
     if (!id) { console.error(`[chat] 連不到 ${config.baseURL}，也沒有設定 LLM_MODEL`); return c.json({ error: down() }, 503); }
     // 一個人別把隊伍排滿。沒登入的只看得出 IP，一家人可能是同一個，放寬一點
-    const by = tag(ok.me, c); if (runs.busy(by) >= (ok.me ? 3 : 8)) return c.json({ error: '還有好幾份沒寫完，等寫好一份再送。' }, 429);
+    if (runs.busy(by) >= (ok.me ? 3 : 8)) return c.json({ error: '還有好幾份沒寫完，等寫好一份再送。' }, 429);
     if (enter.full()) return c.json({ error: '現在排隊的人太多，過幾分鐘再送。' }, 503);
     const day = todayISO(); if (dry(db, config.dailyTotal, config.dailyTokens, day)) { if (told !== day) console.warn(`[chat] 今天整個網站的額度用完了（DAILY_TOTAL、DAILY_TOKENS），明天才會再開`); told = day; return c.json({ error: '今天整個網站的額度用完了，明天再來。' }, 429); }
     if (!spend(db, by, config.dailyLimit, day)) return c.json({ error: `今天的 ${config.dailyLimit} 次用完了，明天再來。` }, 429); spend(db, ALL, 0, day);
