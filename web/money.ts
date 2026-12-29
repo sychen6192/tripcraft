@@ -64,11 +64,14 @@ function take(b: Book, a: Answer) {
   b.n = Math.max(b.n, a.n);
 }
 /** 拿這台裝置還沒看過的 */
-export async function pull(id: string) { if (!inCloud(id)) return; await flush(id); const b = open(id), a = await api<Answer>(`trips/${id}/money?since=${b.n}`).catch(() => null); if (a && all.get(id) === b) { take(b, a); keep(id); } }
+export async function pull(id: string) { if (!inCloud(id)) return; await flush(id); const b = open(id), since = b.n, a = await api<Answer>(`trips/${id}/money?since=${since}`).catch(() => null); if (!a || all.get(id) !== b) return; if (a.n < since) { redo(id); return flush(id); } take(b, a); keep(id); }
 
 books.heard = (id, d) => { const b = open(id); if (d.was > b.n) void pull(id); else { take(b, d); keep(id); } };
-books.hello = (id, n) => { const b = open(id); if (b.dirty.size || n > b.n) void pull(id); };
-books.created = async id => { const b = open(id), me = cloud.me; if (!me || !b.cards.size) return; const mine = rename(b.list, 'me', me.id).map(r => (!isGone(r) && r.k === 'who' && r.id === me.id ? { ...r, name: me.name } : r)); b.dirty = new Set(b.cards.keys()); if (mine.length) put(id, ...mine); await flush(id); };
+books.hello = (id, n) => { const b = open(id); if (b.dirty.size || n !== b.n) void pull(id); };
+/** 主機從備份還原過：這台有的全部再送一次，也從頭拿一次。每一張留改得晚的，所以多送沒關係。-1 是連刪掉的都要講 */
+function redo(id: string) { const b = open(id); b.n = -1; b.dirty = new Set(b.cards.keys()); keep(id); }
+books.redo = () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) redo(r.id); };
+books.created = async id => { const b = open(id), me = cloud.me; b.n = 0; if (!me || !b.cards.size) return; const mine = rename(b.list, 'me', me.id).map(r => (!isGone(r) && r.k === 'who' && r.id === me.id ? { ...r, name: me.name } : r)); b.dirty = new Set(b.cards.keys()); if (mine.length) put(id, ...mine); await flush(id); };
 books.sync = async () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) { mend(r.id); if (open(r.id).dirty.size) await flush(r.id); } };
 books.left = me => { for (const r of store.all()) if (ls.get(MONEY_KEY + r.id)) { const b = open(r.id); b.n = 0; for (const x of rename(b.list, me, 'me')) if (isGone(x)) b.cards.delete(x.id); else b.cards.set(x.id, x.k === 'who' && x.id === 'me' ? { ...x, name: '我' } : x); keep(r.id); } };
 // 同一台裝置開兩個分頁：另一個分頁記的，這邊也要有，不然之後存檔會把它蓋掉

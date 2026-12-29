@@ -1,5 +1,9 @@
 import { expect, type Browser, type Page } from '@playwright/test';
+import { execFileSync, spawn } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Mail } from '../mailbox.ts';
 import { sample } from '../mock-llm.ts';
 
@@ -52,17 +56,30 @@ export async function wobbly() {
   await new Promise<void>(ok => srv.listen(0, '127.0.0.1', ok));
   return { url: `http://127.0.0.1:${(srv.address() as { port: number }).port}/`, cut() { down = true; all.forEach(s => s.destroy()); }, mend() { down = false; }, close() { all.forEach(s => s.destroy()); srv.close(); } };
 }
+/** 自己開一台主機，可以停掉再開。資料放在 dir */
+export async function host(dir: string, port: number) {
+  const url = `http://127.0.0.1:${port}/`, p = spawn(process.execPath, ['scripts/demo.ts'], { env: { ...process.env, PORT: String(port), BASIC_AUTH: '', DATA_DIR: dir, OSRM_URL: 'http://127.0.0.1:8897/{profile}', NOMINATIM_URL: 'http://127.0.0.1:8897', RATES_URL: 'http://127.0.0.1:8897', MAIL_HOST: '127.0.0.1:8895', MAIL_USER: 'trip@example.com', MAIL_PASS: 'x' }, stdio: 'ignore' }), over = new Promise<void>(ok => p.on('exit', () => ok())); process.once('exit', () => p.kill()); // 測試中途壞掉，也不要留著佔住 port
+  await expect.poll(() => fetch(url + 'healthz').then(r => r.ok, () => false), { timeout: 20_000 }).toBe(true); return { url, stop: () => { p.kill(); return over; } };
+}
+/** 同上，但會壞掉：save 是每天做的那份備份，back 是停掉、照 README 換成備份、再開 */
+export async function frail() {
+  const dir = mkdtempSync(join(tmpdir(), 'back-')), at = (x: string) => join(dir, x), port = 8896; let h = await host(dir, port);
+  return {
+    url: h.url, stop: () => h.stop(), save: () => execFileSync(process.execPath, ['--input-type=module', '-e', "const m = await import('./server/db.ts'), d = m.openDB(process.argv[1]); await m.backup(d, process.argv[1], { day: '2026-12-01' }); d.close();", dir]),
+    async back() { await h.stop(); for (const x of ['-wal', '-shm']) rmSync(at('tripcraft.db' + x), { force: true }); copyFileSync(at('backup/tripcraft-2026-12-01.db'), at('tripcraft.db')); h = await host(dir, port); },
+  };
+}
 /** 一台新的裝置，各有各的位址：同一個位址一分鐘內只能開幾個帳號 */
 export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': `10.7.${process.pid % 250}.${++n}` }, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
 /** 最後寄給他的那封登入信 */
 export const mail = async (to: string): Promise<Mail> => { let m: Mail | null = null; await expect.poll(async () => (m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(to))).json())).not.toBeNull(); return m!; };
-const post = (path: string, body: object, cookie = '') => fetch(HOME + 'api/' + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: HOME.slice(0, -1), 'x-forwarded-for': `10.8.${process.pid % 250}.${++n}`, cookie }, body: JSON.stringify(body) });
+const post = (p: Page, path: string, body: object, cookie = '') => fetch(new URL('/api/' + path, p.url()), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(p.url()).origin, 'x-forwarded-for': `10.8.${process.pid % 250}.${++n}`, cookie }, body: JSON.stringify(body) });
 /** 不走畫面，直接登入成這個人，再重新整理。登入畫面自己有一條測試 */
 export async function signIn(p: Page, email: string, name = '') {
-  const r = await post('auth/mail-in', { email, code: (await mail(email)).code }), [key, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); if (name) await post('me', { name }, `${key}=${value}`);
+  const r = await post(p, 'auth/mail-in', { email, code: (await mail(email)).code }), [key, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); if (name) await post(p, 'me', { name }, `${key}=${value}`);
   await p.context().addCookies([{ name: key, value, url: HOME }]); await p.reload(); await expect(p.getByRole('button', { name: '登入', exact: true })).toHaveCount(0);
 }
-export async function signUp(p: Page, name: string) { const email = `u${Date.now()}${++n}@example.com`; await post('login', { email }); await signIn(p, email, name); return email; }
+export async function signUp(p: Page, name: string) { const email = `u${Date.now()}${++n}@example.com`; await post(p, 'login', { email }); await signIn(p, email, name); return email; }
 /** 登入了、排好一份、也存上雲端了，正在看行程 */
 export const ready = async (b: Browser, at?: { width: number; height: number }) => { const a = await device(b, HOME, at), email = await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); return { ...a, email }; };
 /** 自己排：第一天拿掉這幾站 */

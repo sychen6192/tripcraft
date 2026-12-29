@@ -106,13 +106,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const link = useRef<Live | null>(null), { me: self } = useCloud(), me = self?.id, [people, setPeople] = useState<Person[]>([]), [other, setOther] = useState(''), past = useRef<Trip[]>([]), [steps, setSteps] = useState(0), told = useRef(0);
   const hear = useRef<Hear>(null!); hear.current = {
     trip: (t, by) => { setTrip(t); mixed.current = true; undo.current.clear(); past.current = []; setSteps(0); setDot(true); if (!by) return; if (Date.now() - told.current > 4000) p.toast(`${by}改了行程`); told.current = Date.now(); },
-    chat: (m, c) => { if (busy) return; chat.setMessages(m); setChips(c); }, people: setPeople, busy: setOther, gone: () => p.onGone(),
+    chat: (m, c) => { if (busy) return; chat.setMessages(m); setChips(c); }, people: setPeople, busy: setOther, gone: why => p.onGone(why),
     money: (by, raw) => { const c = raw.map(clean).find(r => r?.k === 'cost'); if (!c || c.k !== 'cost' || c.mine) return; if (tab !== 'money') setCoin(true); if (Date.now() - told.current > 4000) p.toast(`${by}記了「${c.name}」`); told.current = Date.now(); },
   };
   useEffect(() => {
     if (__ARTIFACT__) return; const h = hear, r = store.get(id.current), now = r?.rev && r.trip ? tidy(structuredClone(r.trip)) : live.current;
     if (JSON.stringify(now) !== JSON.stringify(live.current)) setTrip(now); // 打開的這一瞬間，旁邊的分頁又改了：行程和還沒送的要拿同一刻的
-    const l = (link.current = new Live({ ...(r ?? p.rec), id: id.current, trip: now }, { trip: (t, by) => h.current.trip(t, by), chat: (m, c) => h.current.chat(m, c), people: x => h.current.people(x), busy: x => h.current.busy(x), gone: () => h.current.gone(), money: (by, rows) => h.current.money(by, rows) }));
+    const l = (link.current = new Live({ ...(r ?? p.rec), id: id.current, trip: now }, { trip: (t, by) => h.current.trip(t, by), chat: (m, c) => h.current.chat(m, c), people: x => h.current.people(x), busy: x => h.current.busy(x), gone: why => h.current.gone(why), money: (by, rows) => h.current.money(by, rows) }));
     if (me && r && !r.rev && !r.run) void l.saved(r);
     return () => { l.close(); link.current = null; setPeople([]); setOther(''); };
   }, [me]);

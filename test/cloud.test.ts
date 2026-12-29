@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { before } from 'node:test';
-import { applyOp, type Op } from '../shared/trip.ts';
+import { act, applyOp, sum, type Op, type Trip } from '../shared/trip.ts';
 import { mailbox, type Mailbox } from './mailbox.ts';
 import { mockLLM, sample, type Mock } from './mock-llm.ts';
 
@@ -174,10 +174,39 @@ test('排隊：一次一個，後面的知道前面有幾個，取消會讓出�
   const a = await enter(() => {}); const b = enter(n => told.push('b' + n)), c = enter(n => told.push('c' + n), stop.signal), d = enter(n => told.push('d' + n)); assert.deepEqual(told, ['b1', 'c2', 'd3']);
   stop.abort(); await assert.rejects(c); assert.deepEqual(told.slice(3), ['b1', 'd2']); a(); a(); const done = await b; assert.equal(told.at(-1), 'd1'); done(); (await d)(); assert.equal(typeof (await enter(() => assert.fail('空的就不用排'))), 'function');
 });
+test('主機從備份還原過：刪掉的、移除的講得出來，其他沒有的是它忘了', async () => {
+  const ming = await signUp('還明'), mei = await signUp('還美'), put = (id: string) => call(ming, 'PUT', '/api/trips/' + id, { trip: sample() }), sync = async (me: Who, ...ids: string[]) => (await call(me, 'POST', '/api/trips/sync', { known: Object.fromEntries(ids.map(x => [x, [9, 9]])) })).json, code = async (me: Who, id: string) => { const r = await call(me, 'GET', '/api/trips/' + id); return [r.status, r.json.code]; };
+  for (const id of ['back-one', 'back-del', 'back-lost']) await put(id); const { token } = (await call(ming, 'POST', '/api/trips/back-one/share', { role: 'edit' })).json.links.edit; await call(mei, 'POST', '/api/join/' + token); const who = (await call(mei, 'GET', '/api/me')).json.user.id;
+  await call(ming, 'DELETE', '/api/trips/back-del'); db.prepare('delete from trip where id=?').run('back-lost'); // 還原之後就是這樣：那一列不在，也沒有刪掉的紀錄
+  const s = await sync(ming, 'back-one', 'back-del', 'back-lost', 'never-seen'); assert.deepEqual(s.lost, ['back-lost', 'never-seen']); assert.ok(s.era > 0); assert.deepEqual([await code(ming, 'back-del'), await code(ming, 'back-lost')], [[404, undefined], [404, 'LOST']]);
+  await call(ming, 'DELETE', '/api/trips/back-one/people/' + who); assert.deepEqual([(await sync(mei, 'back-one')).lost, await code(mei, 'back-one')], [[], [404, undefined]], '被移除的不是忘了'); const again = (await call(ming, 'POST', '/api/trips/back-one/share', { role: 'edit' })).json.links.edit.token; await call(mei, 'POST', '/api/join/' + again); db.prepare('delete from member where trip=?').run('back-one'); assert.deepEqual((await sync(mei, 'back-one')).lost, ['back-one'], '又加入過，之前移除的就不算');
+  await put('back-del'); db.prepare('delete from trip where id=?').run('back-del'); assert.deepEqual((await sync(ming, 'back-del')).lost, ['back-del'], '又傳上來過，之前刪掉的就不算');
+  // 清空重排的是另一份：別台手上舊的不能蓋回來。忘了的補上來時講看過第幾版，別台更新的才補得回來
+  await put('back-new'); await call(ming, 'DELETE', '/api/trips/back-new'); await put('back-new'); await call(ming, 'PUT', '/api/trips/back-lost', { trip: sample(), seen: 5 }); const c = await sync(ming, 'back-new', 'back-lost'); assert.deepEqual([c.back, c.lost], [['back-lost'], []]);
+});
+test('主機從備份還原過：比較新的那台整份補回來，還原之後別人改的疊上去；復原、整份換掉、號碼亂來的', async () => {
+  const ming = await signUp('補明'), url = '/api/trips/mend-one', T = 2 ** 20, name = (title: string, ...more: string[]) => { const t = { ...sample(), title }; t.days[0].slots.push(...more.map(n => ({ start: '20:00', name: n }))); return t; };
+  const send = async (base: number, ...ops: object[]) => (await call(ming, 'POST', url + '/ops', { base, cid: 'a', ops })).json, now = async () => (await call(ming, 'GET', url)).json as { rev: number; trip: Trip }, stops = (t: Trip) => t.days[0].slots.map(s => s.name ?? '').filter(n => /^站/.test(n)).sort().join(), plus = (t: Trip, n: string) => { const d = structuredClone(t.days[0]); d.slots.push({ start: '21:00', name: n } as never); const op = { set: 'day', n: 1, value: d } as Op; act(t, op); return op; };
+  // 主機在第 1 版，手機看過第 8 版。先不收，請他把整份送回來；他還沒送的跟在後面，已經算進去的不會套兩次
+  await call(ming, 'PUT', url, { trip: sample() }); const late = { set: 'title', value: '晚到的', k: 'late' }, a = await send(8, late); assert.deepEqual([a.back, a.trip, (await now()).trip.title], [true, undefined, sample().title]); assert.equal((await call(ming, 'GET', url + '?base=8')).json.back, true);
+  const b = await send(8, { reset: true, value: name('第 8 版'), seen: 8, k: 'w8' }, { ...late, in: 'w8' }); assert.deepEqual([b.rev, b.back, b.trip.title], [9, undefined, '第 8 版']); const c = await send(6, { reset: true, value: name('第 6 版'), seen: 6, k: 'w6' }, { set: 'title', value: '第 6 版的人改的', k: 'l6', in: 'w6' }); assert.deepEqual([c.rev, c.trip.title], [10, '第 6 版的人改的'], '已經有更新的，舊的那份不收，他沒送的照樣套'); assert.equal((await send(12, { reset: true, value: 'x', seen: 12 })).rev, 10, '不是行程的不收');
+  // 用備份檔還原的：版號跳到現在，跟以前的分得開
+  const restore = () => db.prepare("update trip set back=rev, redo='', rev=? where id='mend-one'").run(Math.floor(Date.now() / 1000) * T); restore(); const r0 = (await now()).rev; assert.ok(r0 > 1e12); const back = async (n: number) => (await call(ming, 'POST', '/api/trips/sync', { known: { 'mend-one': [n, 0] } })).json.back.length; assert.deepEqual([await back(10), await back(11), await back(r0)], [0, 1, 0]);
+  const x = await send(r0, { ...plus((await now()).trip, '站甲'), k: 'p1' }); assert.equal(x.rev, r0 + 1); // 還原之後有人先加了一站，還加了一天
+  await send(x.rev, { insert: 'day', n: 4, value: { theme: '多一天', slots: [{ start: '09:00', name: '海邊' }] }, k: 'p2' }); const d = await send(13, { reset: true, value: name('第 13 版', '站乙'), seen: 13, k: 'w13' }, { ...plus(name('第 13 版'), '站乙'), k: 'p3', in: 'w13' }); assert.deepEqual([d.trip.title, stops(d.trip), d.trip.days.length], ['第 13 版', '站乙,站甲', 4]);
+  const e = await send(15, { reset: true, value: name('第 15 版', '站丙'), seen: 15, k: 'w15' }); assert.deepEqual([e.trip.title, stops(e.trip), e.trip.days.length, await back(14), await back(16)], ['第 15 版', '站丙,站乙,站甲', 4, 0, 1], '更新的那台後來才打開，前面補的、改的都還在');
+  // 還原之前送到了、回應掉在路上：別人補回來的那份已經有了，他再送一次也不會多一天
+  const twice = { insert: 'day', n: 5, value: { theme: '又一天', slots: [] }, k: 'p0' }, y = await send(16, { reset: true, value: applyOp(e.trip, twice as Op)!.trip, seen: 16, has: ['p0', 'p1', 'p2', 'p3', 7], k: 'w16' }); assert.deepEqual([stops(y.trip), y.trip.days.length], ['站丙,站乙,站甲', 5]); assert.equal((await send(14, twice)).trip.days.length, 5);
+  // 復原只退一步，之後補回來的不會又把它加回去
+  const before = (await now()).trip, f = await send(y.rev, { ...plus(before, '站丁'), k: 'p4' }), after = (await now()).trip; assert.equal(stops(after), '站丁,站丙,站乙,站甲'); await send(f.rev, { reset: true, value: before, on: sum(after), k: 'u4' }); const g = await send(17, { reset: true, value: name('第 17 版', '站戊'), seen: 17, k: 'w17' }); assert.equal(stops(g.trip), '站乙,站戊,站甲');
+  // 整份換掉以後就以主機這份為準。號碼亂來的灌不爆
+  await send(g.rev, { reset: true, value: name('換掉了'), k: 'all' }); assert.equal(await back(99), 0); assert.equal((await send(99, { set: 'title', value: '第 99 版的人改的', k: 'z' })).trip.title, '第 99 版的人改的'); const h = await send(1, { reset: true, value: name('亂來的'), seen: 1e300 }); assert.ok(h.rev <= (Date.now() / 1000 + 1) * T); assert.equal((await call(ming, 'GET', url + '/past')).json.list.length, 7, '整份換掉七次，換掉前的都留著');
+});
 test('備份：一天一份、只留最近的；資料庫重開還在；整份換掉和中途失敗', async () => {
-  const { backup, openDB, together } = await import('../server/db.ts'), dir = mkdtempSync(join(tmpdir(), 'tc-')), d = openDB(dir);
+  const { backup, era, openDB, together } = await import('../server/db.ts'), dir = mkdtempSync(join(tmpdir(), 'tc-')), d = openDB(dir), first = era(d);
   for (let i = 1; i <= 16; i++) await backup(d, dir, { day: `2026-12-${String(i).padStart(2, '0')}` }); await backup(d, dir, { day: '2026-12-16' }); const files = readdirSync(join(dir, 'backup')); assert.equal(files.length, 14); assert.equal(files.sort()[0], 'tripcraft-2026-12-03.db'); assert.match(readFileSync(join(dir, 'backup', files[0])).subarray(0, 15).toString(), /SQLite/);
-  d.exec("insert into used (who, day, n) values ('a','2026-12-01',2)"); assert.throws(() => together(d, () => { d.exec("update used set n=9"); throw new Error('x'); })); d.close(); assert.equal(openDB(dir).prepare('select n from used').get()!.n, 2);
+  d.exec("insert into used (who, day, n) values ('a','2026-12-01',2)"); assert.throws(() => together(d, () => { d.exec("update used set n=9"); throw new Error('x'); })); d.close(); const x = openDB(dir); assert.equal(x.prepare('select n from used').get()!.n, 2); assert.ok(first); assert.equal(era(x), first, '重開還是同一個'); x.close();
+  const back = mkdtempSync(join(tmpdir(), 'tc-')); copyFileSync(join(dir, 'backup', files[0]), join(back, 'tripcraft.db')); const y = openDB(back); assert.ok(era(y)); assert.notEqual(era(y), first, '拿備份來用，代號要換'); y.close();
   assert.equal(applyOp(sample(), { reset: true, value: { days: [day(0)], title: '復原' } })!.trip.title, '復原'); const { Turn } = await import('../shared/trip.ts'); assert.deepEqual(new Turn(null).guard({ reset: true, value: { days: [] } } as Op), { reset: true }, '模型不能整份換掉');
 });
 test('關掉服務：資料都寫回主檔，不會留在暫存檔裡；剛啟動、備份還在抄的時候關也一樣', async () => {

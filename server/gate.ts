@@ -22,8 +22,8 @@ export function makeGate(size: number, most = size * 10) {
 }
 /** 刪掉帳號再開一個，今天用掉的次數要接著算，不然刪一次就多一份。刪的時候記在信箱的指紋底下（auth.ts 的 boxOf），過了今天就刪 */
 export function moveUse(db: DB, from: string, to: string, day = todayISO()) { db.prepare('update or ignore used set who=? where who=? and day=?').run(to, from, day); db.prepare('delete from used where who=?').run(from); }
-/** 用不到的就不留：沒登入的人記的是 IP、刪掉帳號的記的是信箱的指紋，過了那天就刪；登入的人留一年；登入信過期了，信箱也不用留 */
-export function fade(db: DB, day = todayISO()) { db.prepare("delete from used where (day<?1 and (who like 'ip:%' or who like 'box:%')) or day<date(?1,'-1 year')").run(day); db.prepare('delete from login where until<?').run(Date.now()); }
+/** 用不到的就不留：沒登入的人記的是 IP、刪掉帳號的記的是信箱的指紋，過了那天就刪；登入的人留一年；登入信過期了，信箱也不用留；刪掉的行程只剩代號，一年多沒打開的裝置才用得到 */
+export function fade(db: DB, day = todayISO()) { db.prepare("delete from used where (day<?1 and (who like 'ip:%' or who like 'box:%')) or day<date(?1,'-1 year')").run(day); db.prepare('delete from login where until<?').run(Date.now()); db.prepare('delete from gone where at<?').run(Date.now() - 400 * 86400_000); }
 /** 今天還有沒有額度；有的話順便記一次。limit 是 0 就不限制，但還是會記 */
 export function spend(db: DB, who: string, limit: number, day = todayISO()): boolean {
   const had = Number(db.prepare('select n from used where who=? and day=?').get(who, day)?.n ?? 0); if (limit && had >= limit) return false;

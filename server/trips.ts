@@ -6,17 +6,18 @@ import { streamSSE } from 'hono/streaming';
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { Msg } from '../shared/chat.ts';
-import { applyOp, isObj, MOST, tidy, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, isObj, MOST, tidy, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import type { User } from './auth.ts';
 import { heft } from './gate.ts';
-import { together, type DB } from './db.ts';
+import { era, together, type DB } from './db.ts';
+import { mending, newer, turn, type At } from './mend.ts';
 import { makeMoney } from './money.ts';
 
 export type Role = 'owner' | 'edit';
 export type LinkRole = 'view' | 'edit';
-interface Row { id: string; owner: string; rev: number; data: string; at: number; took: string }
+interface Row extends At { id: string; owner: string; data: string; at: number; took: string }
 /** was 是套之前的版號。took 是這一版裡已經有哪幾個修改：回應掉在路上的，手機靠它知道其實收了，不會再拿舊的蓋一次 */
-interface Wrote { rev: number; trip: Trip; was: number; took: string[] }
+interface Wrote { rev: number; trip: Trip; was: number; took: string[]; /** 他看過更新的：主機從備份還原過。什麼都還沒套，請他先把整份送回來 */ back?: boolean }
 interface Seat { user: User; cid: string; send(event: string, data: unknown): void; close(): void }
 export type Who = (c: Context) => Promise<User | null>;
 
@@ -40,18 +41,21 @@ const trim = (t: unknown): Trip | null => (isObj(t) && Array.isArray(t.days) && 
 export function makeTrips(db: DB) {
   const q = (sql: string) => db.prepare(sql);
   const s = {
-    get: q('select * from trip where id=?'), add: q('insert into trip (id, owner, rev, data, at) values (?,?,1,?,?)'), put: q('update trip set rev=rev+1, data=?, at=?, took=? where id=?'), del: q('delete from trip where id=?'), count: q('select count(*) n from trip where owner=?'),
-    mine: q(`select t.id, t.rev, t.at, t.owner, u.name as ownerName, c.at as chatAt, (select count(*) from member m where m.trip=t.id) as others from trip t join "user" u on u.id=t.owner left join chat c on c.trip=t.id and c.user=?1 where t.owner=?1 or t.id in (select trip from member where user=?1)`),
+    get: q('select * from trip where id=?'), add: q('insert into trip (id, owner, rev, back, data, at) values (?,?,?,?,?,?)'), put: q('update trip set rev=?, back=?, redo=?, data=?, at=?, took=? where id=?'), del: q('delete from trip where id=?'), count: q('select count(*) n from trip where owner=?'),
+    mine: q(`select t.id, t.rev, t.back, t.at, t.owner, u.name as ownerName, c.at as chatAt, (select count(*) from member m where m.trip=t.id) as others from trip t join "user" u on u.id=t.owner left join chat c on c.trip=t.id and c.user=?1 where t.owner=?1 or t.id in (select trip from member where user=?1)`),
     member: q('select 1 from member where trip=? and user=?'), join: q('insert or ignore into member (trip, user, at) values (?,?,?)'), leave: q('delete from member where trip=? and user=?'),
     people: q(`select u.id, u.name, u.image, 'owner' as role from trip t join "user" u on u.id=t.owner where t.id=?1 union all select u.id, u.name, u.image, 'edit' from member m join "user" u on u.id=m.user where m.trip=?1`),
     chat: q('select data, at from chat where trip=? and user=?'), say: q('insert into chat (trip, user, data, at) values (?,?,?,?) on conflict do update set data=excluded.data, at=excluded.at'),
     room: q('select (select coalesce(sum(octet_length(data)),0) from trip where owner=?1) + (select coalesce(sum(octet_length(data)),0) from chat where user=?1) + (select coalesce(sum(octet_length(data)),0) from money where user=?1) + (select coalesce(sum(octet_length(p.data)),0) from past p join trip t on t.id=p.trip where t.owner=?1) as n'),
     past: q('select p.at, p.ai, p.days, p.stops, p.user, u.name from past p left join "user" u on u.id=p.user where p.trip=? order by p.at desc'), old: q('select data from past where trip=? and at=?'), same: q('delete from past where trip=? and data=?'), keep: q('insert into past (trip, at, user, ai, days, stops, data) values (?,?,?,?,?,?,?)'),
     trim: q('delete from past where trip=?1 and at not in (select at from past where trip=?1 order by at desc limit ?2)'), thin: q('delete from past where trip in (select id from trip where owner=?)'), forget: q('delete from past where trip=?'),
+    bury: q('insert or replace into gone (trip, user, at) values (?,?,?)'), buried: q("select 1 from gone where trip=? and user in ('', ?) limit 1"), dig: q("delete from gone where trip=? and user in ('', ?)"), unname: q('delete from gone where user=?'),
     heir: q('select user from member where trip=? order by at limit 1'), give: q('update trip set owner=? where id=?'), wipe: q('delete from money where user=? and mine=1'),
     links: q('select token, role, at, seen from link where trip=?'), link: q('select l.trip, l.role, exists(select 1 from "user" u join blocked b on b.email=u.email where u.id=t.owner) as off from link l join trip t on t.id=l.trip where l.token=?'), addLink: q('insert into link (token, trip, role, at) values (?,?,?,?)'), dropLink: q('delete from link where trip=? and role=?'), seen: q('update link set seen=seen+1 where token=?'),
   };
   const get = (id: string) => s.get.get(id) as Row | undefined, money = makeMoney(db);
+  /** 他手上有、這裡卻沒有，也查不到刪掉或移除的紀錄：是主機忘了（從備份還原過，或資料庫換成空的）。那台手上的要留著，不能跟著刪 */
+  const forgot = (id: string, user: string) => !s.buried.get(id, user);
   const role = (r: Row | undefined, user: string): Role | null => (!r ? null : r.owner === user ? 'owner' : s.member.get(r.id, user) ? 'edit' : null);
 
   /** 再放這麼多還放得下嗎。變小的一定可以，不然滿了連刪都刪不掉。放不下就先丟他那些行程之前的樣子 */
@@ -73,7 +77,7 @@ export function makeTrips(db: DB) {
   const here = (id: string) => [...new Map([...(rooms.get(id) ?? [])].map(x => [x.user.id, { id: x.user.id, name: x.user.name, image: x.user.image ?? null }])).values()];
   const drop = (id: string, user?: string) => rooms.get(id)?.forEach(x => { if (!user || x.user.id === user) { rooms.get(id)!.delete(x); x.close(); } });
   /** 退出共編，或被移除 */
-  const out = (id: string, user: string) => { drop(id, user); s.leave.run(id, user); tell(id, 'people', here(id)); told(id, money.leave(id, user)); };
+  const out = (id: string, user: string) => { drop(id, user); s.leave.run(id, user); s.bury.run(id, user, Date.now()); tell(id, 'people', here(id)); told(id, money.leave(id, user)); };
 
   function full(r: Row, user: string) {
     const c = s.chat.get(r.id, user) as { data: string; at: number } | undefined, talk = c ? JSON.parse(c.data) : { messages: [], chips: [] };
@@ -92,31 +96,36 @@ export function makeTrips(db: DB) {
     erase(user: string) {
       for (const t of s.mine.all(user) as { id: string; owner: string }[]) {
         const own = t.owner === user, heir = own ? s.heir.get(t.id)?.user : null;
-        if (own && !heir) { drop(t.id); s.del.run(t.id); continue; }
+        if (own && !heir) { drop(t.id); s.del.run(t.id); s.bury.run(t.id, '', Date.now()); continue; }
         if (heir) together(db, () => { s.give.run(heir, t.id); s.leave.run(t.id, heir); s.forget.run(t.id); }); // 之前的樣子是他的，不跟著給
         out(t.id, user);
       }
-      s.wipe.run(user);
+      s.wipe.run(user); s.unname.run(user);
     },
     /** 給他帶走的：行程、自己跟 AI 的對話、看得到的帳 */
     takeout: (user: string) => (s.mine.all(user) as { id: string; owner: string; ownerName: string }[]).map(t => { const { trip, messages } = full(get(t.id)!, user); return { ...(t.owner !== user && { by: t.ownerName }), trip, messages, money: money.pull(t.id, user).rows }; }),
-    join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
-    /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因。was 是 -1 就是有幾個早就套過了、或套不上。key 是舊版頁面送的，整批一個代號 */
-    write(id: string, ops: (Op & { k?: string })[], cid: string, by: Pick<User, 'id' | 'name'>, key = ''): Wrote | string | null {
-      const good: (Op & { k?: string })[] = [], w = together(db, (): Wrote | string | null => {
-        const r = get(id); if (!r) return null; const old = JSON.parse(r.data) as Trip, took = new Set(tookOf(r)); let trip = old, was = r.rev;
+    join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); s.dig.run(r.id, user.id); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
+    /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因。was 是 -1 就是有幾個早就套過了、或套不上。key 是舊版頁面送的，整批一個代號。base 是他手上第幾版 */
+    write(id: string, ops: (Op & Partial<Edit>)[], cid: string, by: Pick<User, 'id' | 'name'>, key = '', base = 0): Wrote | string | null {
+      let whole = false; const good: (Op & { k?: string })[] = [], w = together(db, (): Wrote | string | null => {
+        const r = get(id); if (!r) return null; const old = JSON.parse(r.data) as Trip, took = new Set(tookOf(r)), at = mending(r); let trip = old, was = r.rev;
+        if (newer(r, base) && !ops.some(op => isObj(op) && 'seen' in op)) return { rev: r.rev, trip, was: base, took: [], back: true };
         ops.forEach((op, i) => {
           if (!isObj(op)) return; const k = mark(op.k) || mark(key && `${key}:${i}`);
           // 回應在路上掉了，手機會再送一次；開兩個分頁，兩邊都會送。「插入一天」套兩次就多一天，舊的「第 1 天」再套一次會蓋掉新的
-          if (k && took.has(k)) { was = -1; return; } if (k) took.add(k);
-          const x = applyOp(trip, op); if (x) { trip = x.trip; good.push(op); } else was = -1; // 手機那邊已經套了，給它整份才會一樣
+          if (k && took.has(k)) { was = -1; return; }
+          if ('reset' in op && op.seen !== undefined) { // 還原之前送到、回應掉在路上的，別人補回來的那份可能已經有了，所以他有哪些也要記著
+            was = -1; const has = (Array.isArray(op.has) ? op.has.map(mark) : []).filter(Boolean), x = at.take(op.value, Math.floor(Number(op.seen)) || 0, has); if (!x) return; trip = x; whole = true; good.push(op); for (const y of [...has, k]) if (y) took.add(y); return;
+          }
+          if (k) took.add(k); if (op.in && took.has(op.in)) { was = -1; if (!('reset' in op && op.on)) at.note(trip, op, trip); return; } // 他送回來的整份已經算進去了，記著就好
+          const x = applyOp(trip, op); if (!x) { was = -1; return; } at.note(trip, op, x.trip); trip = x.trip; good.push(op); // 套不上的，手機那邊已經套了，給它整份才會一樣
         });
-        const last = [...took].slice(-TOOK); if (!good.length) return { rev: r.rev, trip, was, took: last };
+        const last = [...took].slice(-TOOK), { rev, back, redo } = at.now; if (!good.length) { if (redo !== r.redo || back !== r.back) s.put.run(rev, back, redo, r.data, r.at, last.join(' '), id); return { rev, trip, was, took: last }; }
         const data = JSON.stringify(trip); if (data.length > MAX_TRIP) return BIG; if (!fits(r.owner, Buffer.byteLength(data) - Buffer.byteLength(r.data))) return FULL;
-        keep(r, old, good, by.id); s.put.run(data, Date.now(), last.join(' '), id); return { rev: r.rev + 1, trip, was, took: last };
+        keep(r, old, good, by.id); s.put.run(rev + 1, back, redo, data, Date.now(), last.join(' '), id); return { rev: rev + 1, trip, was, took: last };
       });
       if (!w || typeof w === 'string') return w;
-      if (good.length) tell(id, 'ops', { rev: w.rev, ops: good, by: by.name }, cid);
+      if (good.length) tell(id, 'ops', { rev: w.rev, ops: whole ? null : good, by: by.name }, cid);
       return w;
     },
   };
@@ -130,31 +139,34 @@ export function makeTrips(db: DB) {
     });
     const body = async (c: Context) => { const b = await c.req.json().catch(() => null); return isObj(b) ? b : {}; };
     const mine = (c: Context<{ Variables: { me: User } }>) => { const r = get(c.req.param('id') ?? ''), as = role(r, c.get('me').id); return as ? { r: r!, as } : null; };
-    const lost = (c: Context) => c.json({ error: '找不到這份行程，可能已經刪掉，或你不在共編名單裡' }, 404);
+    const lost = (c: Context<{ Variables: { me: User } }>) => c.json({ error: '找不到這份行程，可能已經刪掉，或你不在共編名單裡', ...(forgot(c.req.param('id') ?? '', c.get('me').id) && { code: 'LOST' }) }, 404);
 
     // 開 app 的時候對一次：手上有什麼版本，回傳比較新的，和目前總共有哪些
     app.post('/sync', async c => {
       const me = c.get('me').id, known = ((await body(c)).known ?? {}) as Record<string, [number, number]>; if (often('sync:' + me, SYNCS, 60)) return c.json({ error: '查太快了，等一分鐘再來' }, 429);
-      const all = s.mine.all(me) as unknown as { id: string; rev: number; at: number; owner: string; ownerName: string; chatAt: number | null; others: number }[];
+      const all = s.mine.all(me) as unknown as { id: string; rev: number; back: number; at: number; owner: string; ownerName: string; chatAt: number | null; others: number }[], has = new Set(all.map(t => t.id));
       return c.json({
+        era: era(db), back: all.filter(t => newer(t, Number(known[t.id]?.[0]) || 0)).map(t => t.id), lost: Object.keys(known).slice(0, 2 * MAX_TRIPS).filter(id => !has.has(id) && forgot(id, me)),
         list: all.map(t => ({ id: t.id, role: t.owner === me ? 'owner' : 'edit', by: t.owner === me ? '' : t.ownerName, others: t.others })),
-        recs: all.filter(t => known[t.id]?.[0] !== t.rev || (known[t.id]?.[1] ?? 0) < (t.chatAt ?? 0)).map(t => full(get(t.id)!, me)),
+        recs: all.filter(t => known[t.id]?.[0] !== t.rev || (known[t.id]?.[1] ?? 0) !== (t.chatAt ?? 0)).map(t => full(get(t.id)!, me)),
       });
     });
-    app.get('/:id', c => { const m = mine(c); return m ? c.json(full(m.r, c.get('me').id)) : lost(c); });
+    // base 是他手上第幾版。比這裡新的話順便講，請他補回來
+    app.get('/:id', c => { const m = mine(c); return m ? c.json({ ...full(m.r, c.get('me').id), ...(newer(m.r, Number(c.req.query('base')) || 0) && { back: true }) }) : lost(c); });
     app.put('/:id', async c => {
-      const id = c.req.param('id'), me = c.get('me').id, trip = trim((await body(c)).trip); if (!ID.test(id) || !trip) return c.json({ error: '格式不對' }, 400);
+      const id = c.req.param('id'), me = c.get('me').id, b = await body(c), trip = trim(b.trip), seen = Math.floor(Number(b.seen)) || 0; if (!ID.test(id) || !trip) return c.json({ error: '格式不對' }, 400);
       if (get(id)) return c.json({ error: '這份行程已經在雲端了' }, 409);
       if (Number(s.count.get(me)!.n) >= MAX_TRIPS) return c.json({ error: `雲端最多存 ${MAX_TRIPS} 份，這份只留在這台裝置上。刪掉用不到的，就會補存上去。` }, 413);
       const data = JSON.stringify(trip); if (data.length > MAX_TRIP) return c.json({ error: BIG }, 413); if (!fits(me, Buffer.byteLength(data))) return c.json({ error: FULL }, 413);
-      s.add.run(id, me, data, Date.now()); return c.json({ rev: 1 });
+      // 同一個代號以前可能有過一份：清空重排的，那份刪了，別台手上舊的不能蓋回來；主機忘了的，seen 是他看過第幾版，別台更新的才補得回來
+      const from = s.dig.run(id, me).changes || seen > 0 ? turn() : 0; s.add.run(id, me, from + 1, seen > 0 ? Math.min(seen, from) : from, data, Date.now()); return c.json({ rev: from + 1 });
     });
     app.post('/:id/ops', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c);
       if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400); if (often('edit:' + c.get('me').id, EDITS, 60, b.ops.length)) return c.json({ error: '改太快了，等一下再試' }, 429);
-      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me'), String(b.key ?? '')); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
+      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me'), String(b.key ?? ''), Number(b.base) || 0); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
       // 中間有別人改過，整份給回去讓他對齊
-      return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip, took: w.took }) });
+      return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip, took: w.took }), ...(w.back && { back: true }) });
     });
     // 之前的樣子，新的在前面。只給建立的人：裡面可能有他邀人之前拿掉的東西
     const own = (c: Context<{ Variables: { me: User } }>) => { const m = mine(c); return !m ? lost(c) : m.as === 'owner' ? m.r : c.json({ error: '只有建立行程的人換得回去' }, 403); };
@@ -168,7 +180,7 @@ export function makeTrips(db: DB) {
     });
     app.delete('/:id', c => {
       const m = mine(c); if (!m) return lost(c);
-      if (m.as === 'owner') { drop(m.r.id); s.del.run(m.r.id); } else out(m.r.id, c.get('me').id);
+      if (m.as === 'owner') { drop(m.r.id); s.del.run(m.r.id); s.bury.run(m.r.id, '', Date.now()); } else out(m.r.id, c.get('me').id);
       return c.json({ ok: true });
     });
 
@@ -180,7 +192,7 @@ export function makeTrips(db: DB) {
         let end = () => {}; const over = new Promise<void>(r => { end = r; });
         const seat: Seat = { user, cid, close: () => void out.writeSSE({ event: 'gone', data: '1' }).catch(() => {}).then(end), send: (event, data) => void out.writeSSE({ event, data: JSON.stringify(data) }).catch(() => end()) };
         const room = rooms.get(id) ?? new Set<Seat>(); rooms.set(id, room); room.add(seat); out.onAbort(() => end());
-        seat.send('hello', { rev: get(id)?.rev ?? 0, money: money.version(id) }); tell(id, 'people', here(id));
+        seat.send('hello', { rev: get(id)?.rev ?? 0, money: money.version(id), era: era(db) }); tell(id, 'people', here(id));
         // 順便看他還能不能看：在別台裝置登出了、被停用了，就不要再送
         const beat = setInterval(() => void who(c).then(u => (u?.id === user.id ? seat.send('beat', 1) : end())), 25_000);
         await over; clearInterval(beat); room.delete(seat);
