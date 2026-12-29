@@ -6,7 +6,7 @@ import { hooks, ls, store, type Rec } from './store.ts';
 
 export interface Person { id: string; name: string; image?: string | null; role?: 'owner' | 'edit' }
 export interface Me extends Person { email: string }
-export interface LoginConf { required: boolean; /** 寄得出登入信 */ mail: boolean; google: boolean; line: boolean; url: string | null; share: string | null }
+export interface LoginConf { required: boolean; /** 寄得出登入信 */ mail: boolean; /** 信裡放得了連結。放不了就只有數字 */ link: boolean; google: boolean; line: boolean; url: string | null; share: string | null }
 interface State { me: Me | null; /** 從 Tailscale 進來，不用也不能登出 */ auto: boolean; conf: LoginConf | null; ready: boolean }
 interface Full { id: string; rev: number; at: number; trip: Trip; chatAt: number; messages: Msg[]; chips: string[]; role: 'owner' | 'edit' }
 

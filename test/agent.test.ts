@@ -184,7 +184,7 @@ test('擋掉奇怪的請求，錯誤講人話', async () => {
   assert.equal((await chat({ messages: 'x' }, [])).status, 400);
   assert.equal((await app.fetch(post({ messages: [user('x')] }, 'text/plain'))).status, 415, '別的網站不能偷用你的模型');
   assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
-  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, mail: false, google: false, line: false, url: null, share: null } });
+  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, mail: false, google: false, line: false, link: true, url: null, share: null } });
 });
 const scene = { today: '2027-03-12', when: '第 1 天　3/12', now: '', cur: 'TWD', names: ['我', '阿美'], recent: [{ i: 1, line: '03-12 早餐 TWD 200 我付，2 人分' }] }, heard = (r: { chunks: any[] }) => r.chunks.filter(c => c.type === 'data-money').map(c => c.data);
 test('記帳：直接用很短的提示問，不帶行程和工具；聽懂了只送出聽到的，不動行程', async () => {

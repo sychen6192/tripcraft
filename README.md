@@ -141,6 +141,8 @@ MAIL_PASS=xxxx xxxx xxxx xxxx
 
 `npm run doctor` 會試著登入那個信箱，不會真的寄信。別家信箱多填一個 `MAIL_HOST`。
 
+從公開網址（自己的網域、`*.ts.net`）打開的話，`PUBLIC_URL` 也要填，信裡才會有連結。沒填就只寄 6 位數：網址是連進來的人說的，不能確定是你的，照著放進信裡會被拿來騙登入。
+
 信裡還有一組 6 位數。裝在 iPhone 主畫面的 app 跟 Safari 的登入是分開的，連結會開到 Safari 去，這時候輸入數字就好。不想設定寄信，跑 `npm run user -- link 信箱` 印出一個登入連結，自己傳給他。
 
 **放到公開網址**（例如 Cloudflare Tunnel）讓朋友也能用，`.env` 至少要設這幾個，不然誰都能用你的模型：
@@ -149,7 +151,7 @@ MAIL_PASS=xxxx xxxx xxxx xxxx
 LOGIN=required            # 登入才能請 AI 排
 SIGNUP_CODE=自己想一個     # 第一次登入要填，拿邀請連結來的人不用
 DAILY_LIMIT=30            # 每人每天請 AI 幾次
-PUBLIC_URL=https://你的網址 # 首頁和邀請連結貼到 LINE 也才有圖
+PUBLIC_URL=https://你的網址 # 沒填的話登入信裡沒有連結，首頁和邀請連結貼到 LINE 也沒有圖
 # MAIL_USER、MAIL_PASS 也要填，朋友才收得到登入信
 # 用 Docker 跑的話再加 TRUST_PROXY=1，不然每個人的次數會算在一起
 ```

@@ -76,7 +76,7 @@ else { const [near, far] = await Promise.all([3, 60].map(n => getWeather(22.99, 
 if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');
 else { console.warn = () => {}; const [leg] = await legs([{ lat: 22.9974, lng: 120.2025 }, { lat: 22.9918, lng: 120.2045 }], 'foot'); line(!!leg, '路線時間', leg ? '查得到' : '查不到，步行和開車時間先由 AI 估'); }
 if (!config.rates) line(null, '匯率', '關掉了，外幣要自己填匯率'); else { console.warn = () => {}; const q = await rateOf('JPY'); line(!!q, '匯率', q ? `查得到，1 日圓約 ${q.rate} 元台幣` : '查不到，外幣先自己填匯率'); }
-if (config.login !== 'off') { const why = canMail ? await tryMail() : ''; line(canMail ? !why : null, '寄登入信', !canMail ? '沒設 MAIL_USER、MAIL_PASS，沒辦法用信箱登入' : why || `用 ${config.mail!.user} 寄`); }
+if (config.login !== 'off') { const why = canMail ? await tryMail() : ''; line(canMail ? !why : null, '寄登入信', !canMail ? '沒設 MAIL_USER、MAIL_PASS，沒辦法用信箱登入' : why || `用 ${config.mail!.user} 寄`); if (canMail) line(config.publicUrl ? true : null, '登入信的連結', config.publicUrl ? `開在 ${config.publicUrl}` : '沒設 PUBLIC_URL。從公開網址登入的人，信裡只有數字、沒有連結'); }
 
 console.log(`\n建議 AGENT_MODE=${good === N ? 'tools' : 'text'}${good && good < N ? '（tool calling 不穩，text 模式比較可靠）' : ''}`);
 console.log('接著可以跑 npm run try -- "台南兩天一夜"，看它實際排出來的樣子');

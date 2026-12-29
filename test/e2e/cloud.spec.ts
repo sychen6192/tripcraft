@@ -18,6 +18,12 @@ test('換裝置：先排好再登入會自動上傳，另一台登入就看得�
   await b.p.getByRole('button', { name: '登出' }).click(); await expect(b.p.locator('.toast')).toContainText('登出了'); await expect(b.p.getByRole('dialog')).toHaveCount(0); await expect(b.p.getByRole('heading', { name: '我的行程' })).toHaveCount(0); expect(a.errors.filter(e => !/409/.test(e))).toEqual([]); expect(b.errors.filter(e => !/40[01]/.test(e))).toEqual([]); // a 那邊兩個分頁同時登入，會搶著上傳同一份
   await a.c.close(); await b.c.close();
 });
+test('從公開網址打開、又沒設 PUBLIC_URL：信裡放不了連結，畫面就只說數字，不叫人去按', async ({ browser }) => {
+  // *.localhost 會連到這台，但不算自己家裡的位址，剛好當成公開網址
+  const a = await device(browser, 'http://trip.localhost:8899/'), email = `pub${Date.now()}@example.com`; await a.p.getByRole('button', { name: '登入', exact: true }).click(); await a.p.getByLabel('信箱').fill(email); await a.p.getByRole('button', { name: '寄登入信給我' }).click();
+  await expect(a.p.locator('.sheet .lead')).toHaveText(`信寄到 ${email} 了，裡面有一組 6 位數。`); const m = await mail(email); expect(m.link).toBe(''); expect(m.html).not.toContain('href');
+  await a.p.getByLabel('輸入信裡的 6 位數', { exact: true }).fill(m.code); await expect(a.p.getByRole('dialog')).toHaveCount(0); await expect(a.p.getByRole('button', { name: /^帳號/ })).toBeVisible(); expect(a.errors.filter(e => !/40[01]/.test(e))).toEqual([]); await a.c.close();
+});
 test('分享連結：不用登入就能看、是最新的、可以複製成自己的、收回就失效', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生連結' }).click();
   const url = await a.p.getByLabel('給別人看的連結').inputValue(); expect(url).toMatch(/^http:\/\/127\.0\.0\.1:8899\/t\/[\w-]{24}$/);
