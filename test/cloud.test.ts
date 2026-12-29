@@ -142,8 +142,8 @@ test('排隊：一次一個，後面的知道前面有幾個，取消會讓出�
 });
 test('備份：一天一份、只留最近的；資料庫重開還在；整份換掉和中途失敗', async () => {
   const { backup, openDB, together } = await import('../server/db.ts'), dir = mkdtempSync(join(tmpdir(), 'tc-')), d = openDB(dir);
-  for (let i = 1; i <= 16; i++) backup(d, dir, `2026-12-${String(i).padStart(2, '0')}`); backup(d, dir, '2026-12-16'); const files = readdirSync(join(dir, 'backup')); assert.equal(files.length, 14); assert.equal(files.sort()[0], 'tripcraft-2026-12-03.db'); assert.match(readFileSync(join(dir, 'backup', files[0])).subarray(0, 15).toString(), /SQLite/);
-  d.exec("insert into used values ('a','2026-12-01',2)"); assert.throws(() => together(d, () => { d.exec("update used set n=9"); throw new Error('x'); })); d.close(); assert.equal(openDB(dir).prepare('select n from used').get()!.n, 2);
+  for (let i = 1; i <= 16; i++) await backup(d, dir, { day: `2026-12-${String(i).padStart(2, '0')}` }); await backup(d, dir, { day: '2026-12-16' }); const files = readdirSync(join(dir, 'backup')); assert.equal(files.length, 14); assert.equal(files.sort()[0], 'tripcraft-2026-12-03.db'); assert.match(readFileSync(join(dir, 'backup', files[0])).subarray(0, 15).toString(), /SQLite/);
+  d.exec("insert into used (who, day, n) values ('a','2026-12-01',2)"); assert.throws(() => together(d, () => { d.exec("update used set n=9"); throw new Error('x'); })); d.close(); assert.equal(openDB(dir).prepare('select n from used').get()!.n, 2);
   assert.equal(applyOp(sample(), { reset: true, value: { days: [day(0)], title: '復原' } })!.trip.title, '復原'); const { Turn } = await import('../shared/trip.ts'); assert.deepEqual(new Turn(null).guard({ reset: true, value: { days: [] } } as Op), { reset: true }, '模型不能整份換掉');
 });
 test('關掉服務：資料都寫回主檔，不會留在暫存檔裡', async () => {

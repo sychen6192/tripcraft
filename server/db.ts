@@ -1,12 +1,14 @@
 // 帳號、行程、分享連結都放在同一個 SQLite 檔。用 Node 內建的，不用另外裝資料庫。
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync as DB } from 'node:sqlite';
+import { todayISO } from '../shared/trip.ts';
 
 // Node 會為 node:sqlite 印一行「實驗性功能」，每次啟動都看到只會讓人擔心
 const warn = process.emitWarning;
 process.emitWarning = ((w: unknown, ...a: any[]) => { if (!/SQLite/.test(String(w))) (warn as any).call(process, w, ...a); }) as typeof warn;
-const { DatabaseSync } = await import('node:sqlite');
+const { DatabaseSync, backup: copy } = await import('node:sqlite');
 process.emitWarning = warn;
 export type { DB };
 
@@ -23,7 +25,11 @@ const STEPS = [`
   create table money (trip text not null references trip(id) on delete cascade, id text not null, n integer not null, user text not null, mine integer not null, shown integer not null, m integer not null, data text, primary key (trip, id)) without rowid;
   create index money_n on money(trip, n);`,
   // 登入信，見 ticket.ts
-  `create table login (email text primary key, token text not null unique, code text not null, until integer not null, tries integer not null, used integer not null) without rowid;`];
+  `create table login (email text primary key, token text not null unique, code text not null, until integer not null, tries integer not null, used integer not null) without rowid;`,
+  // 用掉多少 token；停用的信箱（帳號刪掉了也要記得，不然他馬上又開一個）；算一個人佔多少空間要的索引
+  `alter table used add column read integer not null default 0; alter table used add column wrote integer not null default 0;
+  create table blocked (email text primary key, at integer not null) without rowid;
+  create index chat_user on chat(user); create index money_user on money(user);`];
 
 /** dir 給 ':memory:' 就只放在記憶體，測試用 */
 export function openDB(dir: string): DB {
@@ -34,6 +40,15 @@ export function openDB(dir: string): DB {
   STEPS.slice(at).forEach((sql, i) => db.exec(`begin; ${sql} pragma user_version=${at + i + 1}; commit;`));
   return db;
 }
+/** 硬碟剩不到這麼多就要處理了 */
+export const LOW = 200 * 1024 * 1024;
+/** 還剩幾個位元組。有些網路硬碟說不出來，總量給 0，那就當作夠用 */
+export const room = (dir: string) => { const s = statfsSync(dir); return s.blocks ? s.bavail * s.bsize : Infinity; };
+/** 哪裡有問題，沒有就回空的 */
+export function sick(db: DB, dir: string): string {
+  try { db.prepare('select 1 from trip limit 1').get(); } catch (e) { return '資料庫讀不到：' + (e as Error).message; }
+  if (dir === ':memory:') return ''; const left = room(dir); return left < LOW ? `硬碟只剩 ${Math.round(left / 1024 / 1024)} MB` : '';
+}
 /** 全部成功才算數，中途出錯就當沒發生 */
 export function together<T>(db: DB, f: () => T): T {
   db.exec('begin immediate');
@@ -41,10 +56,18 @@ export function together<T>(db: DB, f: () => T): T {
 }
 
 export const KEEP = 14;
-/** 一天一份備份，放在 data/backup，留最近 14 份。還原：停掉服務，把那份蓋回 data/tripcraft.db */
-export function backup(db: DB, dir: string, day = new Date().toISOString().slice(0, 10)) {
-  const to = join(dir, 'backup'); mkdirSync(to, { recursive: true, mode: 0o700 });
-  const have = () => readdirSync(to).filter(f => /^tripcraft-\d{4}-\d\d-\d\d\.db$/.test(f)).sort();
-  if (!have().includes(`tripcraft-${day}.db`)) db.prepare('vacuum into ?').run(join(to, `tripcraft-${day}.db`));
-  have().slice(0, -KEEP).forEach(f => rmSync(join(to, f)));
+const NAMED = /^tripcraft-(\d{4}-\d\d-\d\d)\.db$/;
+/** 這個資料夾裡有哪幾天的備份，舊的在前面 */
+export const saved = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []).flatMap(f => NAMED.exec(f)?.[1] ?? []).sort();
+/** 備份放在哪。also 是另外再放一份的地方，見 BACKUP_DIR */
+export const spots = (dir: string, also?: string) => [join(dir, 'backup'), ...(also ? [also] : [])];
+/** 一天一份備份，放在 data/backup，留最近 14 份。先寫成 .part，打得開、檢查過沒壞才改成正式的名字，寫到一半斷電就不會留下一份打不開的 */
+export async function backup(db: DB, dir: string, { day = todayISO(), also }: { day?: string; also?: string } = {}) {
+  const [here, ...more] = spots(dir, also), name = `tripcraft-${day}.db`, first = join(here, name);
+  const put = async (to: string, make: (part: string) => Promise<unknown>) => { mkdirSync(to, { recursive: true, mode: 0o700 }); const part = join(to, name + '.part'), clear = () => ['', '-wal', '-shm', '-journal'].forEach(x => rmSync(part + x, { force: true })); clear(); try { await make(part); renameSync(part, join(to, name)); } catch (e) { clear(); throw e; } saved(to).slice(0, -KEEP).forEach(d => rmSync(join(to, `tripcraft-${d}.db`))); };
+  if (!existsSync(first)) await put(here, async part => {
+    await copy(db, part, { rate: 1000 }); const x = new DatabaseSync(part); // 一次抄一點，抄的時候大家照常用
+    try { x.exec('pragma journal_mode=delete'); const bad = x.prepare('pragma quick_check(1)').get()!.quick_check; if (bad !== 'ok') throw new Error(`備份檢查沒過：${bad}`); } finally { x.close(); }
+  });
+  for (const to of more) if (!existsSync(join(to, name))) await put(to, part => copyFile(first, part));
 }

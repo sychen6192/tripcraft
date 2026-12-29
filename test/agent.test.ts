@@ -184,7 +184,7 @@ test('擋掉奇怪的請求，錯誤講人話', async () => {
   assert.equal((await chat({ messages: 'x' }, [])).status, 400);
   assert.equal((await app.fetch(post({ messages: [user('x')] }, 'text/plain'))).status, 415, '別的網站不能偷用你的模型');
   assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
-  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, mail: false, google: false, line: false, link: true, url: null, share: null } });
+  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', hosted: false, login: { required: false, mail: false, google: false, line: false, link: true, url: null, share: null } });
 });
 const scene = { today: '2027-03-12', when: '第 1 天　3/12', now: '', cur: 'TWD', names: ['我', '阿美'], recent: [{ i: 1, line: '03-12 早餐 TWD 200 我付，2 人分' }] }, heard = (r: { chunks: any[] }) => r.chunks.filter(c => c.type === 'data-money').map(c => c.data);
 test('記帳：直接用很短的提示問，不帶行程和工具；聽懂了只送出聽到的，不動行程', async () => {
@@ -217,4 +217,8 @@ test('聽帳、改句子溫度調到 0；模型不給調就照它預設的', asy
   const say = '{"add":[{"name":"晚餐","amount":1200,"payer":"我"}]}', ask = { messages: [user('晚餐 1200 我付')], trip: sample(), money: scene };
   assert.equal(heard(await chat(ask, [{ text: say }]))[0].add[0].amount, 1200); assert.equal(llm.seen[0].temperature, 0);
   assert.equal(heard(await chat(ask, [{ status: 400, text: "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported." }, { text: say }]))[0].add[0].amount, 1200); assert.equal(llm.seen.length, 2); assert.equal(llm.seen[1].temperature, undefined);
+});
+test('端點看不懂 stream_options：不帶再問一次，之後都不帶', async () => {
+  const r = await chat({ messages: [user('嗨')] }, [{ status: 400, text: "Unknown parameter: 'stream_options'" }, { text: '好。' }]); assert.equal(r.error, undefined); assert.equal(r.text, '好。'); assert.deepEqual(llm.seen.map(b => b.stream_options), [{ include_usage: true }, undefined]);
+  await chat({ messages: [user('嗨')] }, [{ text: '好。' }]); assert.equal(llm.seen[0].stream_options, undefined);
 });

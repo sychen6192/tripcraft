@@ -41,6 +41,7 @@ export function Share(p: { id: string; title: string; saved: boolean; /** 行程
     {box('edit', '一起編輯')}
     {info && info.people.length > 1 && <ul className="rows folk">{info.people.map(x => <li key={x.id}><Face who={x} bare /><span className="t">{x.name}{x.id === me.id ? '（你）' : ''}{x.role === 'owner' && <small>建立的人</small>}</span>
       {info.role === 'owner' && x.role !== 'owner' && <button type="button" className="sure" onClick={() => (sure === x.id ? (setSure(''), void run(api(`trips/${p.id}/people/${x.id}`, 'DELETE'))) : setSure(x.id))}>{sure === x.id ? '確定移除' : '移除'}</button>}</li>)}</ul>}
+    {info?.links.edit && info.people.some(x => x.id === sure) && <p className="hint">邀請連結會一起收回，他才不能再加入</p>}
     {local && <p className="hint">這個網址只有這台電腦打得開，先用 Tailscale 的網址打開再分享</p>}
     {bad && <p className="bad" role="alert">{bad}</p>}<p className="sr" role="status">{done && '連結複製好了'}</p>
   </>;

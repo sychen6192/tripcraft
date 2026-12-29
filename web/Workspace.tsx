@@ -100,7 +100,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     const r = store.get(id.current); if (r) void link.current?.saved(r);
   };
   // 一起編輯：別人的修改進來就換上，復原紀錄作廢，免得把別人的也一起退掉
-  const link = useRef<Live | null>(null), me = useCloud().me?.id, [people, setPeople] = useState<Person[]>([]), [other, setOther] = useState(''), past = useRef<Trip[]>([]), [steps, setSteps] = useState(0), told = useRef(0);
+  const link = useRef<Live | null>(null), { me: self, full } = useCloud(), me = self?.id, [people, setPeople] = useState<Person[]>([]), [other, setOther] = useState(''), past = useRef<Trip[]>([]), [steps, setSteps] = useState(0), told = useRef(0);
   const hear = useRef<Hear>(null!); hear.current = {
     trip: (t, by) => { setTrip(t); if (!by) return; undo.current.clear(); past.current = []; setSteps(0); setDot(true); if (Date.now() - told.current > 4000) p.toast(`${by}改了行程`); told.current = Date.now(); },
     chat: (m, c) => { if (busy) return; chat.setMessages(m); setChips(c); }, people: setPeople, busy: setOther, gone: () => p.onGone(),
@@ -191,7 +191,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const chrome: Chrome = { title: trip?.title || '新行程', tab, setTab: see, dot: new Set<Tab>([...(dot && tab === 'chat' && !p.wide ? ['trip' as const] : []), ...(coin && tab !== 'money' ? ['money' as const] : [])]), people, share: has ? () => setPop('out') : null };
   return <>
     {p.bar(chrome)}
-    {stuck && <div className="banner" role="alert">這台裝置不讓網頁存檔，離開前先匯出。</div>}
+    {(stuck || full) && <div className="banner" role="alert">{stuck ? '這台裝置不讓網頁存檔，離開前先匯出。' : full}</div>}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
         {other && <div className="banner">{other}正在請 AI 改行程，等他改完再動</div>}

@@ -16,6 +16,8 @@ export function makeTickets(db: DB) {
       const t: Ticket = old && old.tries < TRIES ? { ...old, until: Math.max(old.until, until) } : { email, token: randomBytes(24).toString('base64url'), code: String(randomInt(1e6)).padStart(6, '0'), until, tries: 0, used: 0 };
       db.prepare('insert or replace into login (email, token, code, until, tries, used) values (?,?,?,?,?,?)').run(t.email, t.token, t.code, t.until, t.tries, t.used); return t;
     },
+    /** 這張連結是誰的，只看不用。過期了回空的 */
+    whose: (token: string) => by('token', token)?.email ?? '',
     /** 用連結登入。回信箱，過期了回空的 */
     byLink(token: string) { const t = by('token', token); return t ? use(t) : ''; },
     /** 用數字登入。猜錯太多次，這一組就作廢 */

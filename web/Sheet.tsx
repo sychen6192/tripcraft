@@ -17,12 +17,13 @@ export function Sheet(p: { title: string; onClose(): void; children: ReactNode; 
   </div><p className="sr" role="status">{said}</p>{ask && <Drop say="還沒存，要丟掉嗎？" no="繼續填" yes="丟掉" onNo={() => setAsk(false)} onYes={shut} />}</dialog>;
 }
 
-/** 系統的小提示窗：問一句，兩個字按鈕。做下去救不回來的才用；children 是底下的說明 */
-export function Drop(p: { say: string; no: string; yes: string; busy?: boolean; onNo(): void; onYes(): void; children?: ReactNode }) {
+/** 系統的小提示窗：問一句，兩個字按鈕。做下去救不回來、或會換一個帳號的才用；children 是底下的說明。
+    fine：不是在刪東西，要做的那顆照系統放右邊、不用紅色 */
+export function Drop(p: { say: string; no: string; yes: string; fine?: boolean; busy?: boolean; onNo(): void; onYes(): void; children?: ReactNode }) {
   // 游標先停在不會出事的那顆。交給 showModal 的話它會挑第一顆，剛好是「丟掉」，手一快按 Enter 就沒了
   const d = useRef<HTMLDialogElement>(null), no = useRef<HTMLButtonElement>(null); useLayoutEffect(() => { const el = d.current!; el.showModal(); no.current!.focus(); return () => el.close(); }, []);
   return <dialog className="drop" ref={d} role="alertdialog" aria-labelledby="drop" aria-describedby={p.children ? 'drop-more' : undefined} onCancel={e => { e.preventDefault(); if (!p.busy) p.onNo(); }}><p id="drop">{p.say}</p>{p.children && <p className="more" id="drop-more">{p.children}</p>}
-    <div><button className="no" type="button" disabled={p.busy} onClick={p.onYes}>{p.yes}</button><button type="button" ref={no} disabled={p.busy} onClick={p.onNo}>{p.no}</button></div></dialog>;
+    <div className={p.fine ? 'fine' : undefined}><button className={p.fine ? undefined : 'no'} type="button" disabled={p.busy} onClick={p.onYes}>{p.yes}</button><button type="button" ref={no} disabled={p.busy} onClick={p.onNo}>{p.no}</button></div></dialog>;
 }
 
 /** 滑出去。面板一關 React 就把它收走了，所以留一份影子來滑；畫面上的事馬上就算數，不用等它滑完。

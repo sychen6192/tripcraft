@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { BASE, clean, cleanGone, costs, isGone, rateId, rateRow, rename, type Gone, type Row } from '../shared/money.ts';
 import { todayISO } from '../shared/trip.ts';
-import { api, books, cid, cloud, Failed } from './cloud.ts';
+import { again, api, books, cid, cloud, hopeless } from './cloud.ts';
 import { hooks, ls, MONEY_DOC, MONEY_KEY, store, writeDoc } from './store.ts';
 
 interface Book { /** 雲端的版號 */ n: number; cards: Map<string, Row | Gone>; /** 改了還沒送的 */ dirty: Set<string>; list: Row[] }
@@ -50,7 +50,7 @@ export function flush(id: string): Promise<void> {
       for (const x of rows) if (b.cards.get(x.id)?.m === x.m) { b.dirty.delete(x.id); if (isGone(x)) b.cards.delete(x.id); }
       take(b, r); keep(id);
     }
-  })().catch(e => { const no = e instanceof Failed && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429; if (no) { b.dirty.clear(); if (all.has(id)) keep(id); } else later(id, 8000); }).finally(() => busy.delete(id));
+  })().catch(e => { if (hopeless(e)) { b.dirty.clear(); if (all.has(id)) keep(id); } else later(id, again(e)); }).finally(() => busy.delete(id));
   busy.set(id, run); return run;
 }
 interface Answer { n: number; rows: unknown[] }

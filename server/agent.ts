@@ -1,4 +1,5 @@
 import { createUIMessageStream, generateId, isStepCount, streamText, ToolLoopAgent, toUIMessageStream, type LanguageModel } from 'ai';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { history, leaked, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
@@ -6,7 +7,7 @@ import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, with
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Day, type Op, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
-import { canSearch, config } from './config.ts';
+import { canSearch, config, hosted } from './config.ts';
 import { quick, reason } from './model.ts';
 import { timed } from './route.ts';
 import { makeTools } from './tools.ts';
@@ -31,7 +32,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
   const trip = raw ? tidy(raw) : null, last = messages.at(-1), text = last ? textOf(last) : '', past = history(messages.slice(0, -1));
   const id = typeof model === 'string' ? model : model.modelId;
   return createUIMessageStream<Msg>({
-    onError: explain,
+    onError: e => explain(e),
     execute: async ({ writer }) => {
       const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
       let shown = ''; const status = (data: string) => { if (data && data === shown) return; shown = data || shown; writer.write({ type: 'data-status', data, transient: true }); }; // 空的是心跳，照送
@@ -125,7 +126,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         if (atlas) { await atlas.again(prompt => { status('正在對地點'); return quick(model, [{ role: 'user', content: prompt }], signal); }, signal); put(atlas.mark()); }
         if (config.polish) await polish(turn, prompt => quick(model, [{ role: 'user', content: prompt }], signal), { op, status }, () => !!signal?.aborted);
         if (turn.did) writer.write({ type: 'data-did', data: turn.did }); const lost = atlas?.lost(); if (lost?.length) writer.write({ type: 'data-doubt', data: lost });
-        const bad = !spoke && !turn.touched.size && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。' : turn.shortfall;
+        const bad = !spoke && !turn.touched.size && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。' + (hosted ? '' : '常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。') : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
       } finally { clearInterval(beat); leave(); }
@@ -133,18 +134,28 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
   });
 }
 
-/** 連不上的時候，用的人和管主機的人要看的不一樣，兩句都講 */
-export const DOWN = 'AI 連不上，等一下再試。在主機上跑 npm run doctor 看得到原因。';
-export function explain(e: unknown): string {
-  const m = reason(e);
+/** 連不上的時候講的話。inside 是講給管主機的人聽的，多一句去哪裡看原因 */
+export const down = (inside = !hosted) => 'AI 連不上，等一下再試。' + (inside ? '在主機上跑 npm run doctor 看得到原因。' : '');
+/** 出了什麼事。guest 是用的人看得懂、做得到的；admin 是管主機的人要去弄的，沒有就是兩邊看一樣的 */
+function blame(m: string, status = 0): { guest: string; admin?: string } {
+  const off = 'AI 現在不能用，等一下再試。';
+  if (/timeout|timed out/i.test(m)) return { guest: 'AI 太久沒有回應，等一下再試。' };
+  if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) return { guest: down(false), admin: down(true) };
+  if (/ECONNRESET|socket hang up|other side closed|terminated|Failed to process successful response/i.test(m)) return { guest: 'AI 寫到一半斷線了，再送一次。' };
+  if (status === 401 || status === 403 || /(invalid|incorrect).{0,12}api.?key|unauthorized/i.test(m)) return { guest: off, admin: '端點不收這組金鑰，看一下 .env 的 LLM_API_KEY。' };
+  if (status === 402 || /insufficient_quota|exceeded your current quota|(credit|insufficient) balance|insufficient (funds|credits)/i.test(m)) return { guest: off, admin: '模型那邊的額度用完了，去儲值或調高上限。' };
+  if (status === 429 || /rate.?limit|too many requests|overloaded/i.test(m)) return { guest: 'AI 現在太忙，等一分鐘再試。' };
+  if (NO_TOOLS.test(m)) return { guest: off, admin: '推論伺服器沒有開 tool calling，或模型不支援。vLLM 要加 --enable-auto-tool-choice 和 --tool-call-parser，舊版 llama.cpp 要加 --jinja。' };
+  if (/context|too long|maximum.*tokens/i.test(m)) return { guest: '行程加上對話太長，AI 讀不完。開一個新行程再試。', admin: '行程加上對話太長，模型讀不完。開一個新行程，或把主機的 context 調到 32K 以上。' };
+  if (/not found|404/i.test(m)) return { guest: off, admin: '端點上找不到這個模型。跑 npm run doctor 看有哪些可用。' };
+  return { guest: 'AI 出錯了，等一下再試。', admin: '模型回應出錯：' + m.slice(0, 200) };
+}
+/** 錯誤換成人話。開給別人用的網站不把主機的事講給客人聽，只給一個代號；完整的原因在紀錄裡，用代號找得到 */
+export function explain(e: unknown, inside = !hosted): string {
+  const m = reason(e), x = e as { statusCode?: number; lastError?: { statusCode?: number } } | null;
   if (/abort/i.test(m)) return '已停止。';
   // 工具參數寫壞是小模型的日常，它看得到原因、會自己重來，記一行就好
   if (/^Invalid input for tool/.test(m)) { const s = '工具參數格式不對：' + (/Error message: ([\s\S]*)/.exec(m)?.[1] ?? m).replace(/\s+/g, ' ').slice(0, 200); console.warn('[agent]', s); return s; }
-  console.error('[agent]', m);
-  if (/timeout|timed out/i.test(m)) return 'AI 太久沒有回應，等一下再試。';
-  if (/ECONNREFUSED|fetch failed|ENOTFOUND|Cannot connect/i.test(m)) { console.error(`[agent] 連不到 ${config.baseURL}`); return DOWN; }
-  if (NO_TOOLS.test(m)) return '推論伺服器沒有開 tool calling，或模型不支援。vLLM 要加 --enable-auto-tool-choice 和 --tool-call-parser，舊版 llama.cpp 要加 --jinja。';
-  if (/context|too long|maximum.*tokens/i.test(m)) return '行程加上對話太長，模型讀不完。開一個新行程，或把主機的 context 調到 32K 以上。';
-  if (/not found|404/i.test(m)) return '端點上找不到這個模型。跑 npm run doctor 看有哪些可用。';
-  return '模型回應出錯：' + m.slice(0, 200);
+  const { guest, admin } = blame(m, x?.statusCode ?? x?.lastError?.statusCode), tag = !inside && admin ? randomBytes(2).toString('hex').toUpperCase() : '';
+  console.error('[agent]', ...(tag ? [tag] : []), ...(guest === down(false) ? [`連不到 ${config.baseURL}`] : []), m); return inside ? admin ?? guest : tag ? `${guest}還是不行的話，把代號 ${tag} 給管理的人。` : guest;
 }

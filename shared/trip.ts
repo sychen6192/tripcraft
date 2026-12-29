@@ -42,6 +42,8 @@ function carry(v: unknown, old: Trip) {
   walk(v, o => { const h = had.get(id(o)); for (const k of UNSEEN) { delete o[k]; if (h?.[k]) o[k] = h[k]; } });
 }
 
+/** 一份最多排幾天 */
+export const MOST = 40;
 /** 上午、下午、晚上各算到幾點（分鐘），跟 validate.js 同一組 */
 const SPAN: Record<string, [number, number]> = { morning: [0, 780], noon: [630, 1110], evening: [960, 1800] };
 /** 一天的欄位表 */
@@ -96,13 +98,13 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   const day = () => { const d = isObj(v) ? (fit(v, DAY) as Day | undefined) : undefined; if (d) { sorted = byTime(d); carry(d, t); } return d; };
   let label: string | null = null, expect: number | undefined, sorted = false;
   if ('set' in op && op.set === 'dayCount') {
-    const c = num(v) ?? 0; if (c < 1 || c > 40) return null;
+    const c = num(v) ?? 0; if (c < 1 || c > MOST) return null;
     if (days.length > c) { days.length = c; label = '天數'; } expect = c;
   } else if ('set' in op && op.set === 'day') {
-    const d = day(); if (n < 1 || n > 40 || !d) return null;
+    const d = day(); if (n < 1 || n > MOST || !d) return null;
     days[Math.min(n - 1, days.length)] = d; label = `第 ${n} 天`;
   } else if ('insert' in op) {
-    const d = day(); if (op.insert !== 'day' || n < 1 || !d) return null;
+    const d = day(); if (op.insert !== 'day' || n < 1 || !d || days.length >= MOST) return null;
     days.splice(Math.min(n - 1, days.length), 0, d); label = `新增第 ${n} 天`;
   } else if ('remove' in op) {
     if (op.remove !== 'day' || n < 1 || n > days.length) return null;
@@ -141,8 +143,9 @@ export const plain = (s: string) => s
 const BOOKED = /[訂買](好|了|完|到)|已經?[訂買]|[車機船]票|車次|班次|航班|班機|(高鐵|台鐵|自強|普悠瑪|太魯閣|[搭坐]).{0,6}\d{3,4}|\b[A-Z]{2}\s?\d{2,4}|\d{1,2}:\d{2}/;
 /** 還沒訂的票不會有座位：「5 車 12A」是契約裡的示範，小模型會抄過來 */
 const SEAT = /\d\s*車\s*\d+|^\s*\d+\s*[A-K]\s*$/;
-/** 「中西區精選飯店」「車站附近的平價旅館」「旅宿全名」不是哪一間的名字，是它講不出來。「台南大飯店」是真的有，不能算 */
-const VAGUE = /^(?:(?:旅宿|旅館|飯店|民宿|酒店|住宿)(?:全名|名稱|名字)|(?:.{0,8}(?:(?<![城都])市|[縣區鄉鎮]|市中心|附近|周邊|週邊|一帶))?的?(?:精選|平價|優質|舒適|[中高低]價位?|經濟型?|特色|在地|當地|老宅|文青|設計|[一二三四五\d]星級?|某[某家間]?|[XＸOＯ○〇◯]{2,}|附近|周邊|週邊)*的?(?:商務|觀光|溫泉|海景|親子|青年)?(?:飯店|旅館|民宿|酒店|旅店|旅宿|青旅|住宿))$/i;
+/** 「中西區精選飯店」「車站附近的平價旅館」「旅宿全名」不是哪一間的名字，是它講不出來。「台南大飯店」是真的有，不能算。
+    「某某某」「○○○」要一次吃完整串（前面不能又是同一種字），不然四十幾個連在一起，光是怎麼拆就要試好幾秒 */
+const VAGUE = /^(?:(?:旅宿|旅館|飯店|民宿|酒店|住宿)(?:全名|名稱|名字)|(?:.{0,8}(?:(?<![城都])市|[縣區鄉鎮]|市中心|附近|周邊|週邊|一帶))?的?(?:精選|平價|優質|舒適|[中高低]價位?|經濟型?|特色|在地|當地|老宅|文青|設計|[一二三四五\d]星級?|(?<!某)某+[家間]?|(?<![XＸOＯ○〇◯])[XＸOＯ○〇◯]{2,}|附近|周邊|週邊)*的?(?:商務|觀光|溫泉|海景|親子|青年)?(?:飯店|旅館|民宿|酒店|旅店|旅宿|青旅|住宿))$/i;
 
 /** 最後一次講到日子的那句話裡，有沒有這一天。「到 3/14」「3/14 回來」是回程，不算 */
 const spoken = (text: string, iso: unknown) => {

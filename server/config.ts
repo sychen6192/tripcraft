@@ -4,6 +4,8 @@ import type { Mode } from '../shared/prompt.ts';
 const env = process.env;
 // 跑測試時不讀 .env，免得你自己的設定影響結果
 if (!env.NODE_TEST_CONTEXT && existsSync('.env')) process.loadEnvFile('.env');
+// Docker 和多數雲端主機的時區是 UTC，台灣早上八點前那裡還是昨天：AI 會把今天算錯一天，每天的次數也要到八點才重算。自己設了 TZ 就照他的
+if (!env.TZ && /^(UTC|Etc\/|GMT)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone)) env.TZ = 'Asia/Taipei';
 const json = (s: string | undefined, name: string) => { if (!s) return undefined; try { return JSON.parse(s) as Record<string, unknown>; } catch { throw new Error(`${name} 不是合法的 JSON：${s}`); } };
 const url = (s: string | undefined) => s?.replace(/\/+$/, '') || undefined;
 /** 自己家裡的位址：localhost、內網、Tailscale 的 IP，或沒有網域的主機名 */
@@ -32,6 +34,7 @@ export const config = {
   maxOutputTokens: Number(env.LLM_MAX_OUTPUT_TOKENS || 16384) || undefined, // 0 是不限制
   extraBody: json(env.LLM_EXTRA_BODY, 'LLM_EXTRA_BODY'),
   thinkPrefilled: env.LLM_THINK_PREFILLED === '1',
+  timeout: count(env.LLM_TIMEOUT, 1800) * 1000, // 模型多久完全沒動靜就放棄，不然一個卡住，後面排隊的全都等不到。0 是一直等
   polish: env.LLM_POLISH !== 'off',
   searxng: url(env.SEARXNG_URL),
   tavily: env.TAVILY_API_KEY || undefined,
@@ -40,6 +43,7 @@ export const config = {
   basicAuth: env.BASIC_AUTH || undefined, // 帳號:密碼
 
   dataDir: env.DATA_DIR || 'data',
+  backupDir: env.BACKUP_DIR || undefined, // 備份多放一份到這裡，要是別顆硬碟
   login: (['off', 'required'].includes(env.LOGIN ?? '') ? env.LOGIN : 'optional') as 'off' | 'optional' | 'required',
   signupCode: env.SIGNUP_CODE || undefined,
   mail: mailbox(env.MAIL_USER, env.MAIL_PASS),
@@ -52,6 +56,8 @@ export const config = {
   shareUrl: site(env.SHARE_URL, 'SHARE_URL'), // 分享連結的網址，跟上面不同才要填
   concurrency: count(env.LLM_CONCURRENCY, 1),
   dailyLimit: count(env.DAILY_LIMIT, 0), // 0 是不限制
+  // 整個網站一天加起來最多幾次、最多幾個 token，哪個先到就停。帳號可以一直開，只有這兩個擋得住帳單
+  dailyTotal: count(env.DAILY_TOTAL, 0), dailyTokens: count(env.DAILY_TOKENS, 0),
   rates: env.RATES_URL === 'off' ? undefined : url(env.RATES_URL) ?? 'https://api.frankfurter.dev',
   osrm: env.OSRM_URL === 'off' ? undefined : url(env.OSRM_URL) ?? 'https://routing.openstreetmap.de/routed-{profile}',
   // Open-Meteo 的免費站只給非商業用。收費的網站填付費版的金鑰，或自己架一台填網址
@@ -60,3 +66,5 @@ export const config = {
   owner: env.SITE_OWNER || '', reach: env.SITE_CONTACT || '', // 誰在經營、怎麼聯絡，寫在隱私權和條款頁
 };
 export const canSearch = !!(config.searxng || config.tavily);
+/** 開給別人用的。這時候畫面上不講主機怎麼設，那是講給管理的人聽的 */
+export const hosted = !!config.owner || config.login === 'required';

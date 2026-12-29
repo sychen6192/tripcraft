@@ -2,7 +2,7 @@
 // 是給人看得懂的底稿，不是法律意見。要收費的話，退費、發票、消保法那些要自己補，見 README。
 import { canSearch, config, isHome } from './config.ts';
 import { KEEP } from './db.ts';
-import { esc, plain } from './page.ts';
+import { esc, hrefOf, plain } from './page.ts';
 
 /** 哪天開始適用。改了內容就換 */
 const SINCE = '2026 年 12 月 29 日';
@@ -11,7 +11,7 @@ const on = config.login !== 'off', host = (u: string) => new URL(u.replace('{pro
 const near = (h: string) => isHome(h) || /\.(ts\.net|internal)$/.test(h);
 const list = (...a: (string | false | undefined)[]) => `<ul>${a.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul>`;
 const who = config.owner ? esc(config.owner) : '';
-const reach = !config.reach ? '' : /^https?:\/\//.test(config.reach) ? `<a href="${esc(config.reach)}">${esc(config.reach)}</a>` : /@/.test(config.reach) ? `<a href="mailto:${esc(config.reach)}">${esc(config.reach)}</a>` : esc(config.reach);
+const reach = hrefOf(config.reach) ? `<a href="${esc(hrefOf(config.reach))}">${esc(config.reach)}</a>` : esc(config.reach);
 const ASK = reach ? `有問題就聯絡 ${reach}。` : '有問題就找給你這個網址的人。', RUN = who ? `這個網站由${who}經營。${ASK}` : `這是架在私人主機上的 TripCraft。${ASK}`;
 
 const sheet = (title: string, body: string) => plain(`${title}・TripCraft`, `<p><a href="./">回 TripCraft</a></p><h1>${title}</h1><p class="dim">${SINCE}起適用</p>${body}`, 'body{max-width:680px;padding-block:20px 64px}h1{margin-top:24px;font-size:34px}h2{margin:36px 0 0;font-size:20px;line-height:1.3}ul{margin:10px 0 0;padding-left:1.3em}li+li{margin-top:8px}p>a:only-child{display:inline-flex;align-items:center;min-height:44px}');

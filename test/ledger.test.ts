@@ -57,7 +57,7 @@ test('帳本：開著的人馬上看到，只看得到該看的；退出的人�
   const until = async (s: string) => { while (!heard.includes(s)) { const r = await reader.read(); if (r.done) assert.fail('提早斷線：' + heard); heard += r.value; } };
   await until('"money":0'); await call(ming, 'POST', url, { cid: 'ming', rows: [cost('p1', ming.id, [ming.id], { name: '自己的藥妝', mine: true }), cost('c1', ming.id, [ming.id, mei.id], { name: '晚餐燒肉' })] }); await until('晚餐燒肉'); assert.match(heard, /"by":"小明"/); assert.doesNotMatch(heard, /自己的藥妝/); await reader.cancel();
   await call(ming, 'DELETE', `/api/trips/led-live/people/${mei.id}`); const w = (await call(ming, 'GET', url)).json.rows.find((r: Row) => r.id === mei.id); assert.equal(w.name, '小美'); assert.equal(w.out, true); assert.equal((await call(mei, 'GET', url)).status, 404);
-  const { token } = (await call(ming, 'GET', '/api/trips/led-live/share')).json.links.edit; await call(mei, 'POST', '/api/join/' + token); assert.equal((await call(ming, 'GET', url)).json.rows.find((r: Row) => r.id === mei.id).out, undefined, '又加入就算回來');
+  const { token } = (await call(ming, 'POST', '/api/trips/led-live/share', { role: 'edit' })).json.links.edit; await call(mei, 'POST', '/api/join/' + token); // 移除的時候舊的邀請連結一起收回了 assert.equal((await call(ming, 'GET', url)).json.rows.find((r: Row) => r.id === mei.id).out, undefined, '又加入就算回來');
   await call(ming, 'POST', url, { rows: [{ id: 'c1', gone: true, m: Date.now() + 5 }] }); await call(ming, 'DELETE', `/api/trips/led-live/people/${mei.id}`); assert.deepEqual(names((await call(ming, 'GET', url)).json.rows), ['@小明', '自己的藥妝'], '帳上沒提到的人就不留');
 });
 test('匯率：一天只問一次、只送幣別；問不到就給上次的', async () => {

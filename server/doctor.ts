@@ -2,7 +2,7 @@
 // 全部走串流，跟 app 實際的用法一樣：有些推論伺服器非串流正常，一串流 tool call 就壞。
 import { isStepCount, streamText, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
-import { DOWN, explain, rules } from './agent.ts';
+import { down, explain, rules } from './agent.ts';
 import { canSearch, config } from './config.ts';
 import { addDays, todayISO } from '../shared/trip.ts';
 import { hear, SAYINGS } from './hear.ts';
@@ -16,7 +16,7 @@ import { getWeather } from './weather.ts';
 
 const line = (ok: boolean | null, name: string, note = '') => console.log(`${ok === null ? '－' : ok ? '✓' : '✗'} ${name}${note ? '　' + note : ''}`);
 console.error = () => {}; // 錯誤下面會用人話講
-const human = (e: unknown) => { const s = explain(e); return s === DOWN ? '問到一半斷線。看推論伺服器的紀錄' : s; };
+const human = (e: unknown) => { const s = explain(e, true); return s === down(true) ? '問到一半斷線。看推論伺服器的紀錄' : s; };
 
 console.log(`端點 ${config.baseURL}`);
 const ids = await listModels(), id = await pickModel(process.argv[2]);

@@ -3,6 +3,8 @@ import type { UIMessageChunk } from 'ai/ui';
 
 /** 會改到行程或帳本的那幾種。重新打開頁面時整份重收，之前已經套用過的要跳過 */
 const ACTS = new Set(['data-op', 'data-money']);
+/** 從 Tailscale 或家裡的位址連進來的。連不到多半是 Tailscale 沒開；公開的網址跟客人講這個，他不知道那是什麼 */
+export const tailnet = /\.ts\.net$|^(10|100|127|172|192)\.[\d.]+$|^[\w-]+(\.(local|lan|home))?$/.test(location.hostname);
 /** 主機每 20 秒會出一次聲，這麼久沒動靜就當作斷了 */
 const QUIET = 50_000;
 export const newRun = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => (b % 36).toString(36)).join('');
@@ -48,7 +50,7 @@ export function follow(run: string, o: { send?(signal: AbortSignal): Promise<Res
         for await (const e of events(r.body, cut.signal)) { if (e === '[DONE]') return end(); n++; tries = 0; alive(); net(false); const x = JSON.parse(e) as { type: string }; if (!(ACTS.has(x.type) && acts++ < (o.skip ?? 0))) put(x); }
       } catch { /* 下面會重接 */ } finally { clearTimeout(watch); o.signal?.removeEventListener('abort', quit); document.removeEventListener('visibilitychange', seen); removeEventListener('online', quit); }
       if (o.signal?.aborted) break;
-      if (send && tries > 3) return end('連不到主機，看一下網路或 Tailscale。');
+      if (send && tries > 3) return end(`連不到主機，看一下網路${tailnet ? '或 Tailscale' : ''}。`);
       if (tries) { net(true); await new Promise(ok => setTimeout(ok, Math.min(tries * 1000, 8000))); }
       await ready(o.signal);
     }

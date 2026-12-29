@@ -9,6 +9,7 @@ services:
     ports: ["${APP_PORT:-8787}:8787"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     restart: unless-stopped
+    stop_grace_period: 150s # 關掉前會等正在寫的行程寫完，最多兩分鐘
   searxng:
     profiles: [search]
     image: searxng/searxng:latest
