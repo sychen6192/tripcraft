@@ -12,7 +12,7 @@ export interface Live { id: string; trip: Trip | null; model: string; web: boole
 export const samplePromise = __ARTIFACT__ ? window.claude?.use('sample').catch(() => null) ?? Promise.resolve(null) : Promise.resolve(null);
 
 const ERR: Record<string, string> = {
-  not_granted: '要你允許這個頁面使用 Claude 才能對話。重新整理頁面再送一次，會再問你一次。', sampling_disabled: '你的帳號目前不能在這裡使用 Claude。', not_declared: '這個頁面目前不能使用 Claude。',
+  not_granted: '你還沒允許這個頁面用 Claude。重新整理再送一次，它會再問你。', sampling_disabled: '你的帳號目前不能在這裡使用 Claude。', not_declared: '這個頁面目前不能使用 Claude。',
   rate_limited: '問得太頻繁了，等一下再送。', session_expired: '登入過期了，重新登入 Claude 再回來。', refused: '這個要求 Claude 沒辦法處理，換個說法試試。',
   prompt_too_large: '內容太長了，把貼上的行程分段再試。', empty_completion: 'Claude 這次沒有回答，換個說法再送一次。',
 };
@@ -29,7 +29,7 @@ class ArtifactTransport implements ChatTransport<Msg> {
         put({ type: 'start' });
         try {
           const sample = await samplePromise;
-          if (!sample) throw { message: '要在 Claude 裡登入後打開這個頁面才能對話。範例和匯入的行程一樣可以看。' };
+          if (!sample) throw { message: '先登入 Claude 再打開這個頁面，才能對話。範例和匯入的行程照樣看得到。' };
           let id = '', sent = ''; const asked = textOf(messages.at(-1)!);
           const book = money && (async (said: string) => { put({ type: 'data-status', data: '正在記帳', transient: true }); const r = await talk(async ms => (await sample(ms, { cache: false, signal: abortSignal })).text, money, said); if (!r || r.other) return false; put({ type: 'data-money', data: r, transient: true }); put({ type: 'data-cost', data: '' }); return true; });
           if (book && aboutMoney(asked) && (await book(asked))) { put({ type: 'finish' }); c.close(); return; }

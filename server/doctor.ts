@@ -39,7 +39,7 @@ try {
   const r = await ask('用一句話介紹台南。'); if (!r.text) throw new Error('沒有收到文字');
   line(true, '串流', `首字 ${(r.first / 1000).toFixed(1)} 秒，全部 ${(r.all / 1000).toFixed(1)} 秒`);
   leak = r.text.includes('</think>');
-  if (leak) line(false, '思考內容', '混在回覆裡。app 會自己學著藏起來，但第一次還是看得到；在 .env 加 LLM_THINK_PREFILLED=1 就乾淨了');
+  if (leak) line(false, '思考內容', '混在回覆裡。app 看過一次就會藏起來，但第一次還是看得到；在 .env 加 LLM_THINK_PREFILLED=1 就乾淨了');
 } catch (e) { line(false, '串流', human(e)); process.exit(1); }
 
 // 巢狀資料的 tool call：這個 app 最吃的能力

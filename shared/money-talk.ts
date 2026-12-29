@@ -196,7 +196,7 @@ export function answer(rows: Row[], me: string, a: Ask, trip: Trip | null, today
   const id = a.who ? find(rows, me, a.who) || me : me, you = nameOf(rows, id, me), f = { ...(a.cat && { cat: a.cat }), ...(a.date && { from: a.date, to: a.date }) }, s = sumUp(rows, id, f), group = people(rows, me).length > 1;
   const when = !a.date ? '' : a.date === today ? '今天' : a.date === addDays(today, -1) ? '昨天' : whenText(trip, a.date).replace('　', '（') + '）', on = a.cat ? CATS[a.cat] : '', blank = s.blank ? `另外有 ${s.blank} 筆還沒有匯率，沒算進去。` : '';
   if (!costs(rows).length) return '還沒有記過帳。';
-  if (a.what === 'settle') { const m = settle(balances(rows)); return !group ? '現在只有你一個人，沒有要結清的。' : !m.length ? '目前互不相欠。' : m.map(x => `${nameOf(rows, x.from, me)}要給${nameOf(rows, x.to, me)} ${cash(x.amt)}`).join('；') + '。' + blank; }
+  if (a.what === 'settle') { const m = settle(balances(rows)); return !group ? '現在只有你一個人，沒有要結清的。' : !m.length ? '現在誰都不欠誰。' : m.map(x => `${nameOf(rows, x.from, me)}要給${nameOf(rows, x.to, me)} ${cash(x.amt)}`).join('；') + '。' + blank; }
   if (a.what === 'budget') { const cap = capOf(rows, me), all = sumUp(rows, me).spent; return cap === null ? `你花了 ${cash(all)}。還沒設預算，到記帳頁點「設預算」就能看還剩多少。` : `預算 ${cash(cap)}，花了 ${cash(all)}，${all > cap ? `超過 ${cash(all - cap)}` : `還剩 ${cash(cap - all)}`}。${blank}`; }
   const lead = `${when}${you}${on && '在' + on}花了 ${cash(s.spent)}`; return `${lead}${group && s.all ? `，大家一起的總共 ${cash(s.all)}` : ''}。${!on && s.cats.length > 1 ? `最多的是${s.cats.slice(0, 2).map(([k, v]) => `${CATS[k]} ${cash(v)}`).join('、')}。` : ''}${blank}`;
 }

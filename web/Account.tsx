@@ -32,7 +32,7 @@ export function Login(p: { why?: string; invite?: string; bad?: string; onClose(
       <div><div className="rows"><label className="fr"><span>信箱</span><input data-first type="email" placeholder="name@example.com" autoComplete="email" inputMode="email" enterKeyHint="send" value={f.email} onChange={e => { setF({ ...f, email: e.target.value }); setBad(''); }} {...wrong('lg-email', at === 'email' && bad)} /></label>
         {need && <label className="fr"><span>註冊碼</span><input autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="send" value={f.code} onChange={e => { setF({ ...f, code: e.target.value }); setBad(''); }} {...wrong('lg-need', at === 'code' && bad)} /></label>}</div><Bad id="lg-email" say={at === 'email' && bad} /><Bad id="lg-need" say={at === 'code' && bad} /></div>
       <button className="btn main" disabled={busy}>{busy ? '寄送中' : link ? '寄登入連結給我' : '寄登入信給我'}</button>
-    </form> : <><Bad id="lg-no" say={bad} />{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理的人給你登入連結。</p>}</>}
+    </form> : <><Bad id="lg-no" say={bad} />{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理員給你登入連結。</p>}</>}
     {(['google', 'line'] as const).map(w => conf?.[w] && <button key={w} className="btn" type="button" onClick={() => void run(() => social(w, p.invite ?? f.code))}>用 {w === 'line' ? 'LINE' : 'Google'} 登入</button>)}
     <p className="hint">登入就是同意<a href="./terms">使用條款</a>和<a href="./privacy">隱私權說明</a>。</p>
   </Sheet>;

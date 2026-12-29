@@ -8,7 +8,8 @@ test('手機：在對話裡等排完，再切過去看行程和地圖', async ({
   const errors = await quiet(page);
   await plan(page, '台南三天兩夜，想吃小吃');
   await expect(page.locator('.wait')).toBeVisible(); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); await idle(page); await expect(page.locator('.grow')).toHaveCount(0);
-  await expect(page.locator('.did')).toContainText('排好了，3 天、9 個點'); await expect(page.locator('.chips button')).toHaveCount(2);
+  await expect(page.locator('.did')).toContainText('排好了，3 天、9 站'); await expect(page.locator('.chips button')).toHaveCount(2);
+  await expect(page.locator('.log + .sr')).toHaveText(/^3\/12（五）出發。第 1 天：赤崁樓、林百貨、大東夜市。第 2 天：[^*]+。第 3 天：[^*]+。最急的是高鐵早鳥票，2\/12 零點開賣。排好了，3 天、9 站$/); // 給讀螢幕的軟體唸的
   await page.getByRole('button', { name: '看行程' }).click();
   await expect(cards(page)).toHaveCount(9);
   await page.getByRole('button', { name: '地圖', exact: true }).click();
@@ -72,7 +73,7 @@ test('第一次打開要載的東西是壓過的', async ({ page, request }) => 
 });
 /** 存在這台、還沒收完的那一輪 */
 const left = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:') && JSON.parse(localStorage[k]).run).length);
-const whole = async (page: Page) => { await idle(page); await expect(page.locator('.did')).toHaveText(/排好了，3 天、9 個點/); await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.day')).toHaveCount(3); expect(await left(page)).toBe(0); };
+const whole = async (page: Page) => { await idle(page); await expect(page.locator('.did')).toHaveText(/排好了，3 天、9 站/); await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.day')).toHaveCount(3); expect(await left(page)).toBe(0); };
 test('排到一半重新整理：回到同一份，接著寫完，還可以復原', async ({ page }) => {
   await plan(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); expect(await left(page)).toBe(1);
   await page.reload(); await expect(page.locator('.log .user').first()).toHaveText('台南三天兩夜'); await expect(page.locator('.wait')).toBeVisible(); await whole(page);

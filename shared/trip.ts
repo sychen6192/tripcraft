@@ -200,6 +200,6 @@ export class Turn {
   }
   get did() {
     if (!this.touched.size || !this.trip || (this.wasNew && !this.trip.days.length)) return '';
-    return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 個點）` : [...this.touched].join('、');
+    return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 站）` : [...this.touched].join('、');
   }
 }

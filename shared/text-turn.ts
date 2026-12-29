@@ -24,7 +24,7 @@ export async function finish(turn: Turn, asked: string, said: () => string, agai
     const todo = turn.todo(), left: Left = { ...todo, rest: all && !todo.missing.length ? turn.rest : [] }, mark = `${turn.trip?.days.length}|${left.errors.length}|${left.rest.length}`;
     if (!(left.missing.length + left.errors.length + left.rest.length) || mark === seen) return;
     seen = mark;
-    if (!(await again(left, left.missing.length ? '還有幾天沒寫，接著寫' : left.errors.length ? `檢查到 ${left.errors.length} 個衝突，正在修` : '每天都排好了，補上其他資訊'))) return;
+    if (!(await again(left, left.missing.length ? '還有幾天沒寫，接著寫' : left.errors.length ? `檢查到 ${left.errors.length} 個衝突，正在修` : '每天都排好了，把剩下的補完'))) return;
   }
 }
 

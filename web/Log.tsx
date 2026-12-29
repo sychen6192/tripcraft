@@ -1,6 +1,6 @@
 import { getToolName, isToolUIPart } from 'ai/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { costOf, didOf, doubtOf, textOf, type Msg } from '../shared/chat.ts';
+import { aloud, costOf, didOf, doubtOf, textOf, type Msg } from '../shared/chat.ts';
 import type { Trip } from '../shared/trip.ts';
 import { Icon, Markdown, Spin } from './ui.tsx';
 
@@ -10,7 +10,7 @@ function doing(m: Msg | undefined, status: string): string {
   const p = m?.role === 'assistant' ? m.parts.at(-1) : undefined;
   if (p && isToolUIPart(p)) {
     const i = (p.input ?? {}) as any, name = getToolName(p);
-    if (p.state === 'output-available' || p.state === 'output-error') return status || '想下一步';
+    if (p.state === 'output-available' || p.state === 'output-error') return status || '正在想下一步';
     if (name === 'set_day' || name === 'insert_day') return i.n ? `正在寫第 ${i.n} 天` : '正在寫行程';
     if (name === 'set_section') return `正在整理${SECTION[i.section] ?? '行程'}`;
     if (name === 'search_places') return `正在查 ${i.queries?.length || ''} 個地點的位置`;
@@ -21,7 +21,7 @@ function doing(m: Msg | undefined, status: string): string {
   }
   return status || '正在想';
 }
-/** 這一輪改了什麼：第一次是「排好了，3 天、9 個點」，之後是「改了第 2 天、預算」 */
+/** 這一輪改了什麼：第一次是「排好了，3 天、9 站」，之後是「改了第 2 天、預算」 */
 const tell = (did: string) => did && (/^完整行程/.test(did) ? did.replace(/^完整行程（(.+)）$/, '排好了，$1') : `改了${did}`);
 function Waiting({ label }: { label: string }) {
   const [s, set] = useState(0);
@@ -46,7 +46,7 @@ export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連
   const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
   const gone = (m: Msg) => doubtOf(m).filter(x => p.doubt.includes(x)), warn = (a: string[]) => a.length > 0 && `查不到${a.map(x => `「${x}」`).join('')}。可能是小店沒登記，也可能是 AI 記錯，去之前先確認。`;
-  const loud = p.busy ? label : last?.role === 'assistant' ? [textOf(last), tell(didOf(last)), costOf(last), warn(gone(last))].filter(Boolean).join('。') : '';
+  const loud = p.busy ? label : last?.role === 'assistant' ? aloud([textOf(last), tell(didOf(last)), costOf(last), warn(gone(last))]) : '';
   return <div className="scroll-y" ref={box} onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 90; }}><ol className="log">
     {p.intro && !n && <li className="bot"><div className="txt"><p>{p.intro}</p></div></li>}
     {p.messages.map(m => {

@@ -24,6 +24,8 @@ export function textOf(m: Msg): string {
   }
   const all = says.filter(Boolean).join('\n\n'); return m.role === 'assistant' ? chat(all) : all;
 }
+/** 給讀螢幕的軟體唸的：markdown 記號拿掉，一行一句，沒有標點收尾的才補句號 */
+export const aloud = (says: (string | false)[]) => says.filter(Boolean).join('\n').split('\n').map(s => s.replace(/^\s*(?:#{1,6}\s+|[-・]\s*|\*(?!\*)\s*)/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\(https:\/\/[^\s)]+\)/g, '$1').trim()).filter(Boolean).reduce((all, s) => all + (all && !/[。！？!?，、；：:⋯…]$/.test(all) ? '。' : '') + s, '');
 export const didOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-did'); return p?.type === 'data-did' ? p.data : ''; };
 export const costOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-cost'); return p?.type === 'data-cost' ? p.data : ''; };
 export const doubtOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-doubt'); return p?.type === 'data-doubt' && Array.isArray(p.data) ? p.data : []; };

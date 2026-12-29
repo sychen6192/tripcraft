@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { textOf } from '../shared/chat.ts';
+import { aloud, textOf } from '../shared/chat.ts';
 import { Turn, type Op, type Trip } from '../shared/trip.ts';
 import { chat, drop, empty, hollow, neat, polish, tw } from '../shared/words.ts';
 
@@ -21,6 +21,10 @@ test('對話：收尾的客套話拿掉，問問題的不動，使用者打的�
   assert.equal(chat('高鐵早鳥票最急。如果有其他想調整的地方，隨時跟我說！'), '高鐵早鳥票最急。');
   for (const s of ['你有什麼想吃的嗎？', '有任何不吃的東西嗎？先跟我說，我再排。', '花 200 元坐船到對岸。']) assert.equal(chat(s), s);
   const say = (role: 'user' | 'assistant') => textOf({ id: 'x', role, parts: [{ type: 'text', text: '台南,三天' }] } as any); assert.equal(say('assistant'), '台南，三天'); assert.equal(say('user'), '台南,三天');
+});
+test('讀螢幕的軟體唸的：markdown 記號拿掉，一行一句，不會多一個句號', () => {
+  assert.equal(aloud(['1/29（五）出發。\n- **第 1 天**：赤崁樓、林百貨\n- 第 2 天：安平\n\n最急的是早鳥票，1/1 零點開賣。', '排好了，3 天、9 站', '', false]), '1/29（五）出發。第 1 天：赤崁樓、林百貨。第 2 天：安平。最急的是早鳥票，1/1 零點開賣。排好了，3 天、9 站');
+  assert.equal(aloud(['## 要先訂的\n1. 高鐵\n2. 到[官網](https://a.com/b)買門票', '想改哪裡？', '晚餐 NT$600\n大家平分']), '要先訂的。1. 高鐵。2. 到官網買門票。想改哪裡？晚餐 NT$600。大家平分');
 });
 test('空話：抓得到，也不會冤枉有內容的句子', () => {
   for (const s of ['必訪的歷史古蹟', '充滿濃厚的文化氣息', '感受台南的獨特魅力', '傳統與現代完美結合', '不僅有老樹，更能感受歷史', '夕陽西下時的絕佳去處', '一場味蕾的饗宴', '讓你彷彿回到荷蘭時代', '歷史悠久的廟宇']) assert.ok(empty(s).length, s);
