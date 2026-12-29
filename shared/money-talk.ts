@@ -18,6 +18,8 @@ const SPEND = new RegExp(`(?:我|你|他|她|們|\\p{Script=Han}{1,4})\\s*先?(?
 /** 「晚餐 1200」「7-11 飲料 65」「早餐 100 午餐 200」 */
 const PRICE = `(?:NT\\$|US\\$|[$¥￥₩€฿£])?\\s*\\d[\\d,]*(?:\\.\\d+)?\\s*${MONEY}?`, SHORT = new RegExp(`^(?:\\d{1,3}[\\p{Script=Han}A-Za-z-]\\S*\\s+[^\\d\\n]{0,14}?|[^\\d\\n]{1,14}?)\\s*${PRICE}\\s*[^\\d\\n]{0,10}$|^(?:[^\\d\\n]{0,9}?[\\p{Script=Han}A-Za-z]\\s*${PRICE}[\\s、，,。和]*){2,8}$`, 'iu');
 const ASKING = /花了?多少|用了?多少(錢)?|(誰|我|你|他|她)?(還|該|要)?欠(誰|我|他|她|多少)|誰(要|該|還)?給誰|結清|結帳|分帳|怎麼分錢|(預算|錢)(還|剩|夠|超)|還剩(多少|幾)(錢|塊|元|預算)?|超支|總共花/, FIX = /(剛剛|剛才|上一筆|最後一筆|那筆|這筆|前面那).{0,12}(改|刪|拿掉|取消|不是|記錯|錯了|不要|應該)|(刪掉?|拿掉|取消).{0,8}(那|這|一)筆/;
+/** 「咖啡 120」算一樣 */
+const ITEM = new RegExp(`[\\p{Script=Han}A-Za-z]\\s*${PRICE}`, 'giu');
 /** 這些字多半是在排行程，不是在記帳 */
 const PLAN = /以下|以內|以上|左右就好|內的|便宜一?點|改成.{0,12}(點|天|站)|換成|推薦|找(一|間|家)|想(要|去|吃|住)|排(一|進|在)|安排|幫我(排|找)|加(一|一?站|間|家)|預算.{0,5}\d/;
 /** 這些數字不是錢：3 天、2 個人、9 點、10:30、3/12 */
@@ -71,31 +73,41 @@ const toNumber = (x: unknown) => { const n = typeof x === 'number' ? x : typeof 
 /** 模型寫的數字要在原話裡找得到。用國字、「1.2 萬」「3k」說的對不了，就相信它 */
 const heard = (n: number, text: string) => { const s = text.normalize('NFKC').replace(/[,\s]/g, ''); return [...s.matchAll(/\d+(?:\.\d+)?/g)].some(m => Number(m[0]) === n) || /[一二兩三四五六七八九十百千萬]{2,}|[一二兩三四五六七八九半]\s*[百千萬]|\d(\.\d+)?[百千萬kK]/.test(s); };
 // 小模型常漏掉的幾件事，話裡講得很明白的由程式自己認：單價、哪一國的錢、是不是自己的、在問什麼
-const UNIT = /(?:每|一|1)\s*個?\s*[人位張杯份晚間盒碗件瓶包台輛次趟天粒顆條支雙套組]|單價|[x×*乘]\s*\d|\d\s*\/\s*個?\s*[人位張杯份晚間盒碗件瓶包]/i;
+const UNIT = /(?:每|一|1)\s*個?\s*[人位張杯份晚間盒碗件瓶包台輛次趟天粒顆條支雙套組]|(?:每|一|1)\s*個\s*(?:NT\$|[$¥￥])?\s*\d|單價|[x×*乘]\s*\d|\d\s*\/\s*個?\s*[人位張杯份晚間盒碗件瓶包]/i;
 const EACH = /(?:每|一|1)\s*個?\s*[人位]\s*(?:各|是|要|付|出|票)?\s*(?:NT\$?|US\$|[$¥￥€₩])?\s*(?=[\d一二兩三四五六七八九十百千萬])|(\d\s*(?:元|塊錢?|円|日[圓幣])?\s*)(?:\/\s*個?\s*人|[一每]\s*[人位](?![吃喝去住用買玩]))/;
 const OWN = /自己的|自己(?:買|花|付|吃|喝|用)|我個人/;
-const asking = (s: string): Ask['what'] | null => (/預算|剩|超支|夠不夠/.test(s) ? 'budget' : /誰.{0,4}誰|結清|結帳|欠|[還給].{1,4}多少/.test(s) ? 'settle' : null);
+const asking = (s: string): Ask['what'] | null => (/預算|剩|超支|夠不夠/.test(s) ? 'budget' : /誰.{0,4}誰|結清|結帳|欠|怎麼分|[還給].{1,4}多少/.test(s) ? 'settle' : null);
 function draft(x: Record<string, any>, raw: string, /** 這句話只講了一筆 */ solo: boolean): Draft {
   const text = raw.normalize('NFKC'), said = named(raw), wrote = toCur(x.currency), cur = wrote && said.includes(wrote) ? wrote : solo && said.length === 1 ? said[0] : undefined;
   const s = x.split, cat = CATEGORY.get(String(x.category ?? '').trim()), amount = toNumber(x.amount), unit = UNIT.test(text), str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
   const split = s === '自己' || s === 'own' ? 'own' as const : typeof s === 'string' && s.trim() ? s.split(/[、,，\s]+/).filter(Boolean) : Array.isArray(s) ? s.filter((v): v is string => typeof v === 'string' && !!v.trim()).map(v => v.trim()) : isObj(s) ? Object.fromEntries(Object.entries(s).flatMap(([k, v]) => { const n = toNumber(v); return n ? [[k.trim(), n]] : []; })) : undefined;
   // 說的是單價，模型卻自己乘好了：數字對得回去就收，不再乘一次
   const ok = !!amount && heard(amount, text), done = !!amount && !ok && unit && [...text.replace(/,/g, '').matchAll(/\d+(?:\.\d+)?/g)].some(m => { const k = amount / Number(m[0]); return Number.isInteger(k) && k > 1 && k <= 40; });
-  const n = Number(x.times), each = ok && solo && EACH.test(text), many = !ok || !unit ? 0 : Number.isInteger(n) && n > 1 && n <= 40 ? n : each ? heads(text.replace(EACH, '$1 '), true) : 0, payer = str(x.payer, 20);
+  const n = Number(x.times), each = ok && solo && EACH.test(text), many = !ok || !unit ? 0 : Number.isInteger(n) && n > 1 && n <= 40 ? n : solo && /\d\s*[x×*乘]\s*\d{1,2}(?!\d)/i.test(text) ? Number(/[x×*乘]\s*(\d{1,2})(?!\d)/i.exec(text)![1]) : each ? heads(text.replace(EACH, '$1 '), true) : 0, payer = str(x.payer, 20);
   const mine = solo && OWN.test(text) && /^(?:我|自己|本人)?$/.test(payer), has = split && (split === 'own' || (Array.isArray(split) ? split.length : Object.keys(split).length));
   return { ...(str(x.name, 40) && { name: str(x.name, 40) }), ...((ok || done) && { amount }), ...(many > 1 ? { times: many } : each && !many && { each: true as const }), ...(cur && { cur }), ...(payer && { payer }), ...(mine ? { split: 'own' as const } : has && { split }), ...(cat && { cat }), ...(validISO(x.date) && { date: x.date }) };
 }
-/** 從回覆裡找出 JSON。前後有廢話、包在程式碼區塊、少逗號都沒關係 */
+/** 從回覆裡找出 JSON。前後有廢話、包在程式碼區塊、多一個逗號都沒關係；一筆一個、add 寫了兩次、第二筆忘了左括號，也接得起來 */
+function pieces(raw: string): Record<string, any>[] {
+  const s = raw.replace(/^[\s\S]*<\/think>/, '');
+  const parse = (t: string): Record<string, any> | null => {
+    const seen: Record<string, number> = {}, u = t.replace(/"(add|edit|remove)"\s*:/g, (_, k) => `"${k}${(seen[k] = (seen[k] ?? 0) + 1) > 1 ? seen[k] : ''}":`);
+    for (const v of [u, u.replace(/,\s*([}\]])/g, '$1').replace(/[\n\r\t]+/g, ' ')]) try { const o = JSON.parse(v); if (isObj(o)) return o; } catch { /* 換下一種 */ }
+    return null;
+  };
+  const scan = (t: string, ok: (o: Record<string, any>) => boolean) => { const out: Record<string, any>[] = []; for (let i = t.indexOf('{'); i >= 0;) { const e = closing(t, i), o = e < 0 ? null : parse(t.slice(i, e)), hit = !!o && ok(o); if (hit) out.push(o!); i = t.indexOf('{', hit ? e : i + 1); } return out; };
+  const whole = (o: object) => ['add', 'edit', 'remove', 'ask', 'other'].some(k => k in o), mend = s.replace(/\}\s*,\s*(?="(?:name|amount|i)"\s*:)/g, '},{');
+  for (const [t, ok] of [[s, whole], [mend, whole], [s, (o: object) => 'amount' in o]] as const) { const out = scan(t, ok); if (out.length) return out; }
+  return s.includes('{') ? scan(s, () => true).slice(0, 1) : [];
+}
 export function readTalk(raw: string, text: string): Talk | null {
-  const s = raw.replace(/^[\s\S]*<\/think>/, ''); let o: any = null;
-  for (let i = s.indexOf('{'); i >= 0 && !o; i = s.indexOf('{', i + 1)) { const e = closing(s, i); if (e < 0) continue; const src = s.slice(i, e); for (const t of [src, src.replace(/,\s*([}\]])/g, '$1').replace(/[\n\r\t]+/g, ' ')]) try { o ??= JSON.parse(t); } catch { /* 換下一種 */ } }
-  if (!isObj(o)) return null; const list = (v: unknown) => (Array.isArray(v) ? v : isObj(v) ? [v] : []).filter(isObj), index = (v: unknown) => { const n = Number(isObj(v) ? v.i : v); return Number.isInteger(n) && n > 0 ? n : 0; };
-  // 少包一層 add 也認得
-  const adds = list(o.add ?? (o.amount !== undefined ? o : [])), edits = list(o.edit).filter(index), solo = adds.length + edits.length === 1, add = adds.map(x => draft(x, text, solo)), edit = edits.map(x => ({ ...draft(x, text, solo), i: index(x) })), drop = (Array.isArray(o.remove) ? o.remove : o.remove !== undefined ? [o.remove] : []).map(index).filter(Boolean);
-  const a: Record<string, any> | null = isObj(o.ask) ? o.ask : typeof o.ask === 'string' ? { what: o.ask } : null, cat = CATEGORY.get(String(a?.category ?? '').trim());
+  const found = pieces(raw); if (!found.length) return null; const index = (v: unknown) => { const n = Number(isObj(v) ? v.i : v); return Number.isInteger(n) && n > 0 ? n : 0; };
+  const all = (key: string) => found.flatMap(o => Object.entries(o).flatMap(([k, v]): unknown[] => (k.replace(/\d+$/, '') !== key ? [] : Array.isArray(v) ? v : [v]))), bare = found.filter(o => 'amount' in o); // 少包一層 add 也認得
+  const adds = [...all('add').filter(isObj), ...bare.filter(o => !index(o.i))], edits = [...all('edit').filter(isObj), ...bare].filter(index), solo = adds.length + edits.length === 1;
+  const add = adds.map(x => draft(x, text, solo)), edit = edits.map(x => ({ ...draft(x, text, solo), i: index(x) })), drop = all('remove').map(index).filter(Boolean);
+  const q = all('ask').find(x => isObj(x) || typeof x === 'string'), a: Record<string, any> | null = isObj(q) ? q : q ? { what: q } : null, cat = CATEGORY.get(String(a?.category ?? '').trim());
   const ask: Ask | null = a && { what: asking(text) ?? (['total', 'settle', 'budget'].includes(a.what) ? a.what : 'total'), ...(cat && { cat }), ...(validISO(a.date) && { date: a.date }), ...(typeof a.who === 'string' && a.who.trim() && { who: a.who.trim() }) };
-  const t: Talk = { add, edit, drop, ask, other: false };
-  return { ...t, other: !(add.length + edit.length + drop.length) && !t.ask };
+  return { add, edit, drop, ask, other: !(add.length + edit.length + drop.length) && !ask };
 }
 /** 瀏覽器送來的現況，檢查過才用 */
 export function readScene(x: unknown): Scene | undefined {
@@ -114,25 +126,25 @@ function find(rows: Row[], me: string, name: string): string {
   return (all.find(w => low(w) === s) ?? all.find(w => low(w).includes(s) || s.includes(low(w))))?.id ?? '';
 }
 const ALL = /^(大家|全部|所有人|全員|全部的人|每個人|我們)$/, HEADS = '零一二三四五六七八九十';
-/** 「三個人分」說的是幾個人。any：後面沒接「分」也算 */
 const toCount = (s: string) => (/^\d+$/.test(s) ? +s : s === '兩' ? 2 : Math.max(0, HEADS.indexOf(s)));
+/** 「三個人分」說的是幾個人。any：後面沒接「分」也算 */
 function heads(text: string, any = false): number { const m = (any ? /([\d一二兩三四五六七八九十]+)\s*個?[人位]/ : /([\d一二兩三四五六七八九十]+)\s*個?人\s*(?:平?分|出)/).exec(text.normalize('NFKC'))?.[1]; return m ? toCount(m) : 0; }
 /** 話裡提到的日子：昨天、第 2 天、3/5。沒提到就是空的 */
 function daysIn(text: string, today: string, trip: Trip | null): string[] {
   const s = text.normalize('NFKC'), out: string[] = [], back = (re: RegExp, n: number) => { if (re.test(s)) out.push(addDays(today, -n)); };
   back(/今[天晚早日]/, 0); back(/昨[天晚日]/, 1); back(/(^|[^大之以])前[天晚](?!氣)/, 2); back(/大前[天晚]/, 3);
   for (const m of s.matchAll(/第\s*([\d一二兩三四五六七八九十]+)\s*天/g)) { const d = trip?.days[toCount(m[1]) - 1]?.date; if (d) out.push(d); }
-  for (const m of s.matchAll(/(?:^|[^\d])(\d{1,2})\s*[/月]\s*(\d{1,2})(?!\d)/g)) { const y = +today.slice(0, 4), near = [y - 1, y, y + 1].map(v => `${v}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`).filter(validISO).sort((a, b) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today)))[0]; if (near) out.push(near); }
+  for (const m of s.replace(/[出付各分佔的]\s*\d\/\d(?!\d)/g, ' ').matchAll(/(?:^|[^\d])(\d{1,2})\s*[/月]\s*(\d{1,2})(?!\d)/g)) { const y = +today.slice(0, 4), near = [y - 1, y, y + 1].map(v => `${v}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`).filter(validISO).sort((a, b) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today)))[0]; if (near) out.push(near); }
   return out;
 }
 /** 問的是哪一類。照話裡的字，不聽模型的 */
-const TOPIC: [RegExp, Cat][] = [[/[吃喝餐飯]/, 'food'], [/車|交通|油錢|機票/, 'ride'], [/住|飯店|旅館|房/, 'stay'], [/玩|門票/, 'fun'], [/買|購物|逛/, 'shop']];
+const TOPIC: [RegExp, Cat][] = [[/住|飯店|旅館|房/, 'stay'], [/[吃喝餐飯]/, 'food'], [/車|交通|油錢|機票/, 'ride'], [/玩|門票/, 'fun'], [/買|購物|逛/, 'shop']];
 export function resolve(t: Talk, o: { rows: Row[]; me: string; trip: Trip | null; scene: Scene; ids: string[]; /** 原話 */ text: string; newId(kind: 'c' | 'p'): string; now?: number }): Outcome {
   const { me, scene, text } = o, out: Outcome = { put: [], drop: [], says: [], blank: null, ask: null }; let rows = o.rows;
   // 「第 2 筆」「剛剛那筆」「藥妝那筆」說的是哪一筆，話裡看得出來就不用模型給的編號
-  const nth = /第\s*([\d一二兩三四五六七八九十]+)\s*筆/.exec(text.normalize('NFKC'))?.[1], hit = costs(rows).filter(c => o.ids.includes(c.id) && text.includes(c.name)), at = nth ? toCount(nth) : /(?:剛|上一|最後|前一)[剛才那這的一記]*筆/.test(text) ? o.ids.length : hit.length === 1 ? o.ids.indexOf(hit[0].id) + 1 : 0;
-  if (at && t.add.length === 1 && !t.edit.length && !t.drop.length && /筆.{0,8}(?:改|應該|其實|不是|記錯)/.test(text)) t = { ...t, add: [], edit: [{ ...t.add[0], i: at }] };
-  if (at && !t.add.length && t.edit.length + t.drop.length === 1) t = { ...t, edit: t.edit.map(d => ({ ...d, i: at })), drop: t.drop.map(() => at) };
+  const nth = /第\s*([\d一二兩三四五六七八九十]+)\s*筆/.exec(text.normalize('NFKC'))?.[1], hit = costs(rows).filter(c => o.ids.includes(c.id) && text.includes(c.name)), spot = nth ? toCount(nth) : /(?:剛|上一|最後|前一)[剛才那這的一記]*筆/.test(text) ? o.ids.length : hit.length === 1 ? o.ids.indexOf(hit[0].id) + 1 : 0;
+  if (spot && t.add.length === 1 && !t.edit.length && !t.drop.length && /筆.{0,8}(?:改|應該|其實|不是|記錯)/.test(text)) t = { ...t, add: [], edit: [{ ...t.add[0], i: spot }] };
+  if (spot && !t.add.length && t.edit.length + t.drop.length === 1) t = { ...t, edit: t.edit.map(d => ({ ...d, i: spot })), drop: t.drop.map(() => spot) };
   // 日子也一樣：沒提到就不改，提到一個就照那個；提到好幾個、或說的是星期幾，才看模型寫的
   const said = daysIn(text, scene.today, o.trip), solo = t.add.length + t.edit.length <= 1, dayOf = (wrote: string | undefined, none: string) => (wrote && (said.includes(wrote) || /[週周]|禮拜|星期/.test(text)) ? wrote : solo && said.length ? said[0] : none);
   // 話裡提到、名單上沒有的人，順手加進去；模型自己編的名字不理它
@@ -146,7 +158,9 @@ export function resolve(t: Talk, o: { rows: Row[]; me: string; trip: Trip | null
     return !to.length ? null : Math.abs(sum - amt) < 0.01 ? { to, parts } : { to };
   };
   // 「我還阿美 500」「小陳請客」的句型很固定，誰對誰直接從話裡看
-  const names = ['我', ...people(rows, me).slice(1).map(w => w.name)].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), pair = solo ? new RegExp(`(${names})\\s*(?:已經|剛剛|剛才|剛|先|把錢|昨天|今天)*\\s*[還給轉匯](?:了|給|錢|帳|款)*\\s*(${names})[\\s，,]*(?:了|錢|NT|[$¥￥\\d一二兩三四五六七八九十])`).exec(text) : null, treat = solo ? new RegExp(`(${names})\\s*(?:請客|請的|請大家)`).exec(text)?.[1] : '';
+  const names = ['我', ...people(rows, me).slice(1).map(w => w.name)].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), gave = `(${names})\\s*(?:已經|剛剛|剛才|剛|先|把錢|昨天|今天)*\\s*[還給轉匯](?:了|給|錢|帳|款)*\\s*`;
+  const pair = solo ? new RegExp(`${gave}(${names})[\\s，,]*(?:了|錢|NT|[$¥￥\\d一二兩三四五六七八九十])`).exec(text) ?? new RegExp(`${gave}[^\\d，,]{0,4}[\\d,]+\\s*[元塊]?錢?\\s*給了?\\s*(${names})`).exec(text) : null;
+  const treat = solo ? new RegExp(`(${names})\\s*請(?:客|的|大家|我們?|${names})(?!\\s*[先幫付代墊])`).exec(text)?.[1] : '';
   // 「我吃 2000、阿美吃 3000」：加起來對得上才算
   const bits = solo ? Object.fromEntries([...text.normalize('NFKC').matchAll(new RegExp(`(${names})\\s*(?:的|吃了?|喝了?|點了?|算|分)?\\s*(?:NT\\$|[$¥])?\\s*(\\d[\\d,]*(?:\\.\\d+)?)`, 'g'))].map(m => [m[1], Number(m[2].replace(/,/g, ''))])) : {}, total = Object.values(bits).reduce((a, b) => a + b, 0), parted = Object.keys(bits).length > 1;
   const tell = (c: Cost, how: string, times = 1) => out.says.push(`${how}${c.name} ${cash(c.amt, c.cur)}${times > 1 ? `（${cash(c.amt / times, c.cur)} × ${times}）` : ''}${group ? '，' + howSplit(rows, c, me) : ''}${c.date === scene.today ? '' : `（${whenText(o.trip, c.date).replace('　', ' ')}）`}`);
@@ -165,8 +179,10 @@ export function resolve(t: Talk, o: { rows: Row[]; me: string; trip: Trip | null
     if (c.mine) c.by = me; out.put.push(c); tell(c, '記好了：', times);
     const n = t.add.length === 1 ? heads(text) || (EACH.test(text) ? heads(text.replace(EACH, '$1 '), true) : 0) : 0; if (n > 1 && n !== c.to.length) out.says.push(c.mine ? `你說 ${n} 個人分，但名單上只有你，先記成你自己的。到記帳頁加上名字再改` : `你說 ${n} 個人分，名單上是 ${c.to.length} 個人，先照名單算`);
   }
+  // 說了好幾樣，模型卻只寫一樣：講一聲，不要默默漏掉
+  if (t.add.length && !parted && !UNIT.test(text) && (text.normalize('NFKC').replace(COUNT, ' ').match(ITEM)?.length ?? 0) > t.add.length) out.says.push('好像還有沒聽到的，有漏的話再說一次');
   for (const d of t.edit) {
-    const old = costs(rows).find(c => c.id === o.ids[d.i - 1]); if (!old) continue; const amt = d.amount ? d.amount * (d.times ?? 1) : old.amt, by = (d.payer && who(d.payer)) || old.by, { parts, mine, ...rest } = old, cur = d.cur ?? old.cur;
+    const old = costs(rows).find(c => c.id === o.ids[d.i - 1]); if (!old) continue; const amt = d.amount ? d.amount * (d.times ?? (d.each ? old.to.length : 1)) : old.amt, by = (d.payer && who(d.payer)) || old.by, { parts, mine, ...rest } = old, cur = d.cur ?? old.cur;
     // 金額變了，原本各自多少就不準了；自己的帳換別人付，就變成一起的
     const s = d.split ? share(d.split, by, amt) : null, c: Cost = { ...rest, amt, by, cur, rate: cur === old.cur ? old.rate : cur === BASE ? 1 : null, ...(d.name && { name: d.name }), ...(d.cat && { cat: d.cat }), date: dayOf(d.date, old.date), ...(s ?? (mine ? (by === me ? own : { to: crew }) : amt === old.amt && parts ? { parts } : {})) };
     if (c.mine) c.by = me; out.put.push(c); tell(c, '改好了：');
