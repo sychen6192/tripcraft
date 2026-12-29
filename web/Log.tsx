@@ -1,5 +1,5 @@
 import { getToolName, isToolUIPart } from 'ai/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { costOf, didOf, textOf, type Msg } from '../shared/chat.ts';
 import type { Trip } from '../shared/trip.ts';
 import { Icon, Markdown, Spin } from './ui.tsx';
@@ -33,11 +33,13 @@ function Growing({ trip, total }: { trip: Trip; total: number }) {
   return <ol className="grow">{Array.from({ length: total }, (_, i) => { const d = trip.days[i]; return <li key={i} className={d ? 'done' : i === trip.days.length ? 'on' : ''}><span className="n">{d ? <Icon n="check" /> : i + 1}</span><span className="t"><b>第 {i + 1} 天</b>{d && <small>{d.slots.map(s => s.name).filter(Boolean).join('、')}</small>}</span></li>; })}</ol>;
 }
 
-export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; onRetry(): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
+export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; onRetry(): void; /** 排之前先問的那張卡 */ quiz?: ReactNode; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
   const n = p.messages.length;
   useEffect(() => { stick.current = true; }, [n]);
-  useEffect(() => { const b = box.current!; if (stick.current) b.scrollTop = b.scrollHeight; });
+  // 卡片比較高：從題目開頭看，不要一出來就捲到最底下
+  const asks = !!p.quiz; useEffect(() => { if (!asks) return; const b = box.current!, top = b.querySelector('.quiz')!.closest('li')!.previousElementSibling ?? b; b.scrollTop += top.getBoundingClientRect().top - b.getBoundingClientRect().top - 14; if (matchMedia('(pointer:coarse)').matches) (document.activeElement as HTMLElement | null)?.blur(); }, [asks, n]);
+  useEffect(() => { const b = box.current!; if (stick.current && !asks) b.scrollTop = b.scrollHeight; });
   const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
   const loud = p.busy ? label : last?.role === 'assistant' ? [textOf(last), tell(didOf(last)), costOf(last)].filter(Boolean).join('。') : '';
@@ -53,6 +55,7 @@ export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連
         {src.length > 0 && <details className="src"><summary>查了 {src.length} 個網頁</summary><ul>{src.map(s => <li key={s.sourceId}><a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a></li>)}</ul></details>}
       </li>;
     })}
+    {p.quiz && <li className="bot">{p.quiz}</li>}
     {p.busy && <li className="bot">{p.growing && <Growing {...p.growing} />}<Waiting label={label} /></li>}
     {p.error && <li className="bot"><p className="bad" role="alert">{p.error}</p><button className="btn retry" type="button" onClick={p.onRetry}>再試一次</button></li>}
   </ol><p className="sr" role="status">{loud}</p></div>;

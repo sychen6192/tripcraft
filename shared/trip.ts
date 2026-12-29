@@ -1,5 +1,6 @@
 // 行程狀態的唯一入口。伺服器的 tool、artifact 的文字協定、畫面上的手動修改，全都變成 Op 走同一個 applyOp，
 // 所以「AI 看到的行程」和「使用者看到的行程」永遠是同一份。
+import { bare, trimBrief, type Brief } from './brief.ts';
 import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
 import { neat, tw } from './words.ts';
@@ -7,7 +8,7 @@ import { neat, tw } from './words.ts';
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
 export type Day = Obj & { date?: string; slots: Slot[] };
-export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[] };
+export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief };
 
 export type Op =
   | { set: string; value: unknown; n?: number }
@@ -45,7 +46,7 @@ export const DAY = (engine.TRIP.days as [{ [key: string]: Spec }])[0];
 
 /** 整理成引擎吃得下的樣子，補上推得出來的欄位 */
 export function tidy(raw: Trip): Trip {
-  const t: Trip = { days: [], ...(fit(raw, engine.TRIP) as Obj | undefined) };
+  const t: Trip = { days: [], ...(fit(bare(raw), engine.TRIP) as Obj | undefined) }, brief = trimBrief(raw.brief); if (brief) t.brief = brief;
   if (!engine.THEMES.includes(t.theme!)) delete t.theme;
   if (!t.disclaimer || t.disclaimer.length < 20) t.disclaimer = DISCLAIMER;
   if (t.reminders) t.reminders = t.reminders.filter((r: Obj) => r.item && r.leadDays >= 0 && r.leadDays <= 730).map((r: Obj) => ({ ...r, leadDays: Math.round(r.leadDays) }));
@@ -77,7 +78,11 @@ export interface Applied { trip: Trip; label: string | null; expect?: number; so
 
 /** 不改動傳入的 trip；認不得、或資料救不回來的 op 回 null。label 是給使用者看的「改了什麼」。 */
 export function applyOp(trip: Trip | null, op: Op): Applied | null {
-  if ('reset' in op) { const v = op.value; return isObj(v) && Array.isArray(v.days) ? { trip: tidy(structuredClone(v) as Trip), label: null } : { trip: { days: [] }, label: '全新行程' }; }
+  if ('reset' in op) {
+    const v = op.value; if (isObj(v) && Array.isArray(v.days)) return { trip: tidy(structuredClone(v) as Trip), label: null };
+    // 還沒開始排就重來等於沒做；排過的換一趟，人和步調通常一樣，留著
+    if (trip && !trip.days.length) return { trip, label: '全新行程' }; const { days, ...rest } = trip?.brief ?? {}; return { trip: { days: [], ...(trip?.brief && { brief: rest }) }, label: '全新行程' };
+  }
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
   const n = num((op as Obj).n) ?? 0, v: unknown = structuredClone((op as Obj).value);
@@ -96,6 +101,8 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   } else if ('remove' in op) {
     if (op.remove !== 'day' || n < 1 || n > days.length) return null;
     days.splice(n - 1, 1); label = `拿掉第 ${n} 天`;
+  } else if ('set' in op && op.set === 'brief') {
+    const b = trimBrief(v); if (b) t.brief = b; else delete t.brief;
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     const k = op.set, x = fit(v, engine.TRIP[k]);
     if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate') shift(t, x); t[k] = x; }
@@ -126,12 +133,17 @@ const BOOKED = /[訂買](好|了|完|到)|已經?[訂買]|[車機船]票|車次|
 export class Turn {
   trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; /** 這一輪開始前的樣子 */ readonly start: Trip | null; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = this.start = trip; this.wasNew = !trip?.days.length; this.today = today; }
-  apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); if (r.expect) this.expect = r.expect; this.sorted = !!r.sorted; return true; }
+  apply(op: Op) { const r = applyOp(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); this.expect = r.expect ?? (this.expect || (this.wasNew ? r.trip.brief?.days ?? 0 : 0)); this.sorted = !!r.sorted; return true; }
+  /** 還沒排，但條件都問過了：該動手，不該再問 */
+  get told() { return this.wasNew && !!this.start?.brief; }
   /** 使用者到目前為止說過的話 */
   heard = '';
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
     if ('reset' in raw) return { reset: true };
+    if ('set' in raw && raw.set === 'brief') return { set: '', value: null }; // 條件是使用者說的，模型不能改
+    // 出發日是他自己挑的，小模型偶爾會寫成別天
+    if ('set' in raw && raw.set === 'startDate' && this.told && !this.start!.brief!.guess && this.start!.startDate) return { ...raw, value: this.start!.startDate };
     if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)) : raw.chips };
     // 先照欄位表收好再整理，寫錯欄位名的句子才不會漏掉
     const spec = 'insert' in raw || ('set' in raw && raw.set === 'day') ? DAY : 'set' in raw ? engine.TRIP[raw.set] : undefined, v0 = spec && 'value' in raw ? fit(raw.value, spec) : undefined;

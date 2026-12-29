@@ -1,10 +1,11 @@
 import type { UIMessage } from 'ai';
+import type { Ask } from './ask.ts';
 import type { Talk } from './money-talk.ts';
 import type { Op } from './trip.ts';
 import { chat } from './words.ts';
 
-/** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 是這輪改了什麼；pass 是自動檢核後又跑了一次的分界；money 是聽懂的帳（過場），cost 是畫面記好後寫上去的那幾行 */
-export type Data = { op: Op; status: string; /** 連線斷了，正在重接（過場，畫面這邊自己加的） */ lost: boolean; did: string; pass: number; money: Talk; cost: string };
+/** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 是這輪改了什麼；pass 是自動檢核後又跑了一次的分界；money 是聽懂的帳（過場），cost 是畫面記好後寫上去的那幾行；ask 是排之前畫面問了哪幾題 */
+export type Data = { op: Op; status: string; /** 連線斷了，正在重接（過場，畫面這邊自己加的） */ lost: boolean; did: string; pass: number; money: Talk; cost: string; ask: Ask[] };
 export type Msg = UIMessage<never, Data>;
 
 /** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
@@ -25,18 +26,20 @@ export function textOf(m: Msg): string {
 }
 export const didOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-did'); return p?.type === 'data-did' ? p.data : ''; };
 export const costOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-cost'); return p?.type === 'data-cost' ? p.data : ''; };
+export const askOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-ask'); return p?.type === 'data-ask' && Array.isArray(p.data) ? p.data : null; };
 
 /** 存檔和送出時只留人看得到的東西。tool 的輸入輸出很大，行程本身已經包含結果 */
 export const slim = (ms: Msg[], keep = 60): Msg[] => ms.slice(-keep).map(m => {
   const text = textOf(m);
-  return { id: m.id, role: m.role, parts: [...(text ? [{ type: 'text' as const, text }] : []), ...m.parts.filter(p => p.type === 'data-did' || (p.type === 'data-cost' && p.data) || p.type === 'source-url')] };
+  return { id: m.id, role: m.role, parts: [...(text ? [{ type: 'text' as const, text }] : []), ...m.parts.filter(p => p.type === 'data-did' || p.type === 'data-ask' || (p.type === 'data-cost' && p.data) || p.type === 'source-url')] };
 });
 
+const ASKED: Record<Ask, string> = { where: '去哪', when: '哪天出發', days: '幾天', who: '幾個人、跟誰去', pace: '步調' };
 export type Plain = { role: 'user' | 'assistant'; content: string };
 /** 給模型看的歷史：純文字，舊的行程版本不重送 */
 export function history(ms: Msg[], keep = 16): Plain[] {
   return ms.slice(-keep).flatMap(m => {
-    const t = textOf(m).slice(0, 6000), d = didOf(m), c = costOf(m).slice(0, 500);
-    return m.role === 'system' || !(t || d || c) ? [] : [{ role: m.role, content: t + (d ? `\n［系統記錄：這則回覆已更新 ${d}］` : '') + (c ? `\n［系統記錄：帳本 ${c.replace(/\n/g, '；')}］` : '') }];
+    const t = textOf(m).slice(0, 6000), d = didOf(m), c = costOf(m).slice(0, 500), a = askOf(m)?.map(q => ASKED[q]).filter(Boolean).join('、');
+    return m.role === 'system' || !(t || d || c) ? [] : [{ role: m.role, content: t + (d ? `\n［系統記錄：這則回覆已更新 ${d}］` : '') + (c ? `\n［系統記錄：帳本 ${c.replace(/\n/g, '；')}］` : '') + (a ? `\n［系統記錄：畫面上已經問了${a}，他會在畫面上回答，不用再問］` : '') }];
   });
 }

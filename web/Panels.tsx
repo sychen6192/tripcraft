@@ -1,7 +1,9 @@
-// 從按鈕打開的面板：檢查結果、分享和下載、日期和顏色。放在分頁外面，在對話、記帳時也打得開。
-import { Fragment, type CSSProperties } from 'react';
+// 從按鈕打開的面板：檢查結果、分享和下載、日期人數步調和顏色。放在分頁外面，在對話、記帳時也打得開。
+import { Fragment, useState, type CSSProperties } from 'react';
+import { facts, type Brief } from '../shared/brief.ts';
 import { engine } from '../shared/engine.ts';
 import { check, lacking, plain, validISO, type Op, type Trip } from '../shared/trip.ts';
+import { Folk, Pace } from './Ask.tsx';
 import { fileName, tripPage } from './export.ts';
 import { saveFile } from './platform.ts';
 import { Share } from './Share.tsx';
@@ -37,9 +39,17 @@ export function Panels(p: { pop: Pop; set(x: Pop): void; id: string; trip: Trip;
       <li><button type="button" className="open" onClick={() => { const s = engine.buildICS(trip); if (s) void save(fileName(trip) + '.ics', s); else p.toast('行程裡還沒有時間'); }}><Icon n="cal" /><span className="t">下載行事曆</span></button></li>
     </ul> : <p className="lead">這裡不能下載檔案</p>}
   </Sheet>;
-  if (pop === 'look') { const theme = trip.theme || engine.pickTheme(trip.title); return <Sheet title="日期和顏色" onClose={shut} corner><div className="form">
-    <label>出發日<input type="date" disabled={p.busy} value={trip.startDate ?? ''} onChange={e => { if (validISO(e.target.value)) p.onEdit({ set: 'startDate', value: e.target.value }); }} /></label>
-    <div className="field"><b>行程頁的顏色</b><div className="dots" role="group" aria-label="行程頁的顏色">{Object.entries(COLORS).map(([k, [n, c]]) => <button key={k} type="button" aria-label={n} aria-pressed={k === theme} disabled={p.busy} style={{ '--k': c } as CSSProperties} onClick={() => p.onEdit({ set: 'theme', value: k })} />)}</div></div>
-  </div></Sheet>; }
+  if (pop === 'look') return <Look {...p} />;
   return null;
+}
+
+/** 改了日期，後面的天跟著挪就好；人數和步調變了要重新排，所以多給一顆按鈕 */
+function Look(p: Parameters<typeof Panels>[0]) {
+  const { trip } = p, theme = trip.theme || engine.pickTheme(trip.title), now: Brief = trip.brief ?? {}, key = ({ people, who, pace }: Brief) => JSON.stringify([people, who, pace]), [was] = useState(() => key(now)), said = facts({ people: now.people, who: now.who, pace: now.pace });
+  return <Sheet title="日期、人數、步調" onClose={() => p.set('')} corner><div className="form">
+    <label>出發日<input type="date" disabled={p.busy} value={trip.startDate ?? ''} onChange={e => { if (validISO(e.target.value)) p.onEdit({ set: 'startDate', value: e.target.value }); }} /></label>
+    <fieldset disabled={p.busy}><Folk b={now} set={value => p.onEdit({ set: 'brief', value })} /><Pace b={now} set={value => p.onEdit({ set: 'brief', value })} />
+      {said.length > 0 && key(now) !== was && <button type="button" className="btn main" onClick={() => { p.set(''); p.onAsk(`改成${said.join('，')}，整趟照這樣調一下`); }}>請 AI 照這樣調</button>}</fieldset>
+    <div className="field"><b>行程頁的顏色</b><div className="dots" role="group" aria-label="行程頁的顏色">{Object.entries(COLORS).map(([k, [n, c]]) => <button key={k} type="button" aria-label={n} aria-pressed={k === theme} disabled={p.busy} style={{ '--k': c } as CSSProperties} onClick={() => p.onEdit({ set: 'theme', value: k })} />)}</div></div>
+  </div></Sheet>;
 }

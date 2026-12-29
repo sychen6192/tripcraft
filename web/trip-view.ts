@@ -6,7 +6,7 @@ import { todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
 import { ls, PAGE_KEY } from './store.ts';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 改日期、換顏色 */ onLook(): void; onIcs: (() => void) | null }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 const EXTRA = `
@@ -83,7 +83,7 @@ export class TripView {
     this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.stop();
     try { body.innerHTML = engine.pageBody(t).replace(/<main\b/, '<div').replace('</main>', '</div>'); /* 一頁只能有一個 main，外殼已經有了 */ } catch (e) { console.error(e); body.replaceChildren(make('p', 'broken', '這份行程有欄位壞掉，畫不出來。跟 AI 說「重新整理行程資料」試試。')); return; }
     const wrap = this.q('.wrap')!, ics = this.q('.btn--hero'), acts = make('div', 'acts'); if (ics) ics.hidden = !o.onIcs;
-    if (ics) acts.append(ics); if (!o.busy) acts.append(make('button', 'btn', '改日期、換顏色', () => o.onLook())); this.q('.hero__in')?.append(acts);
+    if (ics) acts.append(ics); if (!o.busy) acts.append(make('button', 'btn', '改日期、人數、步調', () => o.onLook())); this.q('.hero__in')?.append(acts);
     if (o.example) wrap.prepend(make('p', 'eg', '範例行程，內容是示範用的，不要直接照著走。'));
     if (__ARTIFACT__) this.qa('.photo, .map-note .js-only').forEach(n => n.remove()); // 這裡不能載外部圖片和圖磚
     if (o.busy && o.expect > t.days.length) {

@@ -5,6 +5,8 @@
 ## 守住這幾條
 
 - **行程只有一份**：任何修改（工具、文字協定、畫面操作）都要變成 `Op` 走 `shared/trip.ts` 的 `applyOp`，別另開一條路直接改 state。
+- **先問再排**：去哪、哪天出發、幾天、幾個人跟誰、步調，沒講到的由畫面先問（`shared/ask.ts` 聽、`web/Ask.tsx` 問），不靠模型記得要問。只問一次、講過的不問、隨時可以直接排。
+- **問來的條件是 `trip.brief`**：走 `Op`，每一輪都給模型看，模型不能改。它不算行程，裡面可能有誰懷孕、誰膝蓋不好，所以檢核、分享頁、匯出、複製都要先過 `brief.ts` 的 `bare`。
 - **模型不寫 HTML**：模型只給資料。行程頁的版面、內文、行為都是 skill 的原檔（`template.html`、`render.js`、`page.js`），這邊不另外寫一份。
 - **`skill/` 不手改**：它是 [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔，`npm run sync:skill` 會整批蓋掉。要改版面、檢核規則、資料契約，去那個 repo 改完再同步回來；這邊特有的行為包在外面。
 - **不綁模型**：只靠 OpenAI Chat Completions。`text` 模式要一直能用，它是小模型和 artifact 的退路。
@@ -27,6 +29,7 @@
 - `web/trip-view.ts` 把樣板放進 shadow root，再給 `page.js` 一個只看得到行程頁的 `document`、`window`，讓它以為自己是整頁。它新用到什麼瀏覽器功能，這裡的假物件就要補。
 - `sync:skill` 之後先看 `npm test` 的「skill 的頁面還有這個 app 掛東西的地方」：哪個 class 或字串不見了，`trip-view.ts`、`export.ts` 就要跟著改。再跑 e2e。
 - 引擎只有檢核訊息是給模型看的，畫面上要經過 `plain()` 換成人話。上游加了新訊息，看一下有沒有露出欄位名稱。
+- 改 `ask.ts` 的聽法，在 `test/ask.test.ts` 加一句真的有人會講的話。農曆節日是寫死的表（瀏覽器算的會差一天），只到 2036 年。
 - `useChat` 的回呼要讀「現在」的行程，用 `Workspace.tsx` 裡的 ref，不要讀 React state。
 - 伺服器的 `.ts` 由 Node 直接執行，只能用可抹除的型別語法（沒有 enum、參數屬性）。
 - 改資料表：在 `server/db.ts` 的 `STEPS` 後面加一步，不要改舊的。帳號那幾張表是 Better Auth 自己管的。

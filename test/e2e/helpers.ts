@@ -17,8 +17,10 @@ export const tab = (p: Page, name: '對話' | '行程' | '記帳') => p.getByRol
 export async function fresh(p: Page) { await p.getByRole('button', { name: '我的行程' }).click(); await p.getByRole('button', { name: '排新的行程' }).click(); }
 /** 重新整理，再從首頁開始（平常會回到剛才那一份） */
 export async function again(p: Page) { await p.reload(); await fresh(p); await expect(p.locator('.home')).toBeVisible(); }
-export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、換顏色' }).click(); await p.getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
+export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、人數、步調' }).click(); await p.locator('.sheet').getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
 export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); }
+/** 排一趟新的：畫面會先問，日子挑範例那天，其他不選 */
+export async function plan(p: Page, text = '台南') { await ask(p, text); await p.locator('.quiz').getByLabel('出發日').fill('2027-03-12'); await p.getByRole('button', { name: '開始排' }).click(); }
 export const cards = (p: Page) => p.locator('.stop');
 export const idle = (p: Page) => expect(p.locator('.wait')).toHaveCount(0, { timeout: 40_000 });
 

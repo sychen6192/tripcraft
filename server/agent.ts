@@ -49,7 +49,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
-          const content = buildTurn({ today, web: canSearch, trip: turn.trip?.days.length ? turn.trip : null, ...check(turn.trip), text: t, mode: 'tools' });
+          const content = buildTurn({ today, web: canSearch, trip: turn.trip, ...check(turn.trip), text: t, mode: 'tools' });
           const r = await agent.stream({ messages: [...before, { role: 'user', content }], abortSignal: signal });
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
@@ -72,14 +72,14 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         if (first === 'ok') await finish(turn, text, () => unthink(said), async (kind, note) => {
           if (signal?.aborted) return false;
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
-          return (await pass(kind === 'nudge' ? turnNudge('tools') : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
+          return (await pass(kind === 'nudge' ? turnNudge('tools', turn.told) : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
         }, true);
         // 工具呼叫一直寫壞，或講了半天還是沒寫進行程：這個模型叫不動工具。剩下的改用文字格式請它寫，剛才講過、查過的都帶著
         const left = turn.todo().missing;
         if (!signal?.aborted && (first === 'garbled' || (first === 'ok' && (turn.idle || left.length)))) {
           console.warn(`[agent] ${id} ${first === 'garbled' ? '的工具呼叫寫壞了' : '沒有用工具把行程寫完'}，剩下的改走文字模式`);
           status('換個方式把剩下的寫完'); writer.write({ type: 'data-pass', data: 1 });
-          const again = first === 'garbled' ? turnResume([...turn.touched].join('、'), left) : turn.idle ? turnNudge('text') : turnFix(turn.todo(), 'text');
+          const again = first === 'garbled' ? turnResume([...turn.touched].join('、'), left) : turn.idle ? turnNudge('text', turn.told) : turnFix(turn.todo(), 'text');
           return withText({ turn, asked: text, text: withFacts(again, turn.facts), past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }] });
         }
         return turn;

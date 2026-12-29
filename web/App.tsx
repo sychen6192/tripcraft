@@ -11,9 +11,9 @@ import { canSave as canSaveP } from './platform.ts';
 import { hooks, ls, newId, store, useStore, type Rec } from './store.ts';
 import { samplePromise } from './transport.ts';
 import { Icon, Said } from './ui.tsx';
-import { Workspace, type Session, type Tab } from './Workspace.tsx';
+import { Workspace, type Quiz, type Session, type Tab } from './Workspace.tsx';
 
-type Open = { /** 每打開一次換一個 */ key: string; rec: Rec; first?: string; draft?: string; tab?: Tab };
+type Open = { /** 每打開一次換一個 */ key: string; rec: Rec; first?: string; draft?: string; form?: Quiz['form']; tab?: Tab };
 const opened = (o: Omit<Open, 'key'>): Open => ({ key: newId(), ...o });
 type Conf = { models: string[]; model: string; login?: LoginConf | null };
 const ticket = () => (__ARTIFACT__ ? '' : new URLSearchParams(location.hash.slice(1)).get('in') ?? '');
@@ -26,7 +26,7 @@ const tidyUrl = () => history.replaceState(null, '', location.pathname);
 const media = matchMedia('(min-width:880px)');
 /** 剛才在哪。手機切出去再回來，網頁常常已經被收掉重開了，要回到原本那一頁，打到一半的字也還在。
  *  一般分頁記在 sessionStorage，新開的分頁不受影響；裝在主畫面的 app 重開會換一個 session，記在 localStorage，隔太久就從首頁開始 */
-export interface Spot { id?: string | null; tab?: Tab; draft: string }
+export interface Spot { id?: string | null; tab?: Tab; draft: string; /** 排之前先問的那張卡，還沒回答 */ ask?: Quiz }
 const spot = (() => {
   const KEY = 'tpw:at', app = matchMedia('(display-mode:standalone)').matches || !!(navigator as { standalone?: boolean }).standalone, box = () => (app ? localStorage : sessionStorage);
   return {
@@ -39,8 +39,8 @@ const TABS: Record<Tab, string> = { chat: '對話', trip: '行程', money: '記�
 const LOGO = document.querySelector<HTMLLinkElement>('link[rel=icon]')?.href;
 
 export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ resume: Partial<Spot> }) {
-  const [resume] = useState<Partial<Spot>>(() => (hot.id || hot.draft ? hot : spot.get() ?? {}));
-  const [open, setOpen] = useState<Open | null>(() => { const r = resume.id && store.get(resume.id); return r ? opened({ rec: structuredClone(r), draft: resume.draft, tab: resume.tab }) : null; });
+  const [resume] = useState<Partial<Spot>>(() => (hot.id || hot.draft || hot.ask ? hot : spot.get() ?? {}));
+  const [open, setOpen] = useState<Open | null>(() => { const r = resume.id && store.get(resume.id), q = resume.ask; return r ? opened({ rec: structuredClone(r), draft: resume.draft, tab: resume.tab }) : q ? opened({ rec: { id: newId(), updatedAt: 0, trip: null, messages: q.messages, chips: [] }, draft: resume.draft, form: q.form }) : null; });
   /** artifact 版是頁面自己在寫。人先去看別份的時候，那份留在背後寫完，寫好就收掉 */
   const [behind, setBehind] = useState<(Open & { id: string })[]>([]);
   const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [drawer, setDrawer] = useState(false), [wide, setWide] = useState(media.matches), [toast, setToast] = useState('');

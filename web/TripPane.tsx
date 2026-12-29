@@ -15,7 +15,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   const ics = async () => { const t = latest.current.trip, s = t && engine.buildICS(t), m = s ? await saveFile(fileName(t) + '.ics', s) : '行程裡還沒有時間'; if (m) p.toast(m); };
   useEffect(() => { view.current = new TripView(host.current!); }, []);
   useEffect(() => {
-    if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onLook: () => latest.current.onPop('look'), onIcs: p.canSave ? () => void ics() : null });
+    if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onLook: () => latest.current.onPop('look'), onIcs: p.canSave ? () => void ics() : null });
     const list = trip?.days.length ? view.current!.sections() : []; setSections(list); setAt(view.current!.at(list));
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
   // 要排在上面那個 render 後面；分頁還藏著就先不動，等切過來再捲

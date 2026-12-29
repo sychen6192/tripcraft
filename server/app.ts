@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { textOf, type Msg } from '../shared/chat.ts';
 import { fit } from '../shared/fit.ts';
 import { aboutMoney, readScene } from '../shared/money-talk.ts';
+import { bare } from '../shared/brief.ts';
 import { DAY, isObj, type Day, type Trip } from '../shared/trip.ts';
 import { DOWN, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
@@ -96,7 +97,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     // 還沒登入的人拿著邀請連結來，先讓他知道是誰邀的、哪一份
     app.get('/api/join/:token', c => { const r = trips!.invite(c.req.param('token')); return r ? c.json(r) : c.json({ error: '這個邀請連結不能用了，跟他要一個新的' }, 404); });
     app.post('/api/join/:token', async c => { const me = await who(c); if (!me) return c.json({ error: '先登入' }, 401); const id = trips!.join(c.req.param('token'), me); return id ? c.json({ id }) : c.json({ error: '這個邀請連結不能用了，跟他要一個新的' }, 404); });
-    app.get('/api/copy/:token', c => { const r = trips!.link(c.req.param('token'), 'view'); return r ? c.json({ trip: JSON.parse(r.data) }) : c.json({ error: '這個連結不能用了' }, 404); });
+    app.get('/api/copy/:token', c => { const r = trips!.link(c.req.param('token'), 'view'); return r ? c.json({ trip: bare(JSON.parse(r.data)) }) : c.json({ error: '這個連結不能用了' }, 404); });
     app.route('/api/trips', trips.routes(who));
   }
 
