@@ -54,8 +54,10 @@ test('登入信：連結和數字都能用，重寄是同一組；猜錯五次�
   for (const path of ['sign-up/email', 'sign-in/email', 'get-session', 'change-email']) assert.equal((await call({}, 'POST', '/api/auth/' + path, { email: to, password: 'correct horse', name: 'x' })).status, 404, path);
   const { makeTickets } = await import('../server/ticket.ts'), t = makeTickets(db), one = t.give('a@b.co'); assert.deepEqual(t.give('a@b.co').code, one.code);
 });
-test('登入信：網址是別人亂填的，就只寄數字；寄不出去會說', async () => {
-  for (const host of ['evil.example', '10.0.0.1.evil.example', '100.1.2.3']) { const to = `v${++n}@example.com`; assert.equal((await call({}, 'POST', '/api/login', { email: to, code: '巷口' }, { 'x-forwarded-host': host, origin: 'http://' + host, ...ip() })).status, 200); const m = box.last(to)!; assert.equal(m.link, '', host); assert.doesNotMatch(m.html, /href/); assert.match(m.code, /^\d{6}$/); }
+test('登入信：網址是別人亂填的，就只寄數字，而且畫面和紀錄都說得出來；寄不出去會說', async () => {
+  const warn = console.warn, told: string[] = []; console.warn = (...x) => told.push(x.join(' ')); const link = async (host: string) => (await call({}, 'GET', '/api/config', undefined, { 'x-forwarded-host': host })).json.login.link;
+  for (const host of ['evil.example', '10.0.0.1.evil.example', '100.1.2.3']) { const to = `v${++n}@example.com`; assert.equal((await call({}, 'POST', '/api/login', { email: to, code: '巷口' }, { 'x-forwarded-host': host, origin: 'http://' + host, ...ip() })).status, 200); const m = box.last(to)!; assert.equal(m.link, '', host); assert.doesNotMatch(m.html, /href/); assert.match(m.code, /^\d{6}$/); assert.equal(await link(host), false, '畫面才不會叫人去按不存在的連結'); }
+  console.warn = warn; assert.equal(told.length, 3); assert.match(told[0], /沒有連結.*evil\.example.*PUBLIC_URL/); assert.doesNotMatch(told.join(), /@example\.com/, '紀錄裡不要有信箱'); assert.equal(await link('192.168.1.20:8787'), true);
   for (const email of ['x', 'a@b', 'a b@c.co', 'a@b.co\r\nBcc: c@d.co', 'line@line.invalid', 'a@b.co,c@d.co']) assert.equal((await call({}, 'POST', '/api/login', { email, code: '巷口' }, ip())).status, 400, email);
   box.locked = true; const log = console.error, said: string[] = []; console.error = (...x) => said.push(x.join(' ')); const r = await call({}, 'POST', '/api/login', { email: 'late@example.com', code: '巷口' }, ip()); box.locked = false; console.error = log; assert.equal(r.status, 502); assert.match(r.json.error, /寄不出去/); assert.match(said.join(), /信箱或密碼不對/);
   assert.equal((await call({}, 'POST', '/api/login', { email: 'late@example.com', code: '巷口' }, ip())).status, 200); assert.ok(box.last('late@example.com'), '剛才沒寄成的不算，馬上可以再寄');
@@ -104,6 +106,11 @@ test('分享頁：不用登入、永遠是最新的、使用者寫的字不會�
   await call(ming, 'POST', '/api/trips/trip-sh/ops', { base: 1, ops: [{ set: 'title', value: '改過了' }] }); const q = await call({}, 'GET', url); assert.match(q.text, /改過了/); assert.notEqual(q.headers.get('etag'), p.headers.get('etag'));
   assert.equal((await call({}, 'GET', '/api/copy/' + links.view.token)).json.trip.title, '改過了'); assert.equal((await call(ming, 'POST', '/api/join/' + links.view.token)).status, 404, '只能看的連結不能拿來加入編輯');
   await call(ming, 'DELETE', '/api/trips/trip-sh/share/view'); assert.equal((await call({}, 'GET', url)).status, 404);
+});
+test('PUBLIC_URL 漏寫 https:// 也要能用，不然信裡的按鈕按了沒反應；亂填的啟動時就說', async () => {
+  const { site } = await import('../server/config.ts');
+  for (const [a, b] of [['trip.example.com', 'https://trip.example.com'], [' https://trip.example.com/ ', 'https://trip.example.com'], ['http://trip.example.com', 'http://trip.example.com'], ['192.168.1.20:8787', 'http://192.168.1.20:8787'], ['box.tail1.ts.net:8443', 'https://box.tail1.ts.net:8443'], ['', undefined], [undefined, undefined]] as const) assert.equal(site(a, 'PUBLIC_URL'), b, a);
+  assert.throws(() => site('我的網站 com', 'PUBLIC_URL'), /PUBLIC_URL 不是網址/);
 });
 test('Tailscale：自動登入，中文名字解得開；從 Cloudflare 進來的標頭不信；搶先用這個信箱的人要讓出來', async () => {
   const ts = { headers: { 'tailscale-user-login': 'Chen@example.com', 'tailscale-user-name': '=?utf-8?q?=E9=99=B3=E5=B0=8F=E6=98=8E?=' } };

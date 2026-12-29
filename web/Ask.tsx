@@ -42,7 +42,7 @@ function More({ b: h, set }: Part<Heard>) {
   const like = (x: string) => { const a = h.like?.includes(x) ? h.like.filter(y => y !== x) : [...(h.like ?? []), x]; set({ ...h, like: a.length ? a : undefined }); }, own = h.budget && !BUDGET.includes(h.budget) ? [h.budget] : [], ride = h.ride && !RIDE.includes(h.ride) ? [h.ride] : [];
   return <>
     <label className="fr"><span>從哪裡出發</span><input {...done} placeholder="例如：台北" maxLength={24} value={h.from ?? ''} onChange={e => set({ ...h, from: e.target.value || undefined })} /></label>
-    <One label="在當地怎麼移動" none="都可以" list={[...RIDE, ...ride]} value={h.ride} set={ride => set({ ...h, ride })} />
+    <One label="當地交通" none="都可以" list={[...RIDE, ...ride]} value={h.ride} set={ride => set({ ...h, ride })} />
     <One label="預算" none="都可以" list={[...BUDGET, ...own]} value={h.budget} set={budget => set({ ...h, budget })} />
     <Many label="想多排一點">{LIKE.map(x => <Chip key={x} on={!!h.like?.includes(x)} pick={() => like(x)}>{x}</Chip>)}</Many>
     <label className="fr"><span>要注意的</span><input {...done} placeholder="例如：吃素、膝蓋不好" maxLength={60} defaultValue={h.care?.join('、') ?? ''} onChange={e => { const a = e.target.value.split(/[、，,]/).map(x => x.trim()).filter(Boolean); set({ ...h, care: a.length ? a : undefined }); }} /></label>

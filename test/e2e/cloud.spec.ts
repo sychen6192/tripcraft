@@ -7,16 +7,22 @@ test('換裝置：先排好再登入會自動上傳，另一台登入就看得�
   const a = await device(browser); await plan(a.p); await idle(a.p); await fresh(a.p);
   // 填信箱，在另一個分頁按信裡的連結，兩個分頁都登入
   const email = `ming${Date.now()}@example.com`; await a.p.getByRole('button', { name: '登入', exact: true }).click(); await a.p.getByLabel('信箱').fill(email); await a.p.getByRole('button', { name: '寄登入連結給我' }).click(); await expect(a.p.locator('.sheet')).toContainText(`信寄到 ${email} 了`); await expect(a.p.getByRole('button', { name: /^重寄（\d+）$/ })).toBeDisabled();
-  const m = await mail(email), t = await a.c.newPage(); await t.goto(m.link); await expect(t.locator('.toast')).toHaveText('登入好了'); expect(t.url()).toBe(HOME); await t.close();
+  const m = await mail(email), t = await a.c.newPage(); await t.goto(m.link); await expect(t.locator('.toast')).toHaveText('已登入'); expect(t.url()).toBe(HOME); await t.close();
   await expect(a.p.getByRole('dialog')).toHaveCount(0); await a.p.locator('.home .open', { hasText: '台南' }).first().click(); await tab(a.p, '行程'); await expect(cards(a.p)).toHaveCount(9); await stored(a.p);
   // 另一台馬上也要登入：不用等下一封，剛才那封裡的數字就能用。去收信時網頁被收掉，回來還在輸入數字那一步
   const b = await device(browser); await b.p.getByRole('button', { name: '登入', exact: true }).click(); await b.p.getByLabel('信箱').fill(email); await b.p.getByLabel('信箱').press('Enter'); await expect(b.p.getByLabel('或輸入信裡的 6 位數')).toBeFocused(); await b.p.reload();
-  await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code === '000000' ? '111111' : '000000'); await expect(b.p.locator('.sheet .bad')).toHaveText('數字不對'); await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code); await expect(b.p.locator('.toast')).toHaveText('登入好了'); await expect(b.p.getByRole('heading', { name: '我的行程' })).toBeVisible(); await expect(b.p.getByRole('dialog')).toHaveCount(0); await b.p.locator('.home .open', { hasText: '台南' }).first().click(); await expect(b.p.locator('.log .user').first()).toHaveText('台南'); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9);
+  await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code === '000000' ? '111111' : '000000'); await expect(b.p.locator('.sheet .bad')).toHaveText('數字不對'); await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code); await expect(b.p.locator('.toast')).toHaveText('已登入'); await expect(b.p.getByRole('heading', { name: '我的行程' })).toBeVisible(); await expect(b.p.getByRole('dialog')).toHaveCount(0); await b.p.locator('.home .open', { hasText: '台南' }).first().click(); await expect(b.p.locator('.log .user').first()).toHaveText('台南'); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9);
   await setDate(b.p, '2027-04-02'); await expect(a.p.locator('.hero')).toContainText('4/2');
   // 登出要把帳號裡的行程收走，不留給下一個人看
   await fresh(b.p); await b.p.getByRole('button', { name: /^帳號/ }).click(); const name = b.p.getByLabel('名字'), was = await name.inputValue(); await name.fill(''); await name.blur(); await expect(name).toHaveValue(was); await name.fill('小明'); await name.press('Enter'); await expect(b.p.locator('.who b')).toHaveText('小明');
   await b.p.getByRole('button', { name: '登出' }).click(); await expect(b.p.locator('.toast')).toContainText('登出了'); await expect(b.p.getByRole('dialog')).toHaveCount(0); await expect(b.p.getByRole('heading', { name: '我的行程' })).toHaveCount(0); expect(a.errors.filter(e => !/409/.test(e))).toEqual([]); expect(b.errors.filter(e => !/40[01]/.test(e))).toEqual([]); // a 那邊兩個分頁同時登入，會搶著上傳同一份
   await a.c.close(); await b.c.close();
+});
+test('從公開網址打開、又沒設 PUBLIC_URL：信裡放不了連結，畫面就只說數字，不叫人去按', async ({ browser }) => {
+  // *.localhost 會連到這台，但不算自己家裡的位址，剛好當成公開網址
+  const a = await device(browser, 'http://trip.localhost:8899/'), email = `pub${Date.now()}@example.com`; await a.p.getByRole('button', { name: '登入', exact: true }).click(); await a.p.getByLabel('信箱').fill(email); await a.p.getByRole('button', { name: '寄登入信給我' }).click();
+  await expect(a.p.locator('.sheet .lead')).toHaveText(`信寄到 ${email} 了，裡面有一組 6 位數。`); const m = await mail(email); expect(m.link).toBe(''); expect(m.html).not.toContain('href');
+  await a.p.getByLabel('輸入信裡的 6 位數', { exact: true }).fill(m.code); await expect(a.p.getByRole('dialog')).toHaveCount(0); await expect(a.p.getByRole('button', { name: /^帳號/ })).toBeVisible(); expect(a.errors.filter(e => !/40[01]/.test(e))).toEqual([]); await a.c.close();
 });
 test('分享連結：不用登入就能看、是最新的、可以複製成自己的、收回就失效', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生連結' }).click();

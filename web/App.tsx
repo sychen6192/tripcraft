@@ -121,14 +121,14 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   async function join(token: string) { try { const { id } = await api<{ id: string }>('join/' + encodeURIComponent(token), 'POST', {}); await pull(); const r = store.get(id); if (r) { show(r); say(`加入「${r.trip?.title ?? '行程'}」了，可以一起改`); } } catch (e) { say((e as Error).message); } }
   /** 要登入才能用、又還沒登入：打開登入畫面 */
   const locked = () => { const no = !!conf?.login?.required && !cloud.me; if (no) setAsk({ why: '登入才能請 AI 排行程。' }); return no; };
-  const entered = () => { setAsk(null); say('登入好了'); };
+  const entered = () => { setAsk(null); say('已登入'); };
   async function load(f: File | undefined) {
     if (!f) return;
     const s = await f.text(); let t: unknown = null;
     try { t = /^\s*[{[]/.test(s) ? JSON.parse(s) : engine.extractTripData(s); } catch { /* 下面會講 */ }
     // 「下載我的資料」拿到的檔，裡面是很多份
     const many = isObj(t) && Array.isArray(t.trips) ? t.trips.filter((x): x is { trip: Trip; money?: unknown } => isObj(x) && isObj(x.trip) && Array.isArray(x.trip.days) && x.trip.days.length > 0) : [];
-    if (many.length) { for (const x of many) { const id = newId(); store.save({ id, updatedAt: 0, trip: x.trip, messages: [], chips: [] }); restore(id, x.money, String((t as { me?: { id?: string } }).me?.id)); } if (cloud.me) void pull().catch(() => {}); return say(`匯入好了，${many.length} 份行程`); }
+    if (many.length) { for (const x of many) { const id = newId(); store.save({ id, updatedAt: 0, trip: x.trip, messages: [], chips: [] }); restore(id, x.money, String((t as { me?: { id?: string } }).me?.id)); } if (cloud.me) void pull().catch(() => {}); return say(`匯入了 ${many.length} 份行程`); }
     if (!isObj(t) || !Array.isArray(t.days)) return say('這個檔案裡找不到行程資料，請選之前匯出的網頁檔或 trip.json');
     const rec: Rec = { id: newId(), updatedAt: 0, trip: t as Trip, messages: [], chips: ['幫我檢查這份行程', '第二天鬆一點'] };
     store.save(rec); show(rec); say('匯入好了');

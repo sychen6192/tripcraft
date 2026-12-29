@@ -9,7 +9,7 @@ export const Face = ({ who, bare }: { who: Person; bare?: boolean }) => <span cl
 
 /** 登入：填信箱，按信裡的連結。why 是為什麼要登入，invite 是手上的邀請連結，bad 是剛才為什麼沒成功 */
 export function Login(p: { why?: string; invite?: string; bad?: string; onClose(): void; onDone(): void }) {
-  const { conf, me } = useCloud(), [to, setTo] = useState(p.bad ? '' : sent.get()), [f, setF] = useState({ email: '', code: '' }), [need, setNeed] = useState(false), [bad, setBad] = useState(p.bad ?? ''), [busy, setBusy] = useState(false), [digits, setDigits] = useState(''), [left, setLeft] = useState(0), form = useRef<HTMLFormElement>(null);
+  const { conf, me } = useCloud(), link = conf?.link !== false, [to, setTo] = useState(p.bad ? '' : sent.get()), [f, setF] = useState({ email: '', code: '' }), [need, setNeed] = useState(false), [bad, setBad] = useState(p.bad ?? ''), [busy, setBusy] = useState(false), [digits, setDigits] = useState(''), [left, setLeft] = useState(0), form = useRef<HTMLFormElement>(null);
   const run = async (work: () => Promise<void>) => { setBad(''); setBusy(true); try { await work(); } catch (x) { setBad((x as Error).message); if ((x as Failed).code === 'NEED_CODE') setNeed(true); } setBusy(false); };
   const send = (email: string) => (/^\S+@\S+\.\S+$/.test(email) ? run(async () => { setLeft(await mailMe(email, { code: f.code, join: p.invite })); setTo(email); setDigits(''); }) : (setBad(email ? '信箱少打了一段，再看一下' : '先填信箱'), form.current?.querySelector('input')?.focus()));
   // 數字打錯時留著，整串選起來，重打就會蓋掉
@@ -20,8 +20,8 @@ export function Login(p: { why?: string; invite?: string; bad?: string; onClose(
   const step = (to ? 1 : 0) + (need ? 2 : 0), was = useRef(step); useEffect(() => { if (was.current !== step) { was.current = step; [...form.current?.querySelectorAll('input') ?? []].at(-1)?.focus(); } }, [step]);
   if (to) return <Sheet title="去收信" step onClose={() => { sent.clear(); p.onClose(); }}>
     <form className="form" ref={form} onSubmit={e => e.preventDefault()}>
-      <p className="lead">信寄到 {to} 了，按裡面的連結就登入。</p>
-      <div><h3><label htmlFor="lg-digits">或輸入信裡的 6 位數</label></h3><div className="rows"><input id="lg-digits" data-first className="digits" value={digits} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" {...wrong('lg-code', bad)} /></div><Bad id="lg-code" say={bad} /></div>
+      <p className="lead">信寄到 {to} 了，{link ? '按裡面的連結就登入' : '裡面有一組 6 位數'}。</p>
+      <div><h3><label htmlFor="lg-digits">{link && '或'}輸入信裡的 6 位數</label></h3><div className="rows"><input id="lg-digits" data-first className="digits" value={digits} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" {...wrong('lg-code', bad)} /></div><Bad id="lg-code" say={bad} /></div>
       <div className="rows"><button className="open do" type="button" disabled={busy || left > 0} onClick={() => void send(to)}><span className="t">{left ? `重寄（${left}）` : '重寄'}</span></button><button className="open do" type="button" onClick={() => { sent.clear(); setTo(''); setBad(''); }}><span className="t">換信箱</span></button></div>
     </form>
   </Sheet>;
@@ -31,8 +31,8 @@ export function Login(p: { why?: string; invite?: string; bad?: string; onClose(
     {conf?.mail ? <form className="form" ref={form} noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); void send(f.email.trim()); }}>
       <div><div className="rows"><label className="fr"><span>信箱</span><input data-first type="email" placeholder="name@example.com" autoComplete="email" inputMode="email" enterKeyHint="send" value={f.email} onChange={e => { setF({ ...f, email: e.target.value }); setBad(''); }} {...wrong('lg-email', at === 'email' && bad)} /></label>
         {need && <label className="fr"><span>註冊碼</span><input autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="send" value={f.code} onChange={e => { setF({ ...f, code: e.target.value }); setBad(''); }} {...wrong('lg-need', at === 'code' && bad)} /></label>}</div><Bad id="lg-email" say={at === 'email' && bad} /><Bad id="lg-need" say={at === 'code' && bad} /></div>
-      <button className="btn main" disabled={busy}>{busy ? '寄送中' : '寄登入連結給我'}</button>
-    </form> : <><Bad id="lg-no" say={bad} />{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理的人給你登入連結。</p>}</>}
+      <button className="btn main" disabled={busy}>{busy ? '寄送中' : link ? '寄登入連結給我' : '寄登入信給我'}</button>
+    </form> : <><Bad id="lg-no" say={bad} />{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理員給你登入連結。</p>}</>}
     {(['google', 'line'] as const).map(w => conf?.[w] && <button key={w} className="btn" type="button" onClick={() => void run(() => social(w, p.invite ?? f.code))}>用 {w === 'line' ? 'LINE' : 'Google'} 登入</button>)}
     <p className="hint">登入就是同意<a href="./terms">使用條款</a>和<a href="./privacy">隱私權說明</a>。</p>
   </Sheet>;

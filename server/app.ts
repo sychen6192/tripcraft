@@ -78,7 +78,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const from = c.req.header('origin'); if (!['GET', 'HEAD'].includes(c.req.method) && from && from !== originOf(c) && from !== seenAt(c)) return c.json({ error: '不接受別的網站送來的要求' }, 403);
     await next();
   });
-  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, ...(config.tiles && { tiles: config.tiles }) }));
+  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, ...(config.tiles && { tiles: config.tiles }) }));
   app.get('/privacy', c => c.html(privacyPage())); app.get('/terms', c => c.html(termsPage()));
 
   if (auth && trips) {
@@ -99,12 +99,14 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     app.post('/api/login', bodyLimit({ maxSize: 4096 }), async c => {
       const b = ((await c.req.json().catch(() => null)) ?? {}) as { email?: unknown; code?: unknown; join?: unknown }, email = String(b.email ?? '').trim().toLowerCase(), code = String(b.code ?? '').trim(), join = String(b.join ?? '');
       if (!/^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/.test(email) || email.length > 200 || email.endsWith('.invalid')) return c.json({ error: '信箱格式不對' }, 400);
-      if (!canMail) return c.json({ error: '這裡還不能寄信。請管理的人給你登入連結' }, 503);
+      if (!canMail) return c.json({ error: '這裡還不能寄信。請管理員給你登入連結' }, 503);
       if (often('ip:' + ipOf(c), 20, 3600)) return c.json({ error: '試太多次了，晚一點再來' }, 429);
       const guest = !!join && !!trips!.link(join, 'edit'); if (config.signupCode && code !== config.signupCode && !guest && !(await auth.known(email))) return c.json({ code: 'NEED_CODE', error: code ? '註冊碼不對' : '第一次登入要填註冊碼' }, 403);
       // 剛寄過就不用再寄，信箱裡那封還能用。換一台裝置登入多半是這樣
       const wait = often('to:' + email, 1, 30); if (wait) return c.json({ wait }); if (often('day:' + email, 20, 86400)) return c.json({ error: '今天寄太多次了，明天再來' }, 429);
       const t = auth.tickets.give(email), at = linkable(c);
+      // 不說的話，管理的人只會覺得信壞了
+      if (!at) console.warn(`[mail] 這封登入信只有數字，沒有連結：不能確定 ${new URL(seenAt(c)).host} 是不是你的網址。在 .env 填 PUBLIC_URL=https://你的網址，再重新啟動`);
       try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); } catch (e) { often.undo('to:' + email); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
       return c.json({ wait: 30 });
     });

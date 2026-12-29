@@ -3,7 +3,7 @@
 import { bare, trimBrief, type Brief } from './brief.ts';
 import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
-import { neat, tw } from './words.ts';
+import { empty, neat, tw } from './words.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
@@ -165,7 +165,7 @@ export class Turn {
     if ('set' in raw && (raw.set === 'brief' || raw.set === 'doubt')) return { set: '', value: null }; // 條件是使用者說的，查不查得到是伺服器對的，模型都不能改
     // 出發日是他自己挑的，小模型偶爾會寫成別天。他的話裡真的有那天，就是前面聽錯了，照模型的
     if ('set' in raw && raw.set === 'startDate' && this.told && !this.start!.brief!.guess && this.start!.startDate && !spoken(this.heard, raw.value)) return { ...raw, value: this.start!.startDate };
-    if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)) : raw.chips };
+    if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)).filter(c => typeof c !== 'string' || !empty(c).length) : raw.chips };
     // 先照欄位表收好再整理，寫錯欄位名的句子才不會漏掉
     const spec = 'insert' in raw || ('set' in raw && raw.set === 'day') ? DAY : 'set' in raw ? engine.TRIP[raw.set] : undefined, v0 = spec && 'value' in raw ? fit(raw.value, spec) : undefined;
     const op = v0 === undefined ? raw : ({ ...raw, value: 'set' in raw && ['title', 'tips'].includes(raw.set) ? neat(v0, 'tips') : neat(v0) } as Op);
@@ -200,6 +200,6 @@ export class Turn {
   }
   get did() {
     if (!this.touched.size || !this.trip || (this.wasNew && !this.trip.days.length)) return '';
-    return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 個點）` : [...this.touched].join('、');
+    return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 站）` : [...this.touched].join('、');
   }
 }
