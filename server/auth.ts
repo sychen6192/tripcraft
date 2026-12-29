@@ -29,7 +29,7 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
     emailAndPassword: { enabled: true, minPasswordLength: 8 },
     socialProviders: { ...(config.google && { google: config.google }), ...(config.line && { line: config.line }) },
     session: { expiresIn: 90 * 86400, updateAge: 86400 },
-    rateLimit: { enabled: true, window: 60, max: 100, customRules: { '/sign-in/email': { window: 60, max: 10 }, '/sign-up/email': { window: 60, max: 5 } } },
+    rateLimit: { enabled: true, window: 60, max: 100, customRules: { '/sign-in/email': { window: 60, max: 10 }, '/sign-up/email': { window: 60, max: 10 } } },
     advanced: { cookiePrefix: 'tripcraft', useSecureCookies: !!config.publicUrl?.startsWith('https:') },
     logger: { level: 'error', log: (_, m) => { if (!/Invalid (password|origin)|User not found/i.test(m)) console.error('[login]', m); } },
     databaseHooks: { user: { create: { before: async (_, c) => {

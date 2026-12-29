@@ -2,8 +2,8 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ask, cards, idle, quiet, tab } from './helpers.ts';
 
 const HOME = 'http://127.0.0.1:8899/'; let n = 0;
-/** 一台新的裝置 */
-async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }) { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); await p.goto(url); return { c, p, errors }; }
+/** 一台新的裝置，各有各的位址：同一個位址一分鐘內只能開幾個帳號 */
+async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }) { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': `10.7.${process.pid % 250}.${++n}` }, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); await p.goto(url); return { c, p, errors }; }
 async function signUp(p: Page, name: string, open = true) {
   const email = `${name.length}${Date.now()}${++n}@example.com`; if (open) { await p.getByRole('button', { name: '登入', exact: true }).click(); await p.getByRole('button', { name: '還沒有帳號' }).click(); }
   await p.getByLabel('怎麼稱呼你').fill(name); await p.getByLabel('信箱').fill(email); await p.getByLabel('密碼').fill('correct horse'); await p.getByRole('button', { name: '開帳號' }).click(); await expect(p.getByRole('dialog')).toHaveCount(0); return email;
@@ -45,7 +45,7 @@ test('一起編輯：朋友點邀請連結、開帳號就加入；誰在看、�
 });
 test('自己排：拖拉換順序、改時間、換天、加景點，交通時間換成查到的，每一步都能復原', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await ask(page, '台南'); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '自己排' }).first().click();
-  const rows = page.locator('.stops .what'), first = () => rows.locator('b').allTextContents(); const before = await first(); expect(before).toHaveLength(3);
+  const rows = page.locator('.stops .what'), first = () => rows.locator('b').allTextContents(); await expect(rows).toHaveCount(3); const before = await first();
   const grip = async (i: number) => { const b = (await page.locator('.grip').nth(i).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }, from = await grip(2), to = await grip(0);
   await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x, from.y - 30, { steps: 3 }); await page.mouse.move(to.x, to.y - 20, { steps: 8 }); await page.mouse.up();
   await expect.poll(first).toEqual([before[2], before[0], before[1]]); await expect(page.locator('.leg').first()).toContainText(/步行，約 17 分鐘|計程車或開車，約 12 分鐘/);
