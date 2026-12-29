@@ -6,13 +6,14 @@ import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, tidy, Turn, type Trip } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
 import { reason } from './model.ts';
+import { timed } from './route.ts';
 import { makeTools } from './tools.ts';
 
 const ref = (f: string) => readFileSync(new URL('../skill/references/' + f, import.meta.url), 'utf8');
 const RULES = { contract: ref('page-contract.md'), guide: ref('research-guide.md') };
 export const rules = (mode: Mode) => buildRules(mode, RULES.contract, RULES.guide);
 
-export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | null; signal?: AbortSignal; mode?: Mode; today?: string }
+export interface RunInput { model: LanguageModel; messages: Msg[]; trip: Trip | null; signal?: AbortSignal; mode?: Mode; today?: string; /** 排隊：輪到了才回來，回傳的函式是「我好了」 */ enter?: (tell: (s: string) => void) => Promise<() => void> }
 
 /** 試過才知道不支援 tool calling 的模型，記下來，之後直接走文字模式 */
 const textOnly = new Set<string>();
@@ -23,7 +24,7 @@ const stuck = (steps: { toolCalls: { invalid?: boolean }[] }[]) => steps.length 
 const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
 
 /** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
-export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel() }: RunInput) {
+export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel(), enter }: RunInput) {
   const trip = raw ? tidy(raw) : null, last = messages.at(-1), text = last ? textOf(last) : '', past = history(messages.slice(0, -1));
   const id = typeof model === 'string' ? model : model.modelId;
   return createUIMessageStream<Msg>({
@@ -85,7 +86,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           if (error) throw error;
           return { text: full, truncated: !signal?.aborted && (await r.finishReason) === 'length' };
         };
-        const block = generateId(); let sent = '';
+        const block = generateId(); let sent = ''; wrote = true;
         writer.write({ type: 'text-start', id: block });
         const turn = await textTurn({ call, rules: rules('text'), past, text, ...half, trip, web: false, today, aborted: () => !!signal?.aborted, out: {
           op, status, source, text: full => { spoke ||= !!full.trim(); if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
@@ -96,18 +97,21 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 
       writer.write({ type: 'start' });
       // 地端模型讀長 prompt 時會安靜很久，Cloudflare Tunnel 這類代理 100 秒沒動靜就斷線
-      const beat = setInterval(() => status(''), 20_000);
+      const beat = setInterval(() => status(''), 20_000); let leave = () => {}, wrote = false;
       try {
+        leave = (await enter?.(status)) ?? leave;
         let turn = mode === 'tools' && !textOnly.has(id) ? await withTools() : null;
         if (!turn) {
           if (mode === 'tools' && !textOnly.has(id)) { textOnly.add(id); console.warn(`[agent] ${id} 用不了 tool calling，改走文字模式`); }
           turn = await withText();
         }
+        // 文字模式寫的時候沒辦法查路線，寫完再一起對。用工具寫的當場就對過了
+        if (wrote && !signal?.aborted) for (const l of [...turn.touched]) { const n = Number(/第 (\d+) 天/.exec(l)?.[1]), d = n && turn.trip?.days[n - 1], fix = d ? await timed(d, signal) : null; if (fix) { const o = { set: 'day', n, value: fix.day }; if (turn.apply(o)) op(o); } }
         if (turn.did) writer.write({ type: 'data-did', data: turn.did });
         const bad = !spoke && !turn.touched.size ? '模型只顧著想，沒有回答。再送一次試試；常發生的話，在 LLM_EXTRA_BODY 把思考調低或關掉。' : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
-      } finally { clearInterval(beat); }
+      } finally { clearInterval(beat); leave(); }
     },
   });
 }

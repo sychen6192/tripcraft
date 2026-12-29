@@ -35,7 +35,12 @@ export const engine = {
   /** 從 a 到 b 幾天 */
   daysBetween: parse.daysBetween as (a: string, b: string) => number,
   parseStart: parse.parseStart as (time: unknown) => number | null,
+  /** 起訖都有寫才有值，分鐘 */
+  parseTimeRanges: parse.parseTimeRanges as (time: unknown) => [number, number][],
+  parseDurationMinutes: parse.parseDurationMinutes as (s: unknown) => number | null,
 
+  /** 「步行」「計程車」這些字是哪一種；看不出來是空字串 */
+  travelModeOf: map.travelModeOf as (mode: unknown) => '' | 'walking' | 'driving' | 'bicycling' | 'transit',
   collectPoints: map.collectPoints as (t: Trip) => Point[],
   pickBaseLayers: map.pickBaseLayers as (p: Point[]) => object[],
   initTravelMap: map.initTravelMap as (el: HTMLElement, p: Point[], o: object) => { map: { remove(): void }; showDay(d: number): void },

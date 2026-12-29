@@ -7,8 +7,8 @@ import { mockLLM, sample, tainanScript, type Mock, type Step } from './mock-llm.
 // config 在 import 時就讀環境變數，所以先開假端點再載入伺服器
 let llm: Mock, app: { fetch(r: Request): Response | Promise<Response> }, runAgent: typeof import('../server/agent.ts').runAgent, getModel: typeof import('../server/model.ts').getModel;
 before(async () => {
-  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools,leaky'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
-  app = (await import('../server/app.ts')).createApp(); ({ runAgent } = await import('../server/agent.ts')); ({ getModel } = await import('../server/model.ts'));
+  llm = await mockLLM(); process.env.LLM_BASE_URL = llm.url; process.env.LLM_MODELS = 'mock-qwen,no-tools,leaky'; process.env.OSRM_URL = 'off'; process.env.LLM_EXTRA_BODY = '{"chat_template_kwargs":{"enable_thinking":false}}';
+  app = await (await import('../server/app.ts')).createApp({ dir: ':memory:', db: (await import('../server/db.ts')).openDB(':memory:') }); ({ runAgent } = await import('../server/agent.ts')); ({ getModel } = await import('../server/model.ts'));
 });
 after(() => llm.close());
 
@@ -184,5 +184,5 @@ test('擋掉奇怪的請求，錯誤講人話', async () => {
   assert.equal((await chat({ messages: 'x' }, [])).status, 400);
   assert.equal((await app.fetch(post({ messages: [user('x')] }, 'text/plain'))).status, 415, '別的網站不能偷用你的模型');
   assert.match((await chat({ messages: [user('嗨')] }, [{ status: 404, text: 'model "foo" not found' }])).error, /npm run doctor/);
-  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools' });
+  assert.deepEqual(await (await app.fetch(new Request('http://x/api/config'))).json(), { models: ['mock-qwen', 'no-tools', 'leaky'], model: 'mock-qwen', search: false, mode: 'tools', login: { required: false, code: false, google: false, line: false, share: null } });
 });

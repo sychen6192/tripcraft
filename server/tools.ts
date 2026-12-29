@@ -7,6 +7,7 @@ import { salvageDay, where } from '../shared/salvage.ts';
 import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch } from './config.ts';
 import { searchPlace } from './places.ts';
+import { timed } from './route.ts';
 import { webSearch } from './search.ts';
 import { getWeather } from './weather.ts';
 
@@ -73,9 +74,19 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   /** 工具回報後面附上接下來該做什麼 */
   const nudge = (r: object) => { const next = ('ERROR' in r ? '先把上面的 ERROR 修好。' : '') + turn.next; return next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: next } : r; };
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
-  const run = (...raw: Op[]) => {
-    const ops = raw.map(op => turn.guard(op)); let sorted = false;
-    for (const op of ops) { if (!turn.apply(op)) throw new Error('這個修改沒有套用，檢查 n 和資料格式：' + JSON.stringify(op).slice(0, 200)); emit.op(op); sorted ||= turn.sorted; }
+  const run = (...raw: Op[]) => settle(put(...raw), raw);
+  /** 寫一天：站跟站之間的步行、開車時間換成查到的，再檢核 */
+  const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
+    const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), fix = await timed(turn.trip!.days[n - 1], signal);
+    if (fix) put({ set: 'day', n, value: fix.day });
+    return { ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
+  };
+  const put = (...raw: Op[]) => {
+    let sorted = false;
+    for (const op of raw.map(op => turn.guard(op))) { if (!turn.apply(op)) throw new Error('這個修改沒有套用，檢查 n 和資料格式：' + JSON.stringify(op).slice(0, 200)); emit.op(op); sorted ||= turn.sorted; }
+    return sorted;
+  };
+  const settle = (sorted: boolean, ops: Op[]) => {
     const stamp = turn.stamp(); if (stamp) emit.op(stamp);
     const { errors, warnings: all } = check(turn.trip);
     // 還沒輪到的先不提醒，免得小模型寫到一半跑去補別的
@@ -94,8 +105,8 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
       })),
       execute: ({ startOver, ...o }) => run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)),
     }),
-    set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。', inputSchema: dayInput, execute: ({ n, day }) => run({ set: 'day', n, value: day }) }),
-    insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: dayInput, execute: ({ n, day }) => run({ insert: 'day', n, value: day }) }),
+    set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ set: 'day', n, value }, o?.abortSignal) }),
+    insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ insert: 'day', n, value }, o?.abortSignal) }),
     remove_day: tool({ description: '刪掉第 n 天。', inputSchema: lenient(z.object({ n })), execute: ({ n }) => run({ remove: 'day', n }) }),
     set_section: tool({
       description: '寫入行程的其中一塊，格式照資料契約。preTrip 行前須知、transport 交通票券、hotelAreas 住宿、budget 預算、reminders 待辦、tips 提醒、disclaimer 免責聲明。value 給 null 會刪掉。',

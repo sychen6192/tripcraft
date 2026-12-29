@@ -26,6 +26,7 @@
     "@ai-sdk/openai-compatible": "^3.0.112",
     "@hono/node-server": "^2.2.0",
     "ai": "^7.1.21",
+    "better-auth": "^1.7.32",
     "hono": "^5.0.6",
     "jsonrepair": "^3.15.0",
     "undici": "^8.14.1",

@@ -12,7 +12,7 @@ export type Op =
   | { set: string; value: unknown; n?: number }
   | { insert: 'day'; n: number; value: unknown }
   | { remove: 'day'; n: number }
-  | { reset: true }
+  | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown }
   | { chips: string[] };
 
 export const SECTIONS = ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips', 'disclaimer'] as const;
@@ -75,7 +75,7 @@ export interface Applied { trip: Trip; label: string | null; expect?: number; so
 
 /** 不改動傳入的 trip；認不得、或資料救不回來的 op 回 null。label 是給使用者看的「改了什麼」。 */
 export function applyOp(trip: Trip | null, op: Op): Applied | null {
-  if ('reset' in op) return { trip: { days: [] }, label: '全新行程' };
+  if ('reset' in op) { const v = op.value; return isObj(v) && Array.isArray(v.days) ? { trip: tidy(structuredClone(v) as Trip), label: null } : { trip: { days: [] }, label: '全新行程' }; }
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
   const n = num((op as Obj).n) ?? 0, v: unknown = structuredClone((op as Obj).value);
@@ -127,6 +127,7 @@ export class Turn {
   heard = '';
   /** 沒人說訂了，模型卻寫「已預訂」（小模型會照抄契約裡的示範車次）。班次改放待選，車次和座位拿掉；住宿拿掉標記 */
   guard(op: Op): Op {
+    if ('reset' in op) return { reset: true };
     if (!('set' in op) || BOOKED.test(this.heard)) return op;
     const v = op.value as any, list = (x: unknown) => (Array.isArray(x) ? x.filter(isObj) : []);
     if (op.set === 'transport' && list(v?.booked).length && !this.trip?.transport?.booked?.length) return { ...op, value: { ...v, booked: [], candidates: [...list(v.booked).map(({ code, note, ...x }) => x), ...list(v.candidates)] } };

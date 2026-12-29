@@ -35,3 +35,15 @@ test('查過的不再查；失敗的可以重試', async () => {
   reply([], 500); assert.match((await t.search_places.execute({ queries: ['林百貨 台南'] }, {}))['林百貨 台南'], /失敗/); seen = reply([{ name: '林百貨', display_name: '林百貨', lat: '22.99', lon: '120.2' }]);
   assert.equal((await t.search_places.execute({ queries: ['林百貨 台南'] }, {}))['林百貨 台南'][0].lat, 22.99); assert.match(await t.search_places.execute({ queries: ['林百貨 台南'] }, {}), /剛才查過/);
 });
+test('路線：差太多的步行、開車時間換成查到的，走太遠會提醒；大眾運輸和不是從上一站出發的不動', async () => {
+  const { timed, legs } = await import('../server/route.ts'), at = (name: string, lat: number, transport?: object) => ({ name, lat, lng: 120.2, ...(transport && { transport }) });
+  const osrm = (...min: number[]) => reply({ code: 'Ok', routes: [{ legs: min.map(m => ({ duration: m * 60, distance: m * 80 })) }] });
+  let seen = osrm(9, 52, 6, 3); const mk = (d: object[]) => ({ slots: d }) as any;
+  const r = (await timed(mk([at('甲', 1), at('乙', 2, { mode: '步行', duration: '約 25 分鐘', fare: '免費' }), at('丙', 3, { mode: '走路' }), at('丁', 4, { mode: '捷運', duration: '8 分鐘' }), at('戊', 5, { from: '飯店', mode: '步行', duration: '30 分鐘' })])))!;
+  assert.deepEqual(r.day.slots.map((s: any) => s.transport?.duration), [undefined, '約 9 分鐘', '約 50 分鐘', '8 分鐘', '30 分鐘']); assert.equal(r.day.slots[1].transport.fare, '免費', '票價留著'); assert.match(r.notes.join(), /不是 25 分鐘/); assert.match(r.notes.join(), /要走 50 分鐘，太遠/);
+  assert.equal(seen.length, 1, '沒有開車的就不用查開車'); assert.match(seen[0].url.pathname, /routed-foot\/route\/v1\/driving\/120\.20000,1\.00000;/);
+  seen = osrm(8); assert.equal(await timed(mk([at('子', 6), at('丑', 7, { mode: '計程車', duration: '約 10 分鐘' })])), null, '差不多就不動'); assert.match(seen[0].url.pathname, /routed-car/); assert.equal(await timed(mk([at('甲', 1)])), null);
+  seen = reply({ code: 'NoRoute' }, 400); assert.deepEqual(await legs([{ lat: 8, lng: 1 }, { lat: 9, lng: 1 }], 'foot'), [null]); await legs([{ lat: 8, lng: 1 }, { lat: 9, lng: 1 }], 'foot'); assert.equal(seen.length, 1, '過不去也記住');
+  // 連不上就先休息，不要每寫一天都乾等
+  mock.method(console, 'warn', () => {}); let n = 0; mock.method(globalThis, 'fetch', async () => { n++; throw new Error('fetch failed'); }); assert.deepEqual(await legs([{ lat: 18, lng: 1 }, { lat: 19, lng: 1 }], 'car'), [null]); await legs([{ lat: 28, lng: 1 }, { lat: 29, lng: 1 }], 'car'); assert.equal(n, 1);
+});

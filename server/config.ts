@@ -7,6 +7,9 @@ if (!env.NODE_TEST_CONTEXT && existsSync('.env')) process.loadEnvFile('.env');
 const json = (s: string | undefined, name: string) => { if (!s) return undefined; try { return JSON.parse(s) as Record<string, unknown>; } catch { throw new Error(`${name} 不是合法的 JSON：${s}`); } };
 const url = (s: string | undefined) => s?.replace(/\/+$/, '') || undefined;
 
+const pair = (clientId?: string, clientSecret?: string) => (clientId && clientSecret ? { clientId, clientSecret } : undefined);
+const count = (s: string | undefined, or: number) => { const n = Number(s); return s && Number.isInteger(n) && n >= 0 ? n : or; };
+
 export const config = {
   port: Number(env.PORT || 8787),
   host: env.HOST || '127.0.0.1',
@@ -24,5 +27,17 @@ export const config = {
   nominatim: url(env.NOMINATIM_URL) ?? 'https://nominatim.openstreetmap.org',
   contact: env.GEOCODER_CONTACT || 'https://github.com/sychen6192/tripcraft',
   basicAuth: env.BASIC_AUTH || undefined, // 帳號:密碼
+
+  dataDir: env.DATA_DIR || 'data',
+  login: (['off', 'required'].includes(env.LOGIN ?? '') ? env.LOGIN : 'optional') as 'off' | 'optional' | 'required',
+  signupCode: env.SIGNUP_CODE || undefined,
+  google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
+  line: pair(env.LINE_CLIENT_ID, env.LINE_CLIENT_SECRET),
+  trustTailscale: env.TRUST_TAILSCALE === '1',
+  publicUrl: url(env.PUBLIC_URL), // 使用者看到的網址。不填就看他從哪裡連進來
+  shareUrl: url(env.SHARE_URL), // 分享連結的網址，跟上面不同才要填
+  concurrency: count(env.LLM_CONCURRENCY, 1),
+  dailyLimit: count(env.DAILY_LIMIT, 0), // 0 是不限制
+  osrm: env.OSRM_URL === 'off' ? undefined : url(env.OSRM_URL) ?? 'https://routing.openstreetmap.de/routed-{profile}',
 };
 export const canSearch = !!(config.searxng || config.tavily);

@@ -1,0 +1,25 @@
+// 自己架的模型多半一次只能服務一個人。後面的排隊，並且告訴他前面還有幾個；每人每天的次數上限也在這裡。
+import type { DB } from './db.ts';
+
+export function makeGate(size: number) {
+  let on = 0; const line: { go(): void; tell(ahead: number): void }[] = [];
+  const next = () => { while (on < size && line.length) { on++; line.shift()!.go(); } line.forEach((x, i) => x.tell(i + 1)); };
+  /** 輪到了才回來，回傳的函式是「我好了」。中途取消就離開隊伍 */
+  return async (tell: (ahead: number) => void, signal?: AbortSignal): Promise<() => void> => {
+    let done = false; const leave = () => { if (!done) { done = true; on--; next(); } };
+    if (!size) return () => {};
+    if (on < size && !line.length) { on++; return leave; }
+    await new Promise<void>((ok, no) => {
+      const me = { go: () => { signal?.removeEventListener('abort', quit); ok(); }, tell };
+      const quit = () => { const i = line.indexOf(me); if (i >= 0) line.splice(i, 1); line.forEach((x, k) => x.tell(k + 1)); no(new Error('aborted')); };
+      if (signal?.aborted) return no(new Error('aborted'));
+      signal?.addEventListener('abort', quit, { once: true }); line.push(me); tell(line.length);
+    });
+    return leave;
+  };
+}
+/** 今天還有沒有額度；有的話順便記一次。limit 是 0 就不限制，但還是會記 */
+export function spend(db: DB, who: string, limit: number, day = new Date().toISOString().slice(0, 10)): boolean {
+  const had = Number(db.prepare('select n from used where who=? and day=?').get(who, day)?.n ?? 0); if (limit && had >= limit) return false;
+  db.prepare('insert into used (who, day, n) values (?,?,1) on conflict do update set n=n+1').run(who, day); return true;
+}
