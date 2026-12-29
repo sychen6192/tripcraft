@@ -2,6 +2,7 @@
 // 是給人看得懂的底稿，不是法律意見。要收費的話，退費、發票、消保法那些要自己補，見 README。
 import { canSearch, config, isHome } from './config.ts';
 import { KEEP } from './db.ts';
+import { PAST } from './trips.ts';
 import { esc, hrefOf, plain } from './page.ts';
 
 /** 哪天開始適用。改了內容就換 */
@@ -34,6 +35,7 @@ export const privacyPage = () => sheet('隱私權', `<p>${RUN}</p>
 <h2>存了什麼，拿來做什麼</h2>${list(
   on && `帳號：信箱和名字${config.google || config.line ? `。用 ${[config.google && 'Google', config.line && 'LINE'].filter(Boolean).join('、')} 登入的話還有大頭貼` : ''}。只拿來認出是你、寄登入信。`,
   on && '行程、你跟 AI 的對話、記的帳：讓你換裝置接著看，也能跟別人一起編。',
+  on && `行程改過之後，之前的樣子也留著，一份行程最多 ${PAST} 份：改壞了換得回來。只有建立那份行程的人看得到，行程刪掉就一起刪。`,
   on && '登入狀態：瀏覽器裡登入用的 cookie，90 天沒來就失效。',
   on && '登入之後，用過的裝置也會留一份，沒有網路才打得開。借別人的電腦用，走之前按「登出」，那一份就會清掉；登入過期不會自己清。',
   `${on ? '沒登入的話，' : ''}行程、對話和帳只存在你的瀏覽器。請 AI 排的時候，主機會收到那句話和目前的行程，寫好的回覆留一天，斷線了才接得回來。`,

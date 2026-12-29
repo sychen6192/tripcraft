@@ -56,6 +56,19 @@ test('模型沒修就再追一次，只追一次；中途出錯就不追', async
   const r = await chat({ messages: [user('改第二天')], trip: t }, [setDay(2, bad), ...Array(2).fill({ status: 400, text: 'maximum context length exceeded' })]);
   assert.equal(llm.seen.length, 3); assert.match(r.error, /32K/); assert.equal(r.did, '第 2 天', '前面改好的要留著');
 });
+test('換成別的旅程：清空先扣著，寫出第一天才跟著一起送。寫不出來、寫到一半停掉，原本那份還在', async () => {
+  const t = sample(), over = { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 1 天', destination: '京都', startDate: '2027-04-02', dayCount: 1 } }] }, d = withoutDate(t.days[0]);
+  const r = await chat({ messages: [user('換成京都')], trip: t }, [over, { calls: [{ name: 'suggest_replies', args: { replies: ['再加一天'] } }] }, setDay(1, d), { text: '換好了。' }]);
+  assert.deepEqual(r.ops.slice(0, 7).map(o => Object.keys(o)[0] + ':' + (o.set ?? '')), ['chips:', 'reset:', 'set:title', 'set:destination', 'set:startDate', 'set:dayCount', 'set:day'], '建議的下一句不用等'); const now = applied(t, r.ops); assert.deepEqual([now.title, now.days.length], ['京都 1 天', 1]); assert.match(r.did, /第 1 天/);
+  // 小模型只清了、說好了，催過還是沒寫
+  const no = await chat({ messages: [user('換成京都')], trip: t }, [over, ...Array(12).fill({ text: '換好了。' })]); assert.deepEqual(no.ops, []); assert.equal(no.did, undefined); assert.equal(no.error, 'AI 沒有寫出新的行程，原本的還在。再試一次。');
+  for (const day of [null, d]) { // 文字格式也一樣
+    const line = (o: object) => JSON.stringify(o) + '\n'; llm.script = [{ text: '換。\n<trip-ops>\n' + line({ reset: true }) + line({ set: 'title', value: '京都' }) + (day ? line({ set: 'day', n: 1, value: day }) : '') + '</trip-ops>' }, ...Array(6).fill({ text: '好了。' })];
+    const got: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user('換成京都') as any], trip: t, mode: 'text' })) if (c.type === 'data-op') got.push(c.data); assert.deepEqual(got.slice(0, 3).map(o => o.set ?? Object.keys(o)[0]), day ? ['reset', 'title', 'day'] : []);
+  }
+  // 還沒有行程的時候沒有東西要留，照樣馬上看得到
+  const first = await chat({ messages: [user('京都一天')], trip: null }, [over, setDay(1, d), { text: '好了。' }]); assert.equal(Object.keys(first.ops[0])[0], 'reset'); assert.equal(first.did, '完整行程（1 天、3 站）');
+});
 test('設完天數就收工：會要它把缺的天數補完，而且記得原本的要求', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
   const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [{ calls: [start] }, { text: '台南兩天排好：第一天古蹟。' }, setDay(1, d1), { text: '寫了第一天。' }, setDay(2, d2), { text: '補完了。' }, { text: '其他先不寫。' }]);

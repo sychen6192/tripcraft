@@ -6,6 +6,7 @@ import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
 import { act, applyOp, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { AskCard } from './Ask.tsx';
+import { Before } from './Before.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
@@ -82,6 +83,8 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       run.current = null; free.current?.();
       setExpect(0); setStatus(''); setLost(false);
       if (look.current.at && look.current.at.sel !== '.day') lookAt(look.current.at);
+      // AI 把每一天都拿掉了：原本的放回去。照空的存，這一份（連對話和帳）就會當成沒排成，從這台收掉
+      const old = before.current; if (old.trip?.days.length && !live.current?.days.length) { setTrip(old.trip); setExample(old.example); state.current.example = old.example; link.current?.push({ reset: true, value: old.trip }); touched.current.clear(); }
       const n = noted.current; if (n.says.length) {
         if (n.back.size) unbook.current.set(message.id, n.back);
         messages = messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-cost'), { type: 'data-cost' as const, data: n.says.join('\n') }] } : m)); chat.setMessages(messages);
@@ -194,6 +197,8 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     past.current = [...past.current.slice(-29), was]; setSteps(past.current.length); undo.current.clear(); setTrip(t); setExample(false); state.current.example = false; good.forEach(o => link.current?.push(o)); save(chat.messages); return t;
   };
   const back = () => { if (held) return; const t = past.current.pop(), on = sum(live.current); if (!t) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t, on }); save(chat.messages); };
+  /** 換回主機留著的那一份 */
+  const revert = (t: Trip) => { if (!byHand([{ reset: true, value: t }])) return p.toast('等 AI 寫完再換'); setPop(''); p.toast('換回去了', back); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
   const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); };
   // 按正在看的那一頁：行程、記帳回到最上面，對話回到最後一句
@@ -217,11 +222,12 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey} placeholder={idea} {...p.extras} />
       </section>
-      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={held} expect={expect} example={example} canSave={p.canSave} under={hand > 0} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} onPop={setPop} toast={p.toast} />
+      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={held} expect={expect} example={example} canSave={p.canSave} under={hand > 0} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} onPop={setPop} toast={p.toast}
+        before={!__ARTIFACT__ && trip && me && store.get(id.current)?.rev && store.get(id.current)?.role !== 'edit' ? <Before id={id.current} busy={held} onBack={revert} bare /> : null} />
       {money ? <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} /> : <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><Empty icon="money" title="還不能記帳">{example ? '這是範例，改成你的行程就能記。' : '行程排好就能在這裡記。'}</Empty></section>}
     </main>
     {p.foot(chrome)}
-    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={held} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} toast={p.toast} />}
+    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={held} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} onBack={revert} toast={p.toast} />}
     {hand > 0 && trip && <DayEditor trip={trip} n={Math.min(hand, trip.days.length)} busy={held} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }

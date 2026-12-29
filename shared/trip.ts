@@ -127,6 +127,14 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
 export function act(trip: Trip | null, op: Op): Applied | null {
   const o = op as Obj, n = (num(o.n) ?? 0) - 1; delete o.was; const r = applyOp(trip, op), old = trip?.days[n]; if (r && old && (o.set === 'day' || o.remove === 'day')) o.was = o.set ? seen(old, r.trip.days[n]) : seen(old); return r;
 }
+/** AI 要換成別的旅程時，「清空」先扣著，等新的寫出一天再一起送出去。寫到一半按停止、斷線、出錯，原本那份才不會不見 */
+export function defer(trip: Trip | null, send: (op: Op) => void): (op: Op) => void {
+  let wait: Op[] | null = null;
+  return op => {
+    if ('reset' in op && trip?.days.length) wait = []; if (!wait || 'chips' in op) return send(op);
+    wait.push(op); if ('insert' in op || ('set' in op && op.set === 'day')) { wait.forEach(send); wait = null; }
+  };
+}
 /** 行程現在的樣子，縮成一小段。條件不算行程 */
 export const sum = (t: Trip | null) => sha1(flat(t && bare(t))).slice(0, 12);
 
@@ -207,11 +215,11 @@ export class Turn {
   }
   /** 跑完還是沒寫滿，要老實跟使用者說 */
   get shortfall(): string {
-    const have = this.trip?.days.length ?? 0;
+    const have = this.trip?.days.length ?? 0; if (!have && !this.wasNew) return 'AI 沒有寫出新的行程，原本的還在。再試一次。';
     return !this.idle && this.expect <= have ? '' : have ? `說好 ${this.expect} 天，AI 只寫到第 ${have} 天。跟它說「把剩下的寫完」就會接著寫。` : 'AI 只用講的，沒有真的排進行程。再試一次；常這樣的話，換大一點的模型。';
   }
   get did() {
-    if (!this.touched.size || !this.trip || (this.wasNew && !this.trip.days.length)) return '';
+    if (!this.touched.size || !this.trip?.days.length) return '';
     return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 站）` : [...this.touched].join('、');
   }
 }

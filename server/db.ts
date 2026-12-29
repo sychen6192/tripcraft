@@ -31,7 +31,10 @@ const STEPS = [`
   create table blocked (email text primary key, at integer not null) without rowid;
   create index chat_user on chat(user); create index money_user on money(user);`,
   // 最近套過哪幾個修改，記代號，用空白隔開。跟行程寫在同一筆，主機重開了也認得出重送的
-  `alter table trip add column took text not null default '';`];
+  `alter table trip add column took text not null default '';`,
+  // 改壞了換得回來的那幾份，壓縮過。user 是誰接著改的，ai 是請 AI 改的
+  `create table past (trip text not null references trip(id) on delete cascade, at integer not null, user text references "user"(id) on delete set null, ai integer not null, days integer not null, stops integer not null, data blob not null, primary key (trip, at)) without rowid;
+  create index past_user on past(user);`];
 
 /** dir 給 ':memory:' 就只放在記憶體，測試用 */
 export function openDB(dir: string): DB {

@@ -4,6 +4,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { randomBytes } from 'node:crypto';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { Msg } from '../shared/chat.ts';
 import { applyOp, isObj, MOST, tidy, type Op, type Trip } from '../shared/trip.ts';
 import type { User } from './auth.ts';
@@ -28,6 +29,10 @@ const MAX_ROOM = 50 * MAX_BYTES;
 const SEATS = 30, SAVES = 300, EDITS = 1000, SYNCS = 30;
 /** 一份行程記得最近幾個套過的修改。手機離線一陣子再送，中間別人改不到這麼多次 */
 const TOOK = 500, tookOf = (r: Row) => r.took.split(' ').filter(Boolean), mark = (k: unknown) => (typeof k === 'string' && /^[\w:-]{1,60}$/.test(k) ? k : '');
+/** 之前的樣子：一份行程留幾份；自己動手改的，隔多久留一份 */
+export const PAST = 20; const GAP = 10 * 60_000;
+/** AI 寫的修改，代號是「第幾輪:第幾個」 */
+const ROUND = /^([\w-]{8}):\d+$/;
 /** 存不下的時候講的話。畫面會一直掛著，直到存得進去 */
 const FULL = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。', BIG = '這份行程太大，雲端存不下，新的修改只留在這台裝置上。';
 const trim = (t: unknown): Trip | null => (isObj(t) && Array.isArray(t.days) && t.days.length <= MOST ? tidy(t as Trip) : null);
@@ -40,15 +45,25 @@ export function makeTrips(db: DB) {
     member: q('select 1 from member where trip=? and user=?'), join: q('insert or ignore into member (trip, user, at) values (?,?,?)'), leave: q('delete from member where trip=? and user=?'),
     people: q(`select u.id, u.name, u.image, 'owner' as role from trip t join "user" u on u.id=t.owner where t.id=?1 union all select u.id, u.name, u.image, 'edit' from member m join "user" u on u.id=m.user where m.trip=?1`),
     chat: q('select data, at from chat where trip=? and user=?'), say: q('insert into chat (trip, user, data, at) values (?,?,?,?) on conflict do update set data=excluded.data, at=excluded.at'),
-    room: q('select (select coalesce(sum(octet_length(data)),0) from trip where owner=?1) + (select coalesce(sum(octet_length(data)),0) from chat where user=?1) + (select coalesce(sum(octet_length(data)),0) from money where user=?1) as n'),
+    room: q('select (select coalesce(sum(octet_length(data)),0) from trip where owner=?1) + (select coalesce(sum(octet_length(data)),0) from chat where user=?1) + (select coalesce(sum(octet_length(data)),0) from money where user=?1) + (select coalesce(sum(octet_length(p.data)),0) from past p join trip t on t.id=p.trip where t.owner=?1) as n'),
+    past: q('select p.at, p.ai, p.days, p.stops, p.user, u.name from past p left join "user" u on u.id=p.user where p.trip=? order by p.at desc'), old: q('select data from past where trip=? and at=?'), same: q('delete from past where trip=? and data=?'), keep: q('insert into past (trip, at, user, ai, days, stops, data) values (?,?,?,?,?,?,?)'),
+    trim: q('delete from past where trip=?1 and at not in (select at from past where trip=?1 order by at desc limit ?2)'), thin: q('delete from past where trip in (select id from trip where owner=?)'), forget: q('delete from past where trip=?'),
     heir: q('select user from member where trip=? order by at limit 1'), give: q('update trip set owner=? where id=?'), wipe: q('delete from money where user=? and mine=1'),
     links: q('select token, role, at, seen from link where trip=?'), link: q('select l.trip, l.role, exists(select 1 from "user" u join blocked b on b.email=u.email where u.id=t.owner) as off from link l join trip t on t.id=l.trip where l.token=?'), addLink: q('insert into link (token, trip, role, at) values (?,?,?,?)'), dropLink: q('delete from link where trip=? and role=?'), seen: q('update link set seen=seen+1 where token=?'),
   };
   const get = (id: string) => s.get.get(id) as Row | undefined, money = makeMoney(db);
   const role = (r: Row | undefined, user: string): Role | null => (!r ? null : r.owner === user ? 'owner' : s.member.get(r.id, user) ? 'edit' : null);
 
-  /** 再放這麼多還放得下嗎。變小的一定可以，不然滿了連刪都刪不掉 */
-  const fits = (user: string, more: number) => more <= 0 || Number(s.room.get(user)!.n) + more <= MAX_ROOM;
+  /** 再放這麼多還放得下嗎。變小的一定可以，不然滿了連刪都刪不掉。放不下就先丟他那些行程之前的樣子 */
+  const spare = (user: string, more: number) => Number(s.room.get(user)!.n) + more <= MAX_ROOM, fits = (user: string, more: number) => more <= 0 || spare(user, more) || (s.thin.run(user).changes > 0 && spare(user, more));
+  /** 動手之前先留一份，改壞了換得回來。請 AI 改的一輪一份；自己改的隔一陣子一份，AI 剛寫好的也先留；整份換掉、清空的一定留（按復原的不算）。一模一樣的只留新的，最上面那份永遠是剛剛被改掉的 */
+  function keep(r: Row, old: Trip, ops: (Op & { k?: string })[], user: string) {
+    const last = s.past.get(r.id) as { at: number; ai: number } | undefined, now = Math.max(Date.now(), (last?.at ?? 0) + 1), round = (op: { k?: string }) => ROUND.exec(op.k ?? '')?.[1];
+    const ai = ops.some(op => { const x = round(op); return x && !` ${r.took}`.includes(` ${x}:`); }), whole = ops.some(op => 'reset' in op && !op.on), hand = ops.some(op => !round(op) && !('set' in op && ['brief', 'doubt', 'theme'].includes(op.set)));
+    if (!old.days.length || !(ai || whole || (hand && (!last || last.ai || now - last.at > GAP)))) return;
+    const data = deflateRawSync(r.data); s.same.run(r.id, data); if (!fits(r.owner, data.length)) return;
+    s.keep.run(r.id, now, user, ai ? 1 : 0, old.days.length, old.days.reduce((n, d) => n + d.slots.length, 0), data); s.trim.run(r.id, PAST);
+  }
 
   // —— 誰正開著哪一份 ——
   const rooms = new Map<string, Set<Seat>>();
@@ -78,7 +93,7 @@ export function makeTrips(db: DB) {
       for (const t of s.mine.all(user) as { id: string; owner: string }[]) {
         const own = t.owner === user, heir = own ? s.heir.get(t.id)?.user : null;
         if (own && !heir) { drop(t.id); s.del.run(t.id); continue; }
-        if (heir) together(db, () => { s.give.run(heir, t.id); s.leave.run(t.id, heir); });
+        if (heir) together(db, () => { s.give.run(heir, t.id); s.leave.run(t.id, heir); s.forget.run(t.id); }); // 之前的樣子是他的，不跟著給
         out(t.id, user);
       }
       s.wipe.run(user);
@@ -87,9 +102,9 @@ export function makeTrips(db: DB) {
     takeout: (user: string) => (s.mine.all(user) as { id: string; owner: string; ownerName: string }[]).map(t => { const { trip, messages } = full(get(t.id)!, user); return { ...(t.owner !== user && { by: t.ownerName }), trip, messages, money: money.pull(t.id, user).rows }; }),
     join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
     /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因。was 是 -1 就是有幾個早就套過了、或套不上。key 是舊版頁面送的，整批一個代號 */
-    write(id: string, ops: (Op & { k?: string })[], cid: string, by: string, key = ''): Wrote | string | null {
-      const good: Op[] = [], w = together(db, (): Wrote | string | null => {
-        const r = get(id); if (!r) return null; let trip = JSON.parse(r.data) as Trip, was = r.rev; const took = new Set(tookOf(r));
+    write(id: string, ops: (Op & { k?: string })[], cid: string, by: Pick<User, 'id' | 'name'>, key = ''): Wrote | string | null {
+      const good: (Op & { k?: string })[] = [], w = together(db, (): Wrote | string | null => {
+        const r = get(id); if (!r) return null; const old = JSON.parse(r.data) as Trip, took = new Set(tookOf(r)); let trip = old, was = r.rev;
         ops.forEach((op, i) => {
           if (!isObj(op)) return; const k = mark(op.k) || mark(key && `${key}:${i}`);
           // 回應在路上掉了，手機會再送一次；開兩個分頁，兩邊都會送。「插入一天」套兩次就多一天，舊的「第 1 天」再套一次會蓋掉新的
@@ -98,10 +113,10 @@ export function makeTrips(db: DB) {
         });
         const last = [...took].slice(-TOOK); if (!good.length) return { rev: r.rev, trip, was, took: last };
         const data = JSON.stringify(trip); if (data.length > MAX_TRIP) return BIG; if (!fits(r.owner, Buffer.byteLength(data) - Buffer.byteLength(r.data))) return FULL;
-        s.put.run(data, Date.now(), last.join(' '), id); return { rev: r.rev + 1, trip, was, took: last };
+        keep(r, old, good, by.id); s.put.run(data, Date.now(), last.join(' '), id); return { rev: r.rev + 1, trip, was, took: last };
       });
       if (!w || typeof w === 'string') return w;
-      if (good.length) tell(id, 'ops', { rev: w.rev, ops: good, by }, cid);
+      if (good.length) tell(id, 'ops', { rev: w.rev, ops: good, by: by.name }, cid);
       return w;
     },
   };
@@ -137,10 +152,14 @@ export function makeTrips(db: DB) {
     app.post('/:id/ops', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c);
       if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400); if (often('edit:' + c.get('me').id, EDITS, 60, b.ops.length)) return c.json({ error: '改太快了，等一下再試' }, 429);
-      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me').name, String(b.key ?? '')); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
+      const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me'), String(b.key ?? '')); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
       // 中間有別人改過，整份給回去讓他對齊
       return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip, took: w.took }) });
     });
+    // 之前的樣子，新的在前面。只給建立的人：裡面可能有他邀人之前拿掉的東西
+    const own = (c: Context<{ Variables: { me: User } }>) => { const m = mine(c); return !m ? lost(c) : m.as === 'owner' ? m.r : c.json({ error: '只有建立行程的人換得回去' }, 403); };
+    app.get('/:id/past', c => { const r = own(c); if (r instanceof Response) return r; const me = c.get('me').id; return c.json({ list: (s.past.all(r.id) as { at: number; ai: number; days: number; stops: number; user: string | null; name: string | null }[]).map(x => ({ at: x.at, by: x.user === me ? '' : x.name ?? '旅伴', ai: !!x.ai, days: x.days, stops: x.stops })) }); });
+    app.get('/:id/past/:at', c => { const r = own(c); if (r instanceof Response) return r; const x = s.old.get(r.id, Number(c.req.param('at')) || 0) as { data: Uint8Array } | undefined; return x ? c.json({ trip: JSON.parse(inflateRawSync(x.data).toString()) }) : c.json({ error: '這一份沒有留著了，挑別的' }, 404); });
     app.put('/:id/chat', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c);
       const data = JSON.stringify({ messages: Array.isArray(b.messages) ? b.messages.slice(-60) : [], chips: Array.isArray(b.chips) ? b.chips.slice(0, 4) : [] }); if (data.length > MAX_BYTES) return c.json({ error: '這份的對話太長，雲端存不下，只留在這台裝置上。' }, 413);

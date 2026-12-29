@@ -5,7 +5,7 @@ import { history, leaked, textOf, unthink, type Msg, type Plain } from '../share
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
-import { check, tidy, Turn, type Day, type Op, type Trip } from '../shared/trip.ts';
+import { check, defer, tidy, Turn, type Day, type Op, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
 import { canSearch, config, hosted } from './config.ts';
 import { quick, reason } from './model.ts';
@@ -34,7 +34,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
   return createUIMessageStream<Msg>({
     onError: e => explain(e),
     execute: async ({ writer }) => {
-      const op = (data: any) => writer.write({ type: 'data-op', data, transient: true });
+      const op = defer(trip, data => writer.write({ type: 'data-op', data, transient: true }));
       let shown = ''; const status = (data: string) => { if (data && data === shown) return; shown = data || shown; writer.write({ type: 'data-status', data, transient: true }); }; // 空的是心跳，照送
       let spoke = false, errored = false, atlas: Checker | undefined; // 這輪有沒有說出半個字、有沒有報過錯；地圖上對過什麼
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
