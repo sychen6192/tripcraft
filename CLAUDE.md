@@ -39,7 +39,9 @@
 - 多一個 `.env` 的設定，`.env.example` 要寫；跟開給外人用有關的，`server/ready.ts` 也要檢查得到。
 - 改資料表：在 `server/db.ts` 的 `STEPS` 後面加一步，不要改舊的。帳號那幾張表是 Better Auth 自己管的。
 - 登入信的連結、數字在瀏覽器測試裡從 `test/mailbox.ts`（假的寄信主機）拿。
-- 同一批 Op 可能會送來兩次（回應掉在路上），靠 `key` 認出來。新增送修改的地方要帶 `key`。
+- 同一個修改可能會送來好幾次：回應掉在路上會再送，兩個分頁也都會送。所以每一個都有自己的代號 `k`，主機照它認，只套一次（`trip.took` 留最近五百個，跟行程寫在同一筆，重開也記得）。新增送修改的地方要經過 `cloud.ts` 的 `edit` 帶上 `k`。
+- 還沒送的修改疊在主機那份上面看，前提是主機真的還沒有它。整天的內容是整個換掉的，舊的再疊一次會蓋掉後來改的，所以主機給整份的時候一定要連 `took` 一起給，收的那邊先扣掉。
+- `k` 會廣播給一起編輯的人，裡面不要放拿得出來就能用的東西（AI 那一輪的代號只放前八個字）。
 - `web/money.ts` 靠 `cloud.ts` 的 `books` 和 `store.ts` 的 `hooks` 掛進同步，只能由它去 import 那兩個，反過來會繞成一圈。
 - 行程、對話、帳、打過的勾，存在這台只走 `store.ts` 的 `stow`。存不下的它會留著再試，畫面最上面也會講；自己呼叫 `ls.set` 的話，滿了就悄悄不見。
 - 同一台會開兩個分頁：行程靠 `store.ts` 的 `heed`，帳靠 `money.ts`，登入登出靠 `cloud.ts`，都是聽 `storage`。AI 的回覆一次只有一個分頁在收，其他的等它（`Workspace.tsx` 的 `wait`），它被關掉就換人接。一份行程分三筆存（行程、對話、寫到哪），就是為了各寫各動過的；多存一種東西，先想另一個分頁會不會把它蓋掉。
@@ -65,4 +67,10 @@
 ```bash
 npm run typecheck && npm test
 npm run build && npm run build:artifact && npm run test:e2e
+```
+
+動到同步（`web/cloud.ts`、`web/store.ts`、`server/trips.ts`）再跑亂數測試，兩台裝置三個分頁一起亂改，抓得到想不到的順序：
+
+```bash
+SEED=1 N=10 npm run test:chaos
 ```

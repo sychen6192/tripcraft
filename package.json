@@ -23,6 +23,7 @@
     "typecheck": "tsc -p .",
     "test": "node --test \"test/*.test.ts\"",
     "test:e2e": "playwright test",
+    "test:chaos": "playwright test chaos",
     "sync:skill": "node scripts/sync-skill.ts",
     "icons": "node scripts/icons.ts"
   },

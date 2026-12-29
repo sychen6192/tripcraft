@@ -12,8 +12,8 @@ test('雲端存滿了：原因一直掛著，修改留在這台；有空間了�
   expect((await cloud(p)).days[0].slots).toHaveLength(3); await p.unroute('**/api/trips/*/ops'); await online(p); await expect(p.locator('.banner')).toHaveCount(0); await stored(p); expect((await cloud(p)).days[0].slots).toHaveLength(2); expect(errors.filter(e => !/413/.test(e))).toEqual([]); await c.close();
 });
 test('送到了、回應掉在路上，又改了別的：兩個都存上去，一個也沒重複', async ({ browser }) => {
-  const { c, p } = await ready(browser), keys: string[] = []; let lost = 0; await p.route('**/api/trips/*/ops', async r => { keys.push(r.request().postDataJSON().key); if (lost++) return r.continue(); await r.fetch(); await r.abort(); });
-  await edit(p, '赤崁樓'); await expect.poll(() => lost).toBe(1); await edit(p, '林百貨'); await online(p); await stored(p); expect(keys[1]).toBe(keys[0]); expect(new Set(keys).size).toBe(2); expect((await cloud(p)).days[0].slots).toHaveLength(1); await expect(cards(p)).toHaveCount(7); await c.close();
+  const { c, p } = await ready(browser), keys: string[][] = []; let lost = 0; await p.route('**/api/trips/*/ops', async r => { keys.push(r.request().postDataJSON().ops.map((o: { k: string }) => o.k)); if (lost++) return r.continue(); await r.fetch(); await r.abort(); });
+  await edit(p, '赤崁樓'); await expect.poll(() => lost).toBe(1); await edit(p, '林百貨'); await online(p); await stored(p); expect(keys[1][0], '再送的時候代號一樣').toBe(keys[0][0]); expect(new Set(keys.flat()).size).toBe(2); expect((await cloud(p)).days[0].slots).toHaveLength(1); await expect(cards(p)).toHaveCount(7); await c.close();
 });
 test('多一天的修改還沒送就關掉：重新打開不會變成兩天，送上去也只多一天', async ({ browser }) => {
   const { c, p } = await ready(browser); await fresh(p); await p.route('**/api/trips/*/ops', r => r.abort()); await patch(p, (r, day) => { const op = { insert: 'day', n: 1, value: { ...day, title: '多出來的' } }; r.trip.days.unshift(op.value); return { ...r, pending: [op] }; }, days[0]);

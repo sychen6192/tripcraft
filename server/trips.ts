@@ -13,7 +13,9 @@ import { makeMoney } from './money.ts';
 
 export type Role = 'owner' | 'edit';
 export type LinkRole = 'view' | 'edit';
-interface Row { id: string; owner: string; rev: number; data: string; at: number }
+interface Row { id: string; owner: string; rev: number; data: string; at: number; took: string }
+/** was 是套之前的版號。took 是這一版裡已經有哪幾個修改：回應掉在路上的，手機靠它知道其實收了，不會再拿舊的蓋一次 */
+interface Wrote { rev: number; trip: Trip; was: number; took: string[] }
 interface Seat { user: User; cid: string; send(event: string, data: unknown): void; close(): void }
 export type Who = (c: Context) => Promise<User | null>;
 
@@ -24,6 +26,8 @@ const MAX_TRIP = MAX_BYTES / 2;
 const MAX_ROOM = 50 * MAX_BYTES;
 /** 一個人最多開著幾個分頁、一分鐘最多存幾次、總共幾個修改、對幾次 */
 const SEATS = 30, SAVES = 300, EDITS = 1000, SYNCS = 30;
+/** 一份行程記得最近幾個套過的修改。手機離線一陣子再送，中間別人改不到這麼多次 */
+const TOOK = 500, tookOf = (r: Row) => r.took.split(' ').filter(Boolean), mark = (k: unknown) => (typeof k === 'string' && /^[\w:-]{1,60}$/.test(k) ? k : '');
 /** 存不下的時候講的話。畫面會一直掛著，直到存得進去 */
 const FULL = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。', BIG = '這份行程太大，雲端存不下，新的修改只留在這台裝置上。';
 const trim = (t: unknown): Trip | null => (isObj(t) && Array.isArray(t.days) && t.days.length <= MOST ? tidy(t as Trip) : null);
@@ -31,7 +35,7 @@ const trim = (t: unknown): Trip | null => (isObj(t) && Array.isArray(t.days) && 
 export function makeTrips(db: DB) {
   const q = (sql: string) => db.prepare(sql);
   const s = {
-    get: q('select * from trip where id=?'), add: q('insert into trip (id, owner, rev, data, at) values (?,?,1,?,?)'), put: q('update trip set rev=rev+1, data=?, at=? where id=?'), del: q('delete from trip where id=?'), count: q('select count(*) n from trip where owner=?'),
+    get: q('select * from trip where id=?'), add: q('insert into trip (id, owner, rev, data, at) values (?,?,1,?,?)'), put: q('update trip set rev=rev+1, data=?, at=?, took=? where id=?'), del: q('delete from trip where id=?'), count: q('select count(*) n from trip where owner=?'),
     mine: q(`select t.id, t.rev, t.at, t.owner, u.name as ownerName, c.at as chatAt, (select count(*) from member m where m.trip=t.id) as others from trip t join "user" u on u.id=t.owner left join chat c on c.trip=t.id and c.user=?1 where t.owner=?1 or t.id in (select trip from member where user=?1)`),
     member: q('select 1 from member where trip=? and user=?'), join: q('insert or ignore into member (trip, user, at) values (?,?,?)'), leave: q('delete from member where trip=? and user=?'),
     people: q(`select u.id, u.name, u.image, 'owner' as role from trip t join "user" u on u.id=t.owner where t.id=?1 union all select u.id, u.name, u.image, 'edit' from member m join "user" u on u.id=m.user where m.trip=?1`),
@@ -47,7 +51,7 @@ export function makeTrips(db: DB) {
   const fits = (user: string, more: number) => more <= 0 || Number(s.room.get(user)!.n) + more <= MAX_ROOM;
 
   // —— 誰正開著哪一份 ——
-  const rooms = new Map<string, Set<Seat>>(), done = new Set<string>();
+  const rooms = new Map<string, Set<Seat>>();
   const tell = (id: string, event: string, data: unknown, but?: string) => rooms.get(id)?.forEach(x => x.cid !== but && x.send(event, data));
   /** 帳本變了：每個人各自拿看得到的那些 */
   const told = (id: string, w: { was: number; n: number } | null, by = '', but?: string) => { if (w && w.n !== w.was) rooms.get(id)?.forEach(x => x.cid !== but && x.send('money', { ...w, by, rows: money.pull(id, x.user.id, w.was).rows })); };
@@ -58,7 +62,7 @@ export function makeTrips(db: DB) {
 
   function full(r: Row, user: string) {
     const c = s.chat.get(r.id, user) as { data: string; at: number } | undefined, talk = c ? JSON.parse(c.data) : { messages: [], chips: [] };
-    return { id: r.id, rev: r.rev, at: r.at, trip: JSON.parse(r.data) as Trip, chatAt: c?.at ?? 0, messages: talk.messages as Msg[], chips: talk.chips as string[], role: role(r, user)! };
+    return { id: r.id, rev: r.rev, at: r.at, trip: JSON.parse(r.data) as Trip, chatAt: c?.at ?? 0, messages: talk.messages as Msg[], chips: talk.chips as string[], role: role(r, user)!, took: tookOf(r) };
   }
   const api = {
     get, role, full, here, tell,
@@ -82,19 +86,21 @@ export function makeTrips(db: DB) {
     /** 給他帶走的：行程、自己跟 AI 的對話、看得到的帳 */
     takeout: (user: string) => (s.mine.all(user) as { id: string; owner: string; ownerName: string }[]).map(t => { const { trip, messages } = full(get(t.id)!, user); return { ...(t.owner !== user && { by: t.ownerName }), trip, messages, money: money.pull(t.id, user).rows }; }),
     join(token: string, user: User): string | null { const r = api.link(token, 'edit'); if (!r) return null; if (r.owner !== user.id) { s.join.run(r.id, user.id, Date.now()); tell(r.id, 'people', here(r.id)); if (money.version(r.id)) told(r.id, money.seat(r.id, [user], user.id)); } return r.id; },
-    /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因 */
-    write(id: string, ops: Op[], cid: string, by: string, key = ''): { rev: number; trip: Trip; was: number } | string | null {
-      // 回應在路上掉了，手機會把同一批再送一次。「插入一天」這種套兩次就多一天，所以認得出來就不再套
-      if (key && done.has(key)) { const r = get(id); return r ? { rev: r.rev, trip: JSON.parse(r.data) as Trip, was: -1 } : null; }
-      const good: Op[] = [], w = together(db, (): { rev: number; trip: Trip; was: number } | string | null => {
-        const r = get(id); if (!r) return null; let trip = JSON.parse(r.data) as Trip;
-        for (const op of ops) { const x = isObj(op) ? applyOp(trip, op) : null; if (x) { trip = x.trip; good.push(op); } }
-        if (!good.length) return { rev: r.rev, trip, was: r.rev };
+    /** 套上一批修改。認不得的那幾個略過，全部都認不得就當作沒這回事。存不下就回原因。was 是 -1 就是有幾個早就套過了。key 是舊版頁面送的，整批一個代號 */
+    write(id: string, ops: (Op & { k?: string })[], cid: string, by: string, key = ''): Wrote | string | null {
+      const good: Op[] = [], w = together(db, (): Wrote | string | null => {
+        const r = get(id); if (!r) return null; let trip = JSON.parse(r.data) as Trip, was = r.rev; const took = new Set(tookOf(r));
+        ops.forEach((op, i) => {
+          if (!isObj(op)) return; const k = mark(op.k) || mark(key && `${key}:${i}`);
+          // 回應在路上掉了，手機會再送一次；開兩個分頁，兩邊都會送。「插入一天」套兩次就多一天，舊的「第 1 天」再套一次會蓋掉新的
+          if (k && took.has(k)) { was = -1; return; } if (k) took.add(k);
+          const x = applyOp(trip, op); if (x) { trip = x.trip; good.push(op); }
+        });
+        const last = [...took].slice(-TOOK); if (!good.length) return { rev: r.rev, trip, was, took: last };
         const data = JSON.stringify(trip); if (data.length > MAX_TRIP) return BIG; if (!fits(r.owner, Buffer.byteLength(data) - Buffer.byteLength(r.data))) return FULL;
-        s.put.run(data, Date.now(), id); return { rev: r.rev + 1, trip, was: r.rev };
+        s.put.run(data, Date.now(), last.join(' '), id); return { rev: r.rev + 1, trip, was, took: last };
       });
       if (!w || typeof w === 'string') return w;
-      if (key) { done.add(key); if (done.size > 2000) done.delete(done.values().next().value!); }
       if (good.length) tell(id, 'ops', { rev: w.rev, ops: good, by }, cid);
       return w;
     },
@@ -133,7 +139,7 @@ export function makeTrips(db: DB) {
       if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400); if (often('edit:' + c.get('me').id, EDITS, 60, b.ops.length)) return c.json({ error: '改太快了，等一下再試' }, 429);
       const w = api.write(m.r.id, b.ops, String(b.cid ?? ''), c.get('me').name, String(b.key ?? '')); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
       // 中間有別人改過，整份給回去讓他對齊
-      return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip }) });
+      return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip, took: w.took }) });
     });
     app.put('/:id/chat', async c => {
       const m = mine(c), b = await body(c); if (!m) return lost(c);

@@ -130,6 +130,10 @@ export class TripView {
     const win = { console, IntersectionObserver: Watch, matchMedia: () => ({ get matches() { return cq.clientWidth >= WIDE; } }), addEventListener: (k: string, f: () => void) => window.addEventListener(k, f, { signal }) };
     runPage(doc, win, { getItem: () => ls.get(key), setItem: (_: string, v: string) => stow(key, v) }, Watch,
       (f: () => void, ms: number) => { const id = setInterval(f, ms); undo.push(() => clearInterval(id)); }, engine.collectPoints,
-      (_: string, p: Point[], opt: object) => { const m = engine.initTravelMap(this.q('#map')!, p, { ...opt, layers: [...engine.pickBaseLayers(p), OSM] }); undo.push(() => { try { m.map.remove(); } catch { /* 載不到圖磚時它自己收掉了 */ } }); return m; });
+      (_: string, p: Point[], opt: { onFail(): void }) => {
+        if (signal.aborted) throw new Error('換頁了'); // 地圖套件還在載，行程就改了：別把舊的畫到新的那一頁上。它自己會接住
+        const layers = [...engine.pickBaseLayers(p), OSM], m = engine.initTravelMap(this.q('#map')!, p, { ...opt, layers, onFail: () => { if (!signal.aborted) opt.onFail(); } });
+        undo.push(() => { layers.length = 0; /* 十秒載不到它會換下一家，收掉之後就不要再換了 */ try { m.map.remove(); } catch { /* 載不到圖磚時它自己收掉了 */ } }); return m;
+      });
   }
 }

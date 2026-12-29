@@ -29,7 +29,9 @@ const STEPS = [`
   // 用掉多少 token；停用的信箱（帳號刪掉了也要記得，不然他馬上又開一個）；算一個人佔多少空間要的索引
   `alter table used add column read integer not null default 0; alter table used add column wrote integer not null default 0;
   create table blocked (email text primary key, at integer not null) without rowid;
-  create index chat_user on chat(user); create index money_user on money(user);`];
+  create index chat_user on chat(user); create index money_user on money(user);`,
+  // 最近套過哪幾個修改，記代號，用空白隔開。跟行程寫在同一筆，主機重開了也認得出重送的
+  `alter table trip add column took text not null default '';`];
 
 /** dir 給 ':memory:' 就只放在記憶體，測試用 */
 export function openDB(dir: string): DB {

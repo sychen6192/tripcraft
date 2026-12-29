@@ -84,12 +84,22 @@ test('一起改：依到達順序套用，落後的人拿到整份，開著的�
   const b = await call(mei, 'POST', '/api/trips/trip-co/ops', { base: 1, cid: 'mei', ops: [{ set: 'day', n: 2, value: { ...day(1), theme: '小美改的' } }, { nonsense: 1 }] });
   assert.equal(b.json.rev, 3); assert.equal(b.json.trip.title, '台南慢慢走', '小美落後一版，要拿到小明的修改'); assert.equal(b.json.trip.days[1].theme, '小美改的');
   assert.equal((await call(mei, 'POST', '/api/trips/trip-co/ops', { base: 3, ops: [{ nonsense: 1 }] })).json.rev, 3, '認不得的修改不算一版');
-  const twice = { base: 3, key: 'k1', ops: [{ insert: 'day', n: 1, value: day(0) }] }; await call(ming, 'POST', '/api/trips/trip-co/ops', twice); assert.equal((await call(ming, 'POST', '/api/trips/trip-co/ops', twice)).json.trip.days.length, 4, '同一批重送不會多插一天');
+  const twice = { base: 3, key: 'k1', ops: [{ insert: 'day', n: 1, value: day(0) }] }; await call(ming, 'POST', '/api/trips/trip-co/ops', twice); assert.equal((await call(ming, 'POST', '/api/trips/trip-co/ops', twice)).json.trip.days.length, 4, '舊版頁面整批一個代號，重送不會多插一天');
   // 共編的人不能刪掉別人的行程，只是自己離開；主人可以把人移除
   assert.equal((await call(mei, 'DELETE', '/api/trips/trip-co/people/x')).status, 403); await call(mei, 'DELETE', '/api/trips/trip-co'); await until('event: gone');
   assert.equal((await call(ming, 'GET', '/api/trips/trip-co')).status, 200); assert.equal((await call(mei, 'GET', '/api/trips/trip-co')).status, 404);
   await call(mei, 'POST', '/api/join/' + token); const id = (await call(mei, 'GET', '/api/me')).json.user.id; assert.equal((await call(ming, 'DELETE', '/api/trips/trip-co/people/' + id)).json.people.length, 1); assert.equal((await call(mei, 'GET', '/api/trips/trip-co')).status, 404);
   await call(ming, 'DELETE', '/api/trips/trip-co/share/edit'); assert.equal((await call(mei, 'POST', '/api/join/' + token)).status, 404, '收回之後就不能再加入');
+});
+test('同一個修改送幾次都只套一次：換一批送、主機重開都認得；舊的再送一次，蓋不掉後來改的', async () => {
+  const me = await signUp('阿重'), url = '/api/trips/trip-twice', send = (...ops: object[]) => call(me, 'POST', url + '/ops', { base: 1, cid: 'a', ops }); await call(me, 'PUT', url, { trip: sample() });
+  const plus = { insert: 'day', n: 4, value: day(0), k: 'k-plus' }, old = { set: 'day', n: 1, value: { ...day(0), theme: '先改的' }, k: 'k-old' }, late = { ...old, value: { ...day(0), theme: '後改的' }, k: 'k-late' };
+  assert.deepEqual((await send(old)).json, { rev: 2 }); await send(late, plus); const r = (await send(old, plus, { set: 'title', value: '換個名字', k: 'k-title' })).json;
+  assert.deepEqual([r.rev, r.trip.title, r.trip.days.length, r.trip.days[0].theme], [4, '換個名字', 4, '後改的'], '套過的略過，沒套過的照套，整份給回去對齊'); assert.deepEqual(r.trip && r.took, ['k-old', 'k-late', 'k-plus', 'k-title'], '整份裡已經有哪些也一起講'); assert.deepEqual((await call(me, 'GET', url)).json.took, r.took); assert.equal((await send(old, plus)).json.rev, 4, '全都套過了就不算一版');
+  const { makeTrips } = await import('../server/trips.ts'), again = makeTrips(db), write = (...ops: object[]) => again.write('trip-twice', ops as Op[], 'b', '阿重') as { rev: number; trip: { title: string; days: unknown[] } };
+  assert.equal(write(plus).trip.days.length, 4, '主機重開過也認得');
+  for (let i = 0; i < 6; i++) write(...Array.from({ length: 100 }, (_, j) => ({ set: 'title', value: `第 ${i * 100 + j} 版`, k: `t${i}-${j}` }))); const took = again.get('trip-twice')!.took.split(' '); assert.deepEqual([took.length, took.at(-1)], [500, 't5-99'], '只留最近的，不會越長越大');
+  assert.equal(write({ set: 'title', value: '一', k: '有 空白' }, { set: 'title', value: '二', k: { a: 1 } }).trip.title, '二', '代號亂寫的當作沒有');
 });
 test('拿邀請連結的人不用註冊碼', async () => {
   const ming = await signUp('小明'); await call(ming, 'PUT', '/api/trips/trip-inv', { trip: sample() }); const { links } = (await call(ming, 'POST', '/api/trips/trip-inv/share', { role: 'edit' })).json;

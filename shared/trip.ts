@@ -17,6 +17,8 @@ export type Op =
   | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown }
   | { chips: string[] }
   | { /** 不是改行程：使用者在講帳，把原話轉給 money-talk.ts */ ledger: string };
+/** 要送上雲端的修改。k 是它的代號：回應掉在路上再送一次、兩個分頁都送，主機照代號認，同一個只套一次 */
+export type Edit = Op & { k: string };
 
 export const SECTIONS = ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips', 'disclaimer'] as const;
 /** 可以單獨改的欄位，和它給使用者看的名字；空字串是改了也不用講 */

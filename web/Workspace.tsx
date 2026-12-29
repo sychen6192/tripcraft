@@ -4,7 +4,7 @@ import { amend, asking, gist, hear as listen, known, lack, merge, need, propose,
 import { askOf, didOf, slim, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
-import { applyOp, tidy, todayISO, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { AskCard } from './Ask.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
@@ -38,7 +38,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const [pop, setPop] = useState<Pop>(''), [draft, setDraft] = useState(p.draft ?? ''), [pick, setPick] = useState<string | null>(null), [focusKey, setFocus] = useState(0), [form, setForm] = useState<Heard>(p.form ?? {}), /** 另一個分頁正在請 AI 改這一份 */ [apart, setApart] = useState(false);
 
   // 串流的回呼要讀寫「現在」的行程，不能等 React 重畫，所以真正的狀態放在 ref，畫面跟著它走
-  const id = useRef(p.rec.example ? newId() : p.rec.id), live = useRef(trip), touched = useRef(new Set<string>(p.rec.run?.did)), undo = useRef(new Map<string, { trip: Trip | null; example: boolean }>()), before = useRef<{ trip: Trip | null; example: boolean }>(p.rec.run?.before ?? { trip, example });
+  const id = useRef(p.rec.example ? newId() : p.rec.id), live = useRef(trip), touched = useRef(new Set<string>(p.rec.run?.did)), undo = useRef(new Map<string, { trip: Trip | null; example: boolean }>()), before = useRef<{ trip: Trip | null; example: boolean }>(p.rec.run?.before ?? { trip, example }), /** AI 在寫的時候別人也改了 */ mixed = useRef(false);
   // 主機正在寫的那一輪。每套用一個修改就記一次，頁面被關掉再打開也接得回去
   const run = useRef<Run | null>(p.rec.run ?? null), away = useRef(false), free = useRef<(() => void) | null>(null);
   // 改既有的行程時帶使用者看改了哪裡：有動到某一天就看那天，沒有才看其他區塊。第一次排不捲，讓他從頭看
@@ -73,7 +73,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       const r = applyOp(live.current, d.data); if (!r) return mark();
       if (r.expect) { setExpect(r.expect); if (run.current) run.current.expect = r.expect; }
       if (r.label) touched.current.add(r.label);
-      setExample(false); state.current.example = false; setTrip(r.trip); link.current?.push(d.data); mark();
+      setExample(false); state.current.example = false; setTrip(r.trip); link.current?.push(d.data, run.current ? `${run.current.id.slice(0, 8)}:${run.current.n}` : undefined); /* 代號會給一起編輯的人看到，不能放整個：沒登入時開始的那一輪，拿得出來就能看、能停 */ mark();
       const b = look.current.fresh ? null : blockOf(d.data);
       if (b && look.current.at?.sel !== '.day') { look.current.at = b; if (b.sel === '.day') lookAt(b); }
     },
@@ -87,7 +87,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
         messages = messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-cost'), { type: 'data-cost' as const, data: n.says.join('\n') }] } : m)); chat.setMessages(messages);
       }
       if (props.current.hidden) setTimeout(() => props.current.onDone(id.current, !isError)); if (!touched.current.size) { save(messages); return; }
-      undo.current.set(message.id, before.current);
+      if (!mixed.current) undo.current.set(message.id, before.current); // 混著別人改的，退回去會連別人的一起退掉
       // 中途停止或斷線時伺服器來不及寫摘要，用畫面這邊記到的補上
       const ms = didOf(message) ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts, { type: 'data-did' as const, data: [...touched.current].join('、') }] } : m));
       if (ms !== messages) chat.setMessages(ms);
@@ -102,13 +102,15 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   // 一起編輯：別人的修改進來就換上，復原紀錄作廢，免得把別人的也一起退掉
   const link = useRef<Live | null>(null), { me: self } = useCloud(), me = self?.id, [people, setPeople] = useState<Person[]>([]), [other, setOther] = useState(''), past = useRef<Trip[]>([]), [steps, setSteps] = useState(0), told = useRef(0);
   const hear = useRef<Hear>(null!); hear.current = {
-    trip: (t, by) => { setTrip(t); if (!by) return; undo.current.clear(); past.current = []; setSteps(0); setDot(true); if (Date.now() - told.current > 4000) p.toast(`${by}改了行程`); told.current = Date.now(); },
+    trip: (t, by) => { setTrip(t); mixed.current = true; undo.current.clear(); past.current = []; setSteps(0); setDot(true); if (!by) return; if (Date.now() - told.current > 4000) p.toast(`${by}改了行程`); told.current = Date.now(); },
     chat: (m, c) => { if (busy) return; chat.setMessages(m); setChips(c); }, people: setPeople, busy: setOther, gone: () => p.onGone(),
     money: (by, raw) => { const c = raw.map(clean).find(r => r?.k === 'cost'); if (!c || c.k !== 'cost' || c.mine) return; if (tab !== 'money') setCoin(true); if (Date.now() - told.current > 4000) p.toast(`${by}記了「${c.name}」`); told.current = Date.now(); },
   };
   useEffect(() => {
-    if (__ARTIFACT__) return; const h = hear, l = (link.current = new Live({ ...(store.get(id.current) ?? p.rec), id: id.current, trip: live.current }, { trip: (t, by) => h.current.trip(t, by), chat: (m, c) => h.current.chat(m, c), people: x => h.current.people(x), busy: x => h.current.busy(x), gone: () => h.current.gone(), money: (by, rows) => h.current.money(by, rows) }));
-    const r = store.get(id.current); if (me && r && !r.rev && !r.run) void l.saved(r);
+    if (__ARTIFACT__) return; const h = hear, r = store.get(id.current), now = r?.rev && r.trip ? tidy(structuredClone(r.trip)) : live.current;
+    if (JSON.stringify(now) !== JSON.stringify(live.current)) setTrip(now); // 打開的這一瞬間，旁邊的分頁又改了：行程和還沒送的要拿同一刻的
+    const l = (link.current = new Live({ ...(r ?? p.rec), id: id.current, trip: now }, { trip: (t, by) => h.current.trip(t, by), chat: (m, c) => h.current.chat(m, c), people: x => h.current.people(x), busy: x => h.current.busy(x), gone: () => h.current.gone(), money: (by, rows) => h.current.money(by, rows) }));
+    if (me && r && !r.rev && !r.run) void l.saved(r);
     return () => { l.close(); link.current = null; setPeople([]); setOther(''); };
   }, [me]);
   // 同一台開兩個分頁，開著同一份：另一邊改了就換上。另一邊正在請 AI 改的話先等它，它要是被關掉了，換這邊接著收
@@ -117,13 +119,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     if (theirs.current === run) return; theirs.current = run; setApart(true); const { signal } = shut.current;
     void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
   };
-  const same = useRef((_talk: boolean) => {}); same.current = talk => {
+  const same = useRef((_talk: boolean, _theirs: Edit[]) => {}); same.current = (talk, theirs) => {
     if (run.current || away.current) return; const r = store.get(id.current); if (!r) return p.onGone('這份行程在另一個分頁刪掉了'); if (r.run) wait(r.run.id);
-    const l = link.current; if (r.rev && l?.rev) return void (talk && l.talked(r.messages, r.chips)); if (r.rev) void l?.join(r); // 上了雲端的，行程由主機廣播
+    const l = link.current; if (r.rev && l?.rev) { l.adopt(theirs); return void (talk && l.talked(r.messages, r.chips)); } if (r.rev) void l?.join(r);
     chat.setMessages(r.messages); setChips(r.chips); unbook.current.clear(); setCut(false); if (JSON.stringify(r.trip) === JSON.stringify(live.current)) return; // 只是多聊了幾句，復原留著
     setTrip(r.trip); undo.current.clear(); past.current = []; setSteps(0); setDot(true);
   };
-  useEffect(() => { const off = __ARTIFACT__ ? undefined : heed((x, talk) => { if (x === id.current) same.current(talk); }); return () => { off?.(); shut.current.abort(); }; }, []);
+  useEffect(() => { const off = __ARTIFACT__ ? undefined : heed((x, talk, theirs) => { if (x === id.current) same.current(talk, theirs); }); return () => { off?.(); shut.current.abort(); }; }, []);
   const undoBook = (mid: string) => {
     const back = unbook.current.get(mid); if (!back) return; unbook.current.delete(mid);
     put(id.current, ...[...back].reverse().map(([k, old]): Row | Gone => old ?? { id: k, gone: true })); p.toast('已復原');
@@ -132,7 +134,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   /** 按停止：叫主機也停下來 */
   const stop = () => { if (run.current && !__ARTIFACT__) halt(run.current.id); void chat.stop(); };
   /** was 是動手之前的樣子，復原會回到這裡 */
-  const begin = (was = live.current) => { noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example }; touched.current = new Set(); look.current.fresh = !live.current?.days.length; look.current.at = null; setChips([]); setDot(false); setCut(false);
+  const begin = (was = live.current) => { noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example }; mixed.current = false; touched.current = new Set(); look.current.fresh = !live.current?.days.length; look.current.at = null; setChips([]); setDot(false); setCut(false);
     const expect = look.current.fresh ? live.current?.brief?.days ?? 0 : 0; setExpect(expect);
     const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id).then(f => { free.current = f; });
   };
@@ -162,7 +164,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   useEffect(() => {
     if (started.current) return; const r = run.current; if (p.first) { started.current = true; send(p.first); }
     else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
-    else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; wait(r.id); return same.current(true); } free.current = f; void chat.resumeStream(); }); }
+    else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; wait(r.id); return same.current(true, []); } free.current = f; void chat.resumeStream(); }); }
     else if (last?.role === 'user') setCut(true); // 上次最後一句沒寫成
   }, []);
   const leave = () => { if (away.current) return; away.current = !__ARTIFACT__; free.current?.(); void chat.stop(); };

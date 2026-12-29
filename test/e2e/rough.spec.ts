@@ -1,6 +1,6 @@
 // 不順的時候：匯入壞掉的檔案、開兩個分頁、登入過期、主機剛好壞掉、沒有網路、次數用完、這台存不下
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { again, ask, cards, cloud, device, done, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signUp, stored, tab, trip } from './helpers.ts';
+import { again, ask, cards, cloud, device, done, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, stored, tab, trip } from './helpers.ts';
 
 const put = (p: Page, x: unknown) => p.locator('#file').setInputFiles({ name: 'trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) });
 const list = (p: Page) => p.locator('#list .open'), sums = (p: Page) => p.locator('.sums'), note = (p: Page) => p.locator('.sheet .lead'), shut = (p: Page) => p.getByRole('button', { name: '取消' }).click();
@@ -64,6 +64,29 @@ test('第一次上傳失敗，等它再試的時候又加了一天：只會多�
 test('登入了、開兩個分頁，正在改的那一頁還沒把修改送出去就被關掉：另一頁接著收，那個修改也在', async ({ browser }) => {
   const { c, p } = await ready(browser), q = await beside(c, p); await expect(q.locator('.day')).toHaveCount(3); await p.bringToFront(); await p.route('**/ops', r => r.abort()); await tab(p, '對話'); await ask(p, '再加一天'); await expect.poll(() => p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:run:') && JSON.parse(localStorage[k]).n === 1))).toBe(true); await p.close();
   await expect(q.locator('.banner')).toHaveCount(0); await idle(q); await expect(q.locator('.day')).toHaveCount(4); await stored(q); await expect.poll(() => above(q)).toBe('3/3/3/1，6 句'); await q.reload(); await tab(q, '行程'); await expect(cards(q)).toHaveCount(10); await c.close();
+});
+test('開兩個分頁，修改卡在路上的時候旁邊那頁重新整理：兩邊都會送，主機只算一次，舊的也不會蓋掉新的', async ({ browser }) => {
+  const { c, p } = await ready(browser), q = await beside(c, p); await p.route('**/ops', r => r.abort()); await p.bringToFront(); await edit(p, '赤崁樓'); await tab(p, '對話'); await ask(p, '再加一天'); await idle(p); await q.bringToFront(); await q.reload(); await expect.poll(() => above(q)).toBe('2/3/3/1，6 句');
+  await p.bringToFront(); await tab(p, '行程'); await expect(p.locator('.day')).toHaveCount(4); await edit(p, '林百貨'); await p.unroute('**/ops'); await p.evaluate(() => dispatchEvent(new Event('online'))); await stored(p); expect(await above(p)).toBe('1/3/3/1，6 句'); for (const x of [p, q]) { await x.bringToFront(); await tab(x, '行程'); await expect(x.locator('.day')).toHaveCount(4); await expect(cards(x)).toHaveCount(8); } await c.close();
+});
+test('沒有網路、開兩個分頁：一邊改了，另一邊馬上看得到；改的那頁關掉，連上之後另一頁幫它補上去', async ({ browser }) => {
+  const { c, p } = await ready(browser), q = await beside(c, p); await expect(cards(q)).toHaveCount(9); await p.bringToFront(); await c.setOffline(true); await edit(p, '赤崁樓'); await expect(cards(q)).toHaveCount(8); await p.close(); await q.bringToFront(); await edit(q, '林百貨'); await c.setOffline(false); await stored(q); await expect.poll(() => above(q)).toBe('1/3/3，4 句'); await c.close();
+});
+test('主機收了、還沒回答，分頁就被手機關掉：再打開會再送一次，也不會多一天', async ({ browser }) => {
+  const { c, p } = await ready(browser); let took = false; await p.route('**/ops', async r => { if (took || !r.request().postData()!.includes('"insert"')) return r.continue(); await r.fetch(); took = true; }); // 加一天的那次，回答永遠到不了
+  await tab(p, '對話'); await ask(p, '再加一天'); await idle(p); await expect.poll(() => took).toBe(true); const url = p.url(), q = await c.newPage(); await p.close(); await quiet(q); await q.goto(url); await stored(q); await expect.poll(() => above(q)).toBe('3/3/3/1，6 句'); await tab(q, '行程'); await expect(q.locator('.day')).toHaveCount(4); await c.close();
+});
+test('同一刻別台也改了：兩邊的都在，「復原」收起來，不然會把別台的一起退掉', async ({ browser }) => {
+  const { c, p, email } = await ready(browser), b = await device(browser); await signIn(b.p, email); await b.p.goto(p.url()); await b.p.reload(); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9); let go = () => {}; const hold = new Promise<void>(ok => { go = ok; }); await p.route('**/ops', async r => { await hold; await r.continue(); });
+  await p.getByRole('button', { name: '自己排' }).first().click(); await p.getByRole('button', { name: '拿掉「赤崁樓」' }).click(); const undo = p.locator('dialog.sheet').getByRole('button', { name: '復原' }); await expect(undo).toBeEnabled();
+  await b.p.getByRole('button', { name: '自己排' }).nth(1).click(); await b.p.getByRole('button', { name: `拿掉「${trip.days[1].slots[0].name}」` }).click(); await stored(b.p); go(); await expect(undo).toBeDisabled(); await stored(p); await p.getByRole('button', { name: '完成' }).click(); await expect(cards(p)).toHaveCount(7); expect((await cloud(p)).days.map(d => d.slots.length)).toEqual([2, 2, 3]); await c.close(); await b.c.close();
+});
+test('回應掉在路上，別台又接著改同一天：拿回來的整份裡已經有我改的，不會再拿舊的蓋一次', async ({ browser }) => {
+  const { c, p, email } = await ready(browser), b = await device(browser); await signIn(b.p, email); await b.p.goto(p.url()); await b.p.reload(); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9); let n = 0; await p.route('**/ops', async r => { if (!n++) await r.fetch(); await r.abort(); }); // 第一次主機收了，之後都送不到
+  await edit(p, '赤崁樓'); await expect(cards(b.p)).toHaveCount(8); await edit(b.p, '林百貨'); await expect(cards(p)).toHaveCount(7); await stored(p); await p.unroute('**/ops'); await edit(p, trip.days[0].slots[2].name); await stored(p); expect((await cloud(p)).days.map(d => d.slots.length)).toEqual([0, 3, 3]); await c.close(); await b.c.close();
+});
+test('底圖還沒載到就改了行程：舊的地圖收乾淨，十秒後不會又跑出來報錯，新的照樣載得進來', async ({ browser }) => {
+  const { c, p, errors } = await ready(browser), map = p.locator('.leaflet-container'); await p.route(/wmts\.nlsc\.gov\.tw/, () => {}); await p.clock.install(); await edit(p, '赤崁樓'); await expect(cards(p)).toHaveCount(8); await expect(() => p.locator('.map-wrap').scrollIntoViewIfNeeded({ timeout: 500 })).toPass(); await expect(map).toHaveCount(1); await edit(p, '林百貨'); await expect(cards(p)).toHaveCount(7); await expect(map).toHaveCount(1); await p.clock.fastForward(11_000); await expect(p.locator('.map-wrap.is-live')).toHaveCount(1); expect(errors).toEqual([]); await c.close();
 });
 test('第一次上傳還沒傳完就把行程刪掉：雲端也不會留一份，過一會兒又跑回來', async ({ browser }) => {
   const { c, p } = await device(browser); await signUp(p, '小明'); let go = () => {}; const slow = new Promise<void>(ok => { go = ok; }); await p.route(/\/api\/trips\/\w+$/, async r => { if (r.request().method() === 'PUT') await slow; await r.continue(); });
