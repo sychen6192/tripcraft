@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { enter, leave, mailMe, rename, sent, social, useCloud, type Failed, type Me, type Person } from './cloud.ts';
-import { Sheet } from './Sheet.tsx';
-import { Bad, wrong, type Say } from './ui.tsx';
+import { enter, erase, leave, mailMe, rename, sent, social, useCloud, type Failed, type Me, type Person } from './cloud.ts';
+import { Drop, Sheet } from './Sheet.tsx';
+import { useStore } from './store.ts';
+import { Bad, Icon, wrong, type Say } from './ui.tsx';
 
 /** 頭像。bare：旁邊已經寫了名字，不用再唸一次 */
 export const Face = ({ who, bare }: { who: Person; bare?: boolean }) => <span className="face" {...(bare ? { 'aria-hidden': true } : { title: who.name, 'aria-label': who.name, role: 'img' })}>{who.image && /^https:/.test(who.image) ? <img src={who.image} alt="" referrerPolicy="no-referrer" /> : [...who.name][0]?.toUpperCase()}</span>;
@@ -33,16 +34,20 @@ export function Login(p: { why?: string; invite?: string; bad?: string; onClose(
       <button className="btn main" disabled={busy}>{busy ? '寄送中' : '寄登入連結給我'}</button>
     </form> : <><Bad id="lg-no" say={bad} />{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理的人給你登入連結。</p>}</>}
     {(['google', 'line'] as const).map(w => conf?.[w] && <button key={w} className="btn" type="button" onClick={() => void run(() => social(w, p.invite ?? f.code))}>用 {w === 'line' ? 'LINE' : 'Google'} 登入</button>)}
+    <p className="hint">登入就是同意<a href="./terms">使用條款</a>和<a href="./privacy">隱私權說明</a>。</p>
   </Sheet>;
 }
 
-/** 帳號面板裡的東西：我是誰、改名字、登出。名字改完離開那一格就算數 */
+/** 帳號面板裡的東西：我是誰、改名字、帶走資料、刪帳號、登出。名字改完離開那一格就算數 */
 export function Account(p: { me: Me; toast: Say; onOut(): void }) {
-  const { auto } = useCloud(), { me } = p, [name, setName] = useState(me.name), [bad, setBad] = useState(''), saved = useRef(me.name);
+  const { auto } = useCloud(), { list } = useStore(), { me } = p, [name, setName] = useState(me.name), [bad, setBad] = useState(''), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [stay, setStay] = useState(''), saved = useRef(me.name), own = list.filter(r => r.rev && !r.by), shared = own.filter(r => r.others).length;
   const save = async () => { const v = name.trim(); if (!v || v === saved.current) return setName(saved.current); try { await rename(v); saved.current = v; setBad(''); p.toast('名字改好了'); } catch (x) { setBad((x as Error).message); } };
+  const gone = async () => { setStay(''); setBusy(true); try { await erase(); p.onOut(); p.toast('帳號刪掉了'); } catch (x) { setStay((x as Error).message); setBusy(false); setSure(false); } };
   return <div className="form acct">
     <div className="rows"><div className="who"><Face who={me} bare /><span><b>{me.name}</b><small>{me.email.endsWith('@line.invalid') ? '用 LINE 登入' : me.email}</small></span></div></div>
     <div><div className="rows"><label className="fr"><span>名字</span><input maxLength={40} autoComplete="nickname" enterKeyHint="done" value={name} onChange={e => { setName(e.target.value); setBad(''); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} onBlur={() => void save()} /></label></div>{bad && <p className="bad" role="alert">{bad}</p>}</div>
+    <div><div className="rows"><a className="open do" href="./api/me/data" download><Icon n="down" /><span className="t">下載我的資料</span></a><button className="open no" type="button" onClick={() => setSure(true)}><Icon n="x" /><span className="t">刪除帳號</span></button></div>{stay && <p className="bad" role="alert">{stay}</p>}</div>
     {auto ? <p className="hint">Tailscale 自動登入</p> : <div className="rows"><button className="open del" type="button" onClick={() => { p.onOut(); void leave().then(() => p.toast('登出了。再登入，行程就會回來')); }}>登出</button></div>}
+    {sure && <Drop say="刪除帳號？" no="取消" yes={busy ? '刪除中' : '刪除'} busy={busy} onNo={() => setSure(false)} onYes={() => void gone()}>{own.length > shared && `${own.length - shared} 份行程、`}跟 AI 的對話、自己的帳都會刪掉，救不回來。{shared > 0 && `跟別人一起編的 ${shared} 份會留給他們。`}{auto && '下次從 Tailscale 打開，會再開一個新的帳號。'}</Drop>}
   </div>;
 }

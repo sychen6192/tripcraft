@@ -8,14 +8,14 @@ import { TripView, type Section } from './trip-view.ts';
 import { calm, Empty, Icon, type Say } from './ui.tsx';
 
 export type Focus = { sel: string; i: number; at: number };
-export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; onPop(x: Pop): void; toast: Say }) {
+export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; onPop(x: Pop): void; toast: Say }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), nav = useRef<HTMLElement>(null), [sections, setSections] = useState<Section[]>([]), [at, setAt] = useState(''), /** 大標題還看得到，標題列就先不寫名稱，跟系統的大標題一樣 */ [big, setBig] = useState(true);
   const latest = useRef(p); latest.current = p;
-  const { clash, lack } = useMemo(() => verdict(trip), [trip]), has = !!trip?.days.length;
+  const { clash, lack, doubt } = useMemo(() => verdict(trip), [trip]), has = !!trip?.days.length;
   const ics = async () => { const t = latest.current.trip, s = t && engine.buildICS(t), m = s ? await saveFile(fileName(t) + '.ics', s) : '行程裡還沒有時間'; if (m) p.toast(m); };
   useEffect(() => { view.current = new TripView(host.current!); }, []);
   useEffect(() => {
-    if (!trip) view.current!.clear(); else view.current!.render(trip, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onLook: () => latest.current.onPop('look'), onIcs: p.canSave ? () => void ics() : null });
+    if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onIcs: p.canSave ? () => void ics() : null });
     const list = trip?.days.length ? view.current!.sections() : []; setSections(list); setAt(view.current!.at(list)); setBig(!view.current!.passed('.hero__title'));
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave]);
   // 藏著的時候量不到位置，切過來再對一次現在讀到哪
@@ -31,7 +31,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   return <section className="trip" id="p-trip" role="tabpanel" aria-label="行程" data-big={trip && big ? '' : undefined}>
     {has && <div className="bar">
       <nav className="jump" ref={nav} aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" aria-current={s.sel === at ? 'true' : undefined} onClick={() => view.current?.go(s.sel)}>{s.label}{s.today && <small>今天</small>}</button>)}</nav>
-      {!p.busy && <button type="button" className={'act ' + (clash.length ? 'err' : lack.length ? '' : 'ok')} aria-haspopup="dialog" onClick={() => p.onPop('check')}><Icon n={clash.length + lack.length ? 'warn' : 'check'} /><span className="t">{clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : '沒有衝突'}</span></button>}
+      {!p.busy && <button type="button" className={'act ' + (clash.length ? 'err' : lack.length + doubt.length ? '' : 'ok')} aria-haspopup="dialog" onClick={() => p.onPop('check')}><Icon n={clash.length + lack.length + doubt.length ? 'warn' : 'check'} /><span className="t">{clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : doubt.length ? `${doubt.length} 處查不到` : '沒有衝突'}</span></button>}
     </div>}
     <div className="scroll-y" onScroll={follow}><div ref={host} />{p.busy ? !trip && <Empty icon="trip" title="正在排">排好一天就出現一天。</Empty> : !has && <Empty icon="trip" title="還沒有行程">排好會放在這裡。</Empty>}</div>
   </section>;

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { dated } from '../shared/ask.ts';
 import { BASE, cash, CATS, costs, CUR, curName, curOf, divide, guess, hints, nameOf, nowAt, people, rateRow, rateText, whenText, type Cat, type Cost, type Row, type Who } from '../shared/money.ts';
 import { todayISO, validISO, type Trip } from '../shared/trip.ts';
 import { fillRates, newCard, put, rateFor } from './money.ts';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Icon, Pick, Toggle, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Icon, Pick, PickWhen, Toggle, wrong, type Say } from './ui.tsx';
 
 /** 「12,600」「１２６００」都收 */
 export const toNum = (s: string) => { const v = Number(s.normalize('NFKC').replace(/[,\s]/g, '')); return s.trim() && isFinite(v) && v > 0 ? v : 0; };
@@ -49,7 +50,7 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
     <div><div className="rows">
       <label className="fr"><span>項目</span><input value={name} maxLength={60} autoComplete="off" enterKeyHint="done" placeholder="買了什麼" onFocus={e => e.target.select()} onChange={e => { setName(e.target.value); if (!picked) setCat(null); }} /></label>
       <Pick label="分類" text={<><Icon n={kind} />{CATS[kind]}</>} value={kind} onChange={e => { setCat(e.target.value as Cat); setPicked(true); }}>{(Object.keys(CATS) as Cat[]).map(k => <option key={k} value={k}>{CATS[k]}</option>)}</Pick>
-      <label className="fr"><span>哪一天{validISO(date) && <small>{whenText(p.trip, date).split('　').slice(0, -1).join('')}</small>}</span><input type="date" data-at="date" value={date} onChange={e => { setDate(e.target.value); ok(); }} {...wrong('sp-date', say('date'))} /></label>
+      <PickWhen label={<>哪一天{validISO(date) && <small>{whenText(p.trip, date).split('　').slice(0, -1).join('')}</small>}</>} text={validISO(date) ? dated(date, todayISO()) : '挑日期'} data-at="date" value={date} onChange={e => { setDate(e.target.value); ok(); }} {...wrong('sp-date', say('date'))} />
     </div><Bad id="sp-date" say={say('date')} />
       {list.length > 0 && <div className="chips" role="group" aria-label="從行程帶入">{list.map(h => <button key={h.name} type="button" onClick={() => { setName(h.name); setCat(h.cat); }}>{h.name}</button>)}</div>}</div>
     {!group ? <div className="rows"><AddWho label="跟別人一起分" rows={rows} onAdd={add} /></div> : <>

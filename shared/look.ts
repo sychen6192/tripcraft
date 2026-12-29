@@ -16,4 +16,4 @@ export function dress(template: string, look: string): string {
   return template.replace(/<style>([\s\S]*?)<\/style>/, (_, css: string) => `<style>${bigger(css)}</style>`).replace('</style>\n</head>', () => `</style>\n<style>\n${ROOT}${withFallback(bigger(look))}</style>\n</head>`);
 }
 /** 分享頁、匯出檔自己是整頁，1rem 要自己設成系統的內文大小。app 裡面是外殼的 styles.css 在管 */
-const ROOT = 'html { font-size: 106.25%; }\n@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }\n';
+export const ROOT = 'html { font-size: 106.25%; }\n@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }\n';

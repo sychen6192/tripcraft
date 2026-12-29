@@ -6,7 +6,7 @@ import { todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
 import { ls, PAGE_KEY } from './store.ts';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 改日期、換顏色 */ onLook(): void; onIcs: (() => void) | null }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 const EXTRA = `
@@ -24,6 +24,7 @@ const EXTRA = `
 .flash{border-radius:var(--radius);animation:flash 1.8s ease-out}
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
+.unsure{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}.unsure .badge{margin:0}.unsure .ed{background:none;padding-inline:0}
 .soon{margin-top:20px;padding:16px;border-radius:var(--radius);background:var(--bg-card);color:var(--text-dim);font-weight:600}
 .eg{margin-top:18px;color:var(--text-dim);font-size:15px}
 .broken{padding:24px 16px}`;
@@ -37,12 +38,14 @@ const LOOK = scope(withFallback(bigger(look)).replace(/html\[data-theme\]/g, ':h
 const WIDE = 1024; // 樣板切成左右兩欄的寬度
 
 // skill 挑的圖磚載不到（或那一帶要向量圖，這裡沒帶）時的退路
-const OSM = { id: 'osm', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' };
+const OSM = { id: 'osm', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }, FREE = OSM.attribution;
+/** 主機換了別家的圖磚，見 .env.example 的 TILES_URL */
+export function tilesFrom(t: { url: string; credit: string }) { const b = document.createElement('b'); b.textContent = t.credit; OSM.url = t.url; OSM.attribution = t.credit ? `© ${b.innerHTML} ${FREE}` : FREE; }
 
 const make = (tag: string, cls: string, text = '', click?: () => void) => { const n = document.createElement(tag); n.className = cls; n.textContent = text; if (tag === 'button') (n as HTMLButtonElement).type = 'button'; if (click) n.addEventListener('click', click); return n; };
 
 export class TripView {
-  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null;
+  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null; /** 上次寫完時標著「查不到」的 */ private lost: string[] = [];
   constructor(host: HTMLElement) {
     this.host = host; this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     this.root.innerHTML = `<style>${scope(bigger(/<style>([\s\S]*?)<\/style>/.exec(template)![1]))}${LOOK}${bigger(EXTRA)}</style><div class="cq"><div class="body"></div></div>`;
@@ -85,7 +88,7 @@ export class TripView {
     this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.stop();
     try { body.innerHTML = engine.pageBody(t).replace(/<main\b/, '<div').replace('</main>', '</div>'); /* 一頁只能有一個 main，外殼已經有了 */ } catch (e) { console.error(e); body.replaceChildren(make('p', 'broken', '這份行程有欄位壞掉，畫不出來。跟 AI 說「重新整理行程資料」試試。')); return; }
     const wrap = this.q('.wrap')!, ics = this.q('.btn--hero'), acts = make('div', 'acts'); if (ics) ics.hidden = !o.onIcs;
-    if (ics) acts.append(ics); if (!o.busy) acts.append(make('button', 'btn', '改日期、換顏色', () => o.onLook())); this.q('.hero__in')?.append(acts);
+    if (ics) acts.append(ics); if (!o.busy) acts.append(make('button', 'btn', '改日期、人數、步調', () => o.onLook())); this.q('.hero__in')?.append(acts);
     if (o.example) wrap.prepend(make('p', 'eg', '範例行程，內容是示範用的，不要直接照著走。'));
     if (__ARTIFACT__) this.qa('.photo, .map-note .js-only').forEach(n => n.remove()); // 這裡不能載外部圖片和圖磚
     if (o.busy && o.expect > t.days.length) {
@@ -96,6 +99,12 @@ export class TripView {
       const name = `第 ${i + 1} 天`;
       const two = make('div', 'eds'); two.append(make('button', 'ed', '請 AI 改', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); const way = d.querySelector('.day__route'); if (way) two.prepend(way); d.querySelector('.day__date')?.after(two);
       d.querySelectorAll('.stop .links').forEach((b, j) => b.append(make('button', 'ed', '請 AI 改', () => o.onPick(`${name}的「${t.days[i].slots[j]?.name || '這一站'}」`))));
+    });
+    // 正在寫的時候不標新的：名字寫得跟地圖上不一樣很常見，等整份寫完、問過正式名稱才算數。中途按停止就照已經知道的標
+    const lost = (t.doubt ?? []).filter(x => !o.busy || this.lost.includes(x)); if (!o.busy) this.lost = lost;
+    if (lost.length) this.qa('.day .stop__name, .day .side:not(.side--ride):not(.side--stay) h4, .hotel__name').forEach(h => {
+      const it = h.textContent!, inn = h.closest('.hotel'); if (!lost.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', inn ? '查不到這間，訂之前先確認' : '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
+      if (inn) inn.append(box); else { const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links')); }
     });
     this.script(t, o);
     if (at) { const d = this.qa('.day')[at[0]]; if (d) scroller.scrollTop += d.getBoundingClientRect().top - top - at[1]; }

@@ -12,7 +12,7 @@ import { mockLLM, sample, type Mock } from './mock-llm.ts';
 let llm: Mock, box: Mailbox, app: { fetch(r: Request, env?: any): Response | Promise<Response> }, db: import('../server/db.ts').DB;
 before(async () => {
   llm = await mockLLM([], { fallback: () => ({ text: '好。' }) }); box = await mailbox();
-  Object.assign(process.env, { MAIL_USER: 'trip@example.com', MAIL_PASS: 'x', MAIL_HOST: '127.0.0.1:' + box.port, LLM_BASE_URL: llm.url, OSRM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
+  Object.assign(process.env, { MAIL_USER: 'trip@example.com', MAIL_PASS: 'x', MAIL_HOST: '127.0.0.1:' + box.port, LLM_BASE_URL: llm.url, OSRM_URL: 'off', NOMINATIM_URL: 'off', TRUST_TAILSCALE: '1', SIGNUP_CODE: '巷口', DAILY_LIMIT: '3', SHARE_URL: 'https://share.example', LINE_CLIENT_ID: 'line-id', LINE_CLIENT_SECRET: 'line-secret' });
   const { openDB } = await import('../server/db.ts'); db = openDB(':memory:');
   app = await (await import('../server/app.ts')).createApp({ db, dir: ':memory:' });
 });
@@ -115,6 +115,8 @@ test('Tailscale：自動登入，中文名字解得開；從 Cloudflare 進來�
   assert.equal((await call(await mailIn('chen@example.com', {}), 'POST', '/api/trips/sync', {})).json.list[0].id, 'trip-ts'); await call(ts, 'POST', '/api/me', { name: '阿明' }); assert.equal((await call(ts, 'GET', '/api/me')).json.user.name, '阿明');
   const old = await mailIn('lin@example.com'); db.prepare('update "user" set emailVerified=0 where email=?').run('lin@example.com'); // 以前用密碼開的帳號，沒證明過信箱是他的
   await call({ headers: { 'tailscale-user-login': 'lin@example.com', 'tailscale-user-name': 'Lin' } }, 'GET', '/api/me'); assert.equal((await call(old, 'GET', '/api/me')).json.user, null, '先註冊的那個人要被登出');
+  // 在終端機刪掉的（另一個程式改的資料庫），不能還當成是他
+  const gone = (await call(ts, 'GET', '/api/me')).json.user.id; db.prepare('delete from "user" where id=?').run(gone); const again = (await call(ts, 'GET', '/api/me')).json.user.id; assert.ok(again && again !== gone);
   const was = await mailIn('wang@example.com'); db.prepare('update "user" set emailVerified=0 where email=?').run('wang@example.com'); const now = { cookie: (await call({}, 'POST', '/api/auth/mail-in', { token: makeTickets(db).give('wang@example.com').token }, ip())).headers.get('set-cookie')!.split(';')[0] }; assert.equal((await call(was, 'GET', '/api/me')).json.user, null); assert.equal((await call(now, 'GET', '/api/me')).json.user.email, 'wang@example.com');
 });
 test('每天的次數上限、還有共編時看得到誰在用 AI', async () => {

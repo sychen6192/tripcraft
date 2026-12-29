@@ -26,7 +26,7 @@ test('外殼的顏色：字和底的對比都過 WCAG AA，輸入框的邊看得
     check(set, ['edge card', 'edge ground'], 3, where);
   }
   // 標題列、對話、分頁列只在外面有；灰底的小按鈕只放在白底和卡片上
-  check(root, ['ink bg', 'ink fill/bg', 'dim bg', 'link bg', 'red bg', 'green bg', 'green ground', 'dim soft', 'link soft', 'dim chrome', 'link chrome', 'link fill/bg', 'link fill/card'], 4.5, '外殼 '); check(root, ['edge bg', ...['food', 'ride', 'stay', 'fun', 'shop', 'other', 'paid'].map(k => '#ffffff c-' + k)], 3, '外殼 ');
+  check(root, ['ink bg', 'ink fill/bg', 'dim bg', 'link bg', 'red bg', 'green bg', 'green ground', 'dim soft', 'link soft', 'ink fill/soft', 'dim chrome', 'link chrome', 'link fill/bg', 'link fill/card'], 4.5, '外殼 '); check(root, ['edge bg', ...['food', 'ride', 'stay', 'fun', 'shop', 'other', 'paid'].map(k => '#ffffff c-' + k)], 3, '外殼 ');
   // 設定裡開了「增加對比」就更深
   const [, more, moreSheet] = css.split('prefers-contrast:more'), high = colors(more, ':root', root), highSheet = colors(moreSheet, '.sheet,.drop', sheet); check(high, ['dim ground', 'dim card', 'link ground', 'link card', 'red ground', 'red card'], 7, '增加對比 '); check(highSheet, ['dim ground', 'dim card', 'link card', 'red card'], 7, '增加對比 面板 ');
   // 提示是反過來的：淺色時黑底、深色時白底，上面那顆「復原」也要看得清楚

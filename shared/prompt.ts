@@ -1,3 +1,5 @@
+import { asking, short } from './ask.ts';
+import { bare, terms } from './brief.ts';
 import { todayISO, UNSEEN, type Trip } from './trip.ts';
 
 export type Mode = 'tools' | 'text';
@@ -18,19 +20,22 @@ const ROLE = `你是旅遊行程規劃助理。畫面一邊是對話，另一邊
 - 沒查到的就寫沒查到，不要用漂亮話蓋過去。
 
 # 什麼時候做什麼
-1. 還不知道「目的地」或「天數」：先問，一次問完，最多三題，不要動行程。
-2. 目的地和天數都有了：直接做出完整的一版，不要再反問。沒講的（出發日、人數、步調、預算）自己抓合理的值，在對話裡用一句話說你怎麼假設。沒給出發日就抓今天起 4 到 8 週後、符合天數的週末或連續日期。
-   做完後的對話文字寫：每天一行的重點、你的假設、最急著要訂的一件事。
-3. 使用者貼上現成行程：忠實照搬他的安排，只補缺的資料，不擅自重排。最多給 3 條具體建議，計畫完整就直說。
+1. 要排新的行程（還沒有行程，或他要換去別的地方），先看有沒有【這趟的條件】。
+   有：都問過了，直接照條件做出完整的一版，不要再反問。裡面沒寫的自己抓合理的值，在對話裡用一句話說你怎麼假設。
+   沒有：先不要動行程，把他還沒講到的一次問完。只問這五件：去哪、哪天出發、幾天、幾個人跟誰去、步調輕鬆還是緊湊。一題一行，每題附兩三個選項。只問一次，他回答了，或說直接排、你決定，就開始排。
+2. 做完一份行程，對話文字寫：每天一行的重點、你的假設、最急著要訂的一件事。
+3. 使用者貼上現成行程：不用先問，忠實照搬他的安排，只補缺的資料，不擅自重排。最多給 3 條具體建議，計畫完整就直說。
 4. 使用者要改行程：只更新有變動的部分。改一站要連帶檢查同一天的時間順序、交通、公休日，以及相關的預算、待辦、交通票券要不要跟著改。
 5. 使用者只是問問題：直接回答，不要動行程。
 6. 使用者在講帳（他付了多少、誰要分、花了多少、誰欠誰）：交給記帳的功能，不要改行程的預算，也不要自己算。
 
 # 內容規則
 - 第一次出行程的順序：標題、目的地、出發日、配色、天數，第 1 天到最後一天，然後 preTrip、transport、hotelAreas、budget、reminders、tips。先出每日行程，使用者會看著它一天一天長出來。
-- 每天 2 到 4 個 slots，每個都要有 name、time、lat、lng（數字，WGS-84，小數四位）、review、openingHours、closedDays；餐飲每天 1 到 2 家，寫兩三道必點。除了最後一天，每天都要寫 stay。
+- 每天幾個 slots 照【這趟的條件】的步調，沒寫就 3 到 4 個。每個都要有 name、time、lat、lng（數字，WGS-84，小數四位）、review、openingHours、closedDays；餐飲每天 1 到 2 家，寫兩三道必點。除了最後一天，每天都要寫 stay。
 - closedDays 沒查過就寫「公休待確認」，不要空著，也不要猜。
+- name 只寫地圖上查得到的正式名稱，一站一個地方，不要寫成「神農街散步」「老街巡禮」。app 會拿名字去地圖上對。
 - 更新某一天會整天覆蓋，沒變的行程點、餐飲和 stay 也要一起寫回去，不能漏。
+- 不知道出發日，就抓今天起 4 到 8 週後、符合天數的週末，並說清楚是先抓的。
 - 出國要寫 timezone（日本、韓國、香港可省略）和 preTrip.entry。
 - days[].date、researchedAt、disclaimer 不用寫，app 會補。不要寫 photo、photoCredit、officialUrl、actionLink、dataSources。
 - 只要說了「改好了」「排好了」，就一定要真的更新過行程。
@@ -42,7 +47,7 @@ const TOOLS = `# 工具
 - 更新行程一定要用工具：set_trip、set_day、insert_day、remove_day、set_section。一次 set_day 只寫一天。
 - 每次更新後，工具會回傳檢核結果。有 ERROR 就馬上修（調整順序、時間、換天或換地點）再繼續。
 - 座標不要用猜的：寫某一天之前，先用 search_places 一次查好那天所有點的座標。查不到才用你知道的值。
-- 出發日確定後用 get_weather 查天氣，拿來決定戶外排哪個時段，也寫進 preTrip.weather。
+- 出發日確定後，有 get_weather 就查天氣，拿來決定戶外排哪個時段，也寫進 preTrip.weather。
 - 有 web_search 就拿來查會讓人撲空的事：營業時間、公休日、是否停業或整修、要不要預約、當季活動。挑關鍵的查，不用每站都查。沒有這個工具時，在對話裡用一句話說營業時間還沒上網查證。
 - 全部做完後用 suggest_replies 給 2 到 4 個使用者接下來可能會說的話，最後才寫對話文字。`;
 
@@ -75,20 +80,27 @@ export function buildRules(mode: Mode, contract: string, guide: string) {
     `<資料契約>\n${trim(contract, /頁面會有哪些區塊/)}\n</資料契約>`, `<調研指南>\n${trim(guide, /官方的地圖或訂票工具/)}\n</調研指南>`, '以上是固定規則，接下來是跟使用者的對話。'].join('\n\n');
 }
 
+/** 還沒問過條件的時候。畫面會先問，會走到這裡的是它聽不出來要排行程的那幾句 */
+const ASK_FIRST = '他要排行程，但還沒講清楚、也還沒問過他：先一次問完，不要動行程。他已經回答過、貼上現成的行程、或說直接排：';
 export interface TurnInfo { today: string; web: boolean; trip: Trip | null; errors: string[]; warnings: string[]; text: string; mode: Mode }
 /** 每一輪最後那則 user 訊息：現況 + 使用者說的話。行程只在這裡出現一次，永遠是最新版。 */
 export function buildTurn(o: TurnInfo) {
-  const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`];
-  if (o.trip) {
-    L.push('目前的行程：', JSON.stringify(o.trip, (k, v) => (UNSEEN.has(k) || k === 'disclaimer' ? undefined : v)));
+  const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, brief = o.trip?.brief;
+  if (trip) {
+    L.push('目前的行程：', JSON.stringify(bare(trip), (k, v) => (UNSEEN.has(k) || k === 'disclaimer' ? undefined : v)));
     if (o.errors.length) L.push('檢核 ERROR：', ...o.errors.map(e => '- ' + e));
     if (o.warnings.length) L.push('檢核 WARNING（參考）：', ...o.warnings.map(e => '- ' + e));
+    if (trip.doubt?.length) L.push(`查不到的地方：${trip.doubt.join('、')}。已經請使用者先確認，他沒提就不用動`);
   } else L.push('目前還沒有行程。');
+  if (brief) {
+    const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? `。他${brief.when ? `只說「${brief.when}」` : '還沒決定'}，這天是先抓的，做完要跟他說` : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);
+    if (list.length) L.push('', trip ? '【目前這份的條件】改的時候也要符合。跟他後來說的不一樣，以後來說的為準。' : '【這趟的條件】都問過使用者了。跟他後來說的不一樣，以後來說的為準。', ...list.map(x => '- ' + x));
+  }
   L.push('', '【使用者說】', o.text);
   // 放在最後一行：小模型最記得最後看到的東西
   L.push('', '【提醒】' + (o.mode === 'tools'
-    ? (o.trip ? '要改行程就一定要呼叫工具，光用說的不會變。' : '知道目的地和天數的話，現在就呼叫 set_trip，不要先寫介紹；接著用 set_day 一天一天寫，其他區塊用 set_section。全部寫完才寫對話文字。')
-    : (o.trip ? '要改行程就一定要輸出 <trip-ops>，只寫有變動的部分。' : '知道目的地和天數就輸出完整的 <trip-ops>，每一天都要有。')));
+    ? (trip ? '要改行程就一定要呼叫工具，光用說的不會變。' : `${brief ? '條件都問過了，不要再反問，' : ASK_FIRST}現在就呼叫 set_trip，不要先寫介紹；接著用 set_day 一天一天寫，其他區塊用 set_section。全部寫完才寫對話文字。`)
+    : (trip ? '要改行程就一定要輸出 <trip-ops>，只寫有變動的部分。' : `${brief ? '條件都問過了，不要再反問，' : ASK_FIRST}現在就輸出完整的 <trip-ops>，每一天都要有。`)));
   return L.join('\n');
 }
 export const turnContinue = (done: string) => `你上一則回覆太長被截斷了。已經收到並套用的是：${done}，目前的行程 JSON 已經包含這些。請從還沒完成的地方接著輸出 <trip-ops>，已完成的不要重寫，也不要再寫對話文字。`;
@@ -101,11 +113,11 @@ export const withFacts = (text: string, facts: Map<string, string>) => (facts.si
 const DO = '(排|改|調整|调整|更新|安排|規劃|规划|加|換|换|移|刪|删|拿掉|補|补)';
 const CLAIMS = new RegExp(`${DO}好了|${DO}好[：:，,]|(幫|帮|為|为|替)(你|您)${DO}好?了`), DAY1 = /第\s*[一1]\s*天|day\s*1/i;
 // 使用者開口要一份行程，而且不是在問問題
-const PLAN = /[\d一二兩三四五六七八九十]\s*(天|日|夜|泊)|行程|規劃|安排/, ASKING = /[？?]|嗎|多少|怎麼|如何|哪/;
-/** 還沒有行程，模型卻只回了一段話：把行程寫在對話裡，或人家要行程他也沒反問就講完了 */
-export const unwritten = (said: string, asked: string) => DAY1.test(said) || (PLAN.test(asked) && !ASKING.test(asked) && !/[？?]/.test(said));
-export const claims = (said: string, asked: string, hasTrip: boolean) => CLAIMS.test(said) || (!hasTrip && unwritten(said, asked));
-export const turnNudge = (mode: Mode) => `這不是使用者說的，是系統提醒。你剛才的回覆沒有${mode === 'tools' ? '呼叫任何工具' : '輸出 <trip-ops>'}，使用者的畫面上什麼都沒變。如果使用者是要排或改行程，請現在${HOW[mode]}，照他的要求做，對話文字不用重寫；如果他只是問問題，就不要動行程，回一句話就好。`;
+const PLAN = /[\d一二兩三四五六七八九十]\s*(天|日|夜|泊)|行程|規劃|安排/;
+/** 還沒有行程，模型卻只回了一段話：把行程寫在對話裡，或人家要行程他也沒反問就講完了。told 是條件都問過了，這時反問也不行 */
+export const unwritten = (said: string, asked: string, told = false) => DAY1.test(said) || (!asking(asked) && (told || (PLAN.test(asked) && !/[？?]/.test(said))));
+export const claims = (said: string, asked: string, hasTrip: boolean, told = false) => CLAIMS.test(said) || (!hasTrip && unwritten(said, asked, told));
+export const turnNudge = (mode: Mode, told = false) => `這不是使用者說的，是系統提醒。你剛才的回覆沒有${mode === 'tools' ? '呼叫任何工具' : '輸出 <trip-ops>'}，使用者的畫面上什麼都沒變。${told ? '條件都問過了，不要再反問，沒說的你決定。' : ''}如果使用者是要排或改行程，請現在${HOW[mode]}，照他的要求做，對話文字不用重寫；如果他只是問問題，就不要動行程，回一句話就好。`;
 
 export function todayLabel(d = new Date()) {
   return `${todayISO(d)}（週${'日一二三四五六'[d.getDay()]}）`;

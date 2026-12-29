@@ -3,7 +3,7 @@ import { addSlot, dayLabel, editSlot, fitDay, moveSlot, removeSlot, span, timeTe
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Icon, Pick, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Icon, Pick, PickWhen, wrong, type Say } from './ui.tsx';
 
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
 const long = (m: number) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`);
@@ -73,7 +73,7 @@ function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Part
   useEffect(() => { setAt(t ? hm(t.from) : ''); }, [s.time]);
   const start = () => { const m = /^(\d\d):(\d\d)$/.exec(at); if (m && at !== (t ? hm(t.from) : '')) { const a = +m[1] * 60 + +m[2]; p.onPatch({ time: timeText(a, a + stay, t?.open) }); } };
   return <div className="fields">
-    <label className="fr"><span>幾點開始</span><input type="time" value={at} onChange={e => setAt(e.target.value)} onBlur={start} onKeyDown={e => e.key === 'Enter' && start()} /></label>
+    <PickWhen type="time" label="幾點開始" text={at || '挑時間'} value={at} onChange={e => setAt(e.target.value)} onBlur={start} onKeyDown={e => e.key === 'Enter' && start()} />
     <Pick label="待多久" text={long(stay)} value={stay} onChange={e => p.onPatch({ time: timeText(from, from + +e.target.value) })}>{[...new Set([...STAY, stay])].sort((a, b) => a - b).map(m => <option key={m} value={m}>{long(m)}</option>)}</Pick>
     {count > 1 && <Pick label="第幾站" text={`第 ${p.at + 1} 站`} data-nth value={p.at} onChange={e => p.onMove(+e.target.value)}>{Array.from({ length: count }, (_, i) => <option key={i} value={i}>第 {i + 1} 站</option>)}</Pick>}
     {trip.days.length > 1 && <Pick label="哪一天" text={`第 ${p.n} 天`} value={p.n} onChange={e => p.onDay(+e.target.value)}>{trip.days.map((_, i) => <option key={i} value={i + 1}>第 {i + 1} 天</option>)}</Pick>}

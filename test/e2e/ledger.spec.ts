@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { again, ask, device, done, HOME, idle, mail, quiet, signIn, signUp, stored, tab } from './helpers.ts';
+import { again, ask, device, done, HOME, idle, mail, plan, quiet, signIn, signUp, stored, tab } from './helpers.ts';
 
 // 沖繩第 2 天，剛吃完午餐。匯率是假的：1 日圓 0.21 元
 const NOON = '2027-03-05T14:20:00+08:00', OKINAWA = 'skill/samples/okinawa-4d3n.trip.json', PHONE = { width: 390, height: 780 };
@@ -23,7 +23,7 @@ test('手動記：只要打金額，其他照行程先帶好；分帳、結清�
   await again(p); await p.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(p, '記帳'); await expect(rows(p)).toHaveCount(1); await expect(p.locator('.rates')).toContainText('你填的'); expect(errors).toEqual([]); await c.close();
 });
 test('用講的記：秀出記了什麼，能復原；問花了多少，答案是算的', async ({ page }) => {
-  const errors = await quiet(page); await page.goto(HOME); await ask(page, '台南三天兩夜'); await idle(page); await ask(page, '晚餐 1200 我付'); await idle(page); const card = page.locator('.did.cost'); await expect(card).toContainText('記好了：晚餐 NT$1,200'); await expect(page.locator('.did')).toHaveCount(2); await card.getByRole('button', { name: '看帳' }).click(); await expect(rows(page)).toHaveCount(1);
+  const errors = await quiet(page); await page.goto(HOME); await plan(page, '台南三天兩夜'); await idle(page); await ask(page, '晚餐 1200 我付'); await idle(page); const card = page.locator('.did.cost'); await expect(card).toContainText('記好了：晚餐 NT$1,200'); await expect(page.locator('.did')).toHaveCount(2); await card.getByRole('button', { name: '看帳' }).click(); await expect(rows(page)).toHaveCount(1);
   await tab(page, '對話'); await ask(page, '剛剛那筆改成 900'); await idle(page); await expect(card.last()).toContainText('改好了：晚餐 NT$900'); await ask(page, '花了多少'); await idle(page); await expect(card.last()).toContainText('你花了 NT$900'); await expect(card.last().getByRole('button', { name: '復原' })).toHaveCount(0);
   await card.nth(1).getByRole('button', { name: '復原' }).click(); await expect(card.nth(1)).toContainText('已復原：晚餐 NT$900'); await tab(page, '記帳'); await expect(row(page, '晚餐')).toContainText('NT$1,200'); await tab(page, '對話'); await card.first().getByRole('button', { name: '復原' }).click(); await tab(page, '記帳'); await expect(rows(page)).toHaveCount(0);
   // 記了帳之後，第一次排的行程就不能整份復原，免得帳跟著不見

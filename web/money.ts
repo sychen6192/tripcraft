@@ -33,6 +33,8 @@ export function put(id: string, ...rows: (Row | Gone)[]) {
   for (const r of rows) { const m = Math.max(Date.now(), (b.cards.get(r.id)?.m ?? 0) + 1); b.cards.set(r.id, { ...r, m }); b.dirty.add(r.id); }
   keep(id); send(id);
 }
+/** 匯入「下載我的資料」拿到的檔：帳放進這一份，那時候的自己換成現在的自己 */
+export function restore(id: string, raw: unknown, from: string) { const rows = (Array.isArray(raw) ? raw : []).flatMap(x => clean(x) ?? []); if (!rows.length) return; put(id, ...rows); if (from !== myId()) put(id, ...rename(rows, from, myId())); }
 export const newCard = (k = 'c') => k + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 const timers = new Map<string, number>(), later = (id: string, ms: number) => { clearTimeout(timers.get(id)); timers.set(id, window.setTimeout(() => void flush(id), ms)); };

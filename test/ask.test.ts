@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { amend, asking, gist, hear, known, lack, merge, need, propose, quick, quizzed, rush, says, settle, wants, type Heard } from '../shared/ask.ts';
+import { bare, facts, PACE, terms, trimBrief } from '../shared/brief.ts';
+import { history, slim, type Msg } from '../shared/chat.ts';
+import { engine } from '../shared/engine.ts';
+import { buildTurn, turnNudge, unwritten } from '../shared/prompt.ts';
+import { applyOp, check, tidy, Turn, type Trip } from '../shared/trip.ts';
+import { sample } from './mock-llm.ts';
+
+/** 2026-12-29 是星期二 */
+const T = '2026-12-29', h = (s: string) => hear(s, T);
+const all = (s: string) => ({ ...h(s) });
+
+test('聽得出去哪、哪天、幾天、幾個人、跟誰、步調', () => {
+  const cases: [string, Heard][] = [
+    ['我想去台南玩', { where: '台南' }],
+    ['台南三天兩夜，想吃小吃', { where: '台南', days: 3, like: ['小吃美食'] }],
+    ['幫我排 3/12 到 3/14 去花蓮，兩個人，輕鬆一點', { where: '花蓮', start: '2027-03-12', days: 3, people: 2, pace: '輕鬆' }],
+    ['下個月跟朋友去玩三天', { when: '1 月', days: 3, who: ['朋友'] }],
+    ['過年帶爸媽跟小孩去宜蘭四天，不要太趕', { where: '宜蘭', when: '過年', days: 4, who: ['小孩', '長輩'], pace: '輕鬆' }],
+    ['跟老公去京都五天，特種兵行程', { where: '京都', days: 5, people: 2, who: ['另一半'], pace: '緊湊' }],
+    ['一個人去台東兩天', { where: '台東', days: 2, people: 1, who: ['自己'] }],
+    ['2 大 1 小，4/3 出發去高雄三天', { where: '高雄', start: '2027-04-03', days: 3, people: 3, who: ['小孩'] }],
+    ['下週末去台中，自己開車', { where: '台中', start: '2027-01-09', days: 2, ride: '開車' }],
+    ['從台北出發去墾丁，預算一人五千', { where: '墾丁', from: '台北', budget: '一人五千' }],
+  ];
+  for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
+});
+test('幾天也會用回來那天講：週三到五、週六日、3/15 回來；不用開車不是要開車；四口就是四個人', () => {
+  const cases: [string, Heard][] = [
+    ['下週三到五去台南出差', { where: '台南', start: '2027-01-06', days: 3 }],
+    ['這禮拜六日去台中', { where: '台中', start: '2027-01-02', days: 2 }],
+    ['週五到週日去台中', { where: '台中', start: '2027-01-01', days: 3 }],
+    ['星期五下班後出發去新竹，週日回來', { where: '新竹', start: '2027-01-01', days: 3 }],
+    ['下週五去台北，週一回來', { where: '台北', start: '2027-01-08', days: 4 }],
+    ['3/12 出發去花蓮，3/15 晚上回來', { where: '花蓮', start: '2027-03-12', days: 4 }],
+    ['12/30 去沖繩，1/3 回來', { where: '沖繩', start: '2026-12-30', days: 5 }],
+    ['5 號去台東，8 號回來', { where: '台東', start: '2027-01-05', days: 4 }],
+    ['我們家四口暑假要去北海道，大概七天', { where: '北海道', when: '7 月', days: 7, people: 4, who: ['家人'] }],
+    ['想找一個不用開車的地方，兩個人，兩天', { days: 2, people: 2, ride: '大眾運輸' }],
+    ['一個人去京都散心，四天', { where: '京都', days: 4, people: 1, who: ['自己'] }],
+    ['周末去宜蘭礁溪泡溫泉，當天來回', { where: '宜蘭礁溪', days: 1, like: ['泡湯'] }],
+    ['情人節想去台南，兩天', { where: '台南', when: '情人節', days: 2 }],
+    ['情人節去哪裡好玩', { when: '情人節' }],
+    ['3/5出發3/9回', { start: '2027-03-05', days: 5 }],
+    ['禮拜六早上去禮拜天晚上回，清境，兩大兩小', { where: '清境', start: '2027-01-02', days: 2, people: 4, who: ['小孩'] }],
+    ['週五請假去台中三天', { where: '台中', start: '2027-01-01', days: 3 }],
+    ['日月潭騎腳踏車兩天', { where: '日月潭', days: 2 }],
+    ['不用自己開車的那種，帶爸媽', { ride: '大眾運輸', who: ['長輩'] }],
+    ['幫爸媽安排台東三天，他們自己去', { where: '台東', days: 3, who: ['長輩'] }],
+    ['我跟老婆還有兩個小孩去沖繩', { where: '沖繩', people: 4, who: ['另一半', '小孩'] }],
+    ['帶兩個小孩去沖繩', { where: '沖繩', who: ['小孩'] }],
+  ];
+  for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
+  // 上班的日子不是要去玩的日子，日本不是「六日」，天氣不是「六天」
+  for (const x of ['週一到週五要上班，想去台南', '我週一到週五，每天晚上都有空，想去台北']) assert.equal(h(x).start, undefined, x); assert.deepEqual(all('下週六日本五天'), { where: '日本', start: '2027-01-09', days: 5 }); assert.equal(h('下週六天氣好的話去台中').days, undefined);
+});
+test('聽不準的不要亂猜：讀不懂的地名留空字串，第三天不是三天，一個人一萬不是一個人去', () => {
+  assert.equal(h('大阪京都奈良五天').where, '大阪京都奈良'); assert.equal(h('大阪三天、京都兩天').where, '', '有兩段，不要只唸其中一段'); assert.equal(h('大阪三天、京都兩天').days, 5);
+  assert.equal(h('第三天鬆一點').days, undefined); assert.equal(h('兩三天就好').days, undefined);
+  assert.equal(h('去沖繩，一個人一萬以內').people, undefined); assert.equal(h('10/1 日本七天').start, '2027-10-01'); assert.equal(h('10/1 日本七天').where, '日本');
+  assert.equal(h('2/30 出發').start, undefined, '沒有這一天'); assert.equal(h('我朋友推薦台南').who, undefined);
+  // 「一家店」不是一家人，百貨公司不是公司
+  for (const x of ['台南三天，找一家好吃的牛肉湯', '加一家咖啡廳', '去名古屋逛百貨公司', '飯店附近有全家便利商店']) assert.equal(h(x).who, undefined, x);
+  for (const x of ['我們一家去台南', '一家大小去墾丁', '一家四口去沖繩', '全家去宜蘭']) assert.deepEqual(h(x).who, ['家人'], x); assert.deepEqual(h('公司旅遊去花蓮').who, ['同事']);
+  // 全形、簡略、沒有標點都要聽得懂
+  assert.deepEqual(all('３／１２出發兩個人'), { start: '2027-03-12', people: 2 }); assert.deepEqual(all(''), {});
+});
+test('講到的日子不一定是要走的那天：不行的、有事的、之後、以前、好幾天有空', () => {
+  const cases: [string, Heard][] = [
+    ['3/12 不行，3/19 去台南三天，兩個人，輕鬆', { where: '台南', start: '2027-03-19', days: 3, people: 2, pace: '輕鬆' }],
+    ['除了 3/12 都可以，台南三天', { where: '台南', days: 3 }],
+    ['3/14 要上班，所以 3/12 去台南兩天', { where: '台南', start: '2027-03-12', days: 2 }],
+    ['我 3/20 要考試，考完想去台南三天', { where: '台南', days: 3 }],
+    ['3/20 考完試想去台南三天', { where: '台南', when: '3/20 之後', days: 3 }],
+    ['2/14 生日，3 月想去台南三天', { where: '台南', when: '3 月', days: 3 }],
+    ['3/12 之後想去台南三天', { where: '台南', when: '3/12 之後', days: 3 }],
+    ['3/12 以後才有空，想去台南三天', { where: '台南', when: '3/12 之後', days: 3 }],
+    ['1/20 後放假，想去台南玩三天', { where: '台南', when: '1/20 之後', days: 3 }],
+    ['工作到 1/15，之後想去日本五天', { where: '日本', when: '1/15 之後', days: 5 }],
+    ['3/12 以前去台南三天', { where: '台南', when: '3/12 以前', days: 3 }],
+    ['4/1 前要回來，想去沖繩四天', { where: '沖繩', when: '4/1 以前', days: 4 }],
+    ['3/12 或 3/19 去台南三天', { where: '台南', when: '3/12 或 3/19', days: 3 }],
+    ['3/12 到 3/20 之間去台南，三天', { where: '台南', when: '3/12 之後', days: 3 }],
+    ['3/12 下班後出發去台南，兩天', { where: '台南', start: '2027-03-12', days: 2 }],
+    ['3/12 結婚紀念日想去台南', { where: '台南', start: '2027-03-12', people: 2, who: ['另一半'] }],
+    ['明天要上班，下週五去台中兩天', { where: '台中', start: '2027-01-08', days: 2 }],
+    ['老婆 5 月生日，想帶她去日本五天', { where: '日本', days: 5, people: 2, who: ['另一半'] }],
+    ['7 月太熱，10 月去日本七天', { where: '日本', when: '10 月', days: 7 }],
+    ['過年後想去台南三天', { where: '台南', when: '過年後', days: 3 }], ['過年前去台南三天', { where: '台南', when: '過年前', days: 3 }],
+    ['避開過年，台南三天', { where: '台南', days: 3 }], ['台南三天，不要過年去', { where: '台南', days: 3 }], ['清明連假前去花蓮三天', { where: '花蓮', when: '清明前', days: 3 }],
+    // 跨年份、只講幾號、農曆
+    ['12/31 到 1/2 去台中', { where: '台中', start: '2026-12-31', days: 3 }], ['12/30-1/2 去沖繩', { where: '沖繩', start: '2026-12-30', days: 4 }],
+    ['我 15 日要去台南', { where: '台南', start: '2027-01-15' }], ['15 日去台南，玩兩天', { where: '台南', start: '2027-01-15', days: 2 }], ['12 號到 14 號 花蓮', { where: '花蓮', start: '2027-01-12', days: 3 }], ['12-14 號去花蓮', { where: '花蓮', start: '2027-01-12', days: 3 }],
+    ['0312 去台南三天', { where: '台南', start: '2027-03-12', days: 3 }], ['下週一到下週三去台中', { where: '台中', start: '2027-01-04', days: 3 }],
+    ['除夕到初三去日月潭', { where: '日月潭', start: '2027-02-05', days: 4 }], ['初二回娘家，初三想去宜蘭兩天', { where: '宜蘭', start: '2027-02-08', days: 2 }],
+    ['3 月或 4 月去京都五天', { where: '京都', when: '3、4 月', days: 5 }], ['三月下旬去東京', { where: '東京', when: '3 月底' }], ['母親節帶媽媽去宜蘭兩天', { where: '宜蘭', when: '母親節', days: 2, who: ['長輩'] }],
+  ];
+  for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
+  assert.equal(hear('明年 3 月去日本', '2027-01-15').when, '2028 年 3 月'); assert.equal(h('明年 3 月去日本').when, '3 月');
+});
+test('幾天不要一直加：其中一天、一天三個景點都在裡面；大阪三天京都兩天才是加起來', () => {
+  for (const [s, n] of [['台南三天，其中一天去高雄', 3], ['台南三天，一天大概三個景點', 3], ['台南三天，一天排三個景點就好', 3], ['台南五天，中間兩天想去高雄', 5], ['京都五天，留一天去奈良', 5], ['去沖繩四天，其中兩天租車', 4], ['東京五天，一天去迪士尼', 5], ['五天，大阪三天、京都兩天', 5], ['大阪三天，京都兩天', 5], ['一天去台南，兩天去高雄', 3]] as const) assert.equal(h(s).days, n, s);
+  assert.equal(h('東京五天，迪士尼一天').days, undefined, '分不出來是五天還是六天，就再問他');
+});
+test('打招呼、客氣話不是地名；沒列在表上的也不會只憑兩個字就當成要去的地方', () => {
+  for (const s of ['可以幫我排行程嗎', '能幫我規劃旅行嗎', '幫我排個行程好嗎', '想請你幫我安排行程，可以嗎', '你能幫我排旅行嗎', '我們兩個人想去玩', '你好', '謝謝']) assert.equal(h(s).where, undefined, s);
+  assert.equal(h('我們兩個人想去玩').people, 2); assert.equal(h('哈囉你好，我想去台南三天').where, '台南'); assert.equal(h('想去台南可以嗎').where, '台南'); assert.equal(h('想去能登半島四天').where, '能登半島'); assert.equal(h('6/15 早上的飛機去大阪').where, '大阪');
+  assert.equal(h('想去三天，地點你推薦').where, '', '交給我們挑，不用再問去哪'); assert.equal(h('想去綠島潛水，要考證照，預算一萬五').where, '綠島', '別的字看不懂，地名認得'); assert.equal(h('台南五天，中間兩天想去高雄').where, '');
+  assert.equal(known('京都三月會冷嗎'), '京都'); assert.equal(known('大阪跟京都哪個好玩'), undefined); assert.equal(known('你好'), undefined);
+  for (const s of ['台南', '京都奈良', '小琉球']) assert.ok(wants(s, h(s)), s); for (const s of ['哈哈', '忘記帳號了', '日本現在幾度']) assert.ok(!wants(s, h(s)), s);
+});
+test('貼上來的東西很長、中間一大段空白，也不會卡住', () => {
+  const t = performance.now(); for (const x of ['週一' + ' '.repeat(20_000) + 'x', '3/12' + ' '.repeat(20_000) + '台南', '1'.repeat(20_000), '一'.repeat(20_000), '3/12-'.repeat(5000), '想去台南玩三天跟朋友吃小吃'.repeat(1000)]) { hear(x, T); wants(x, {}); amend({ people: 2 }, x, T); }
+  assert.ok(performance.now() - t < 2000); assert.equal(h('3/12' + ' '.repeat(500) + '台南').where, '台南');
+});
+test('只問沒講的；講完了、說不用問、差一點小事都不打斷', () => {
+  const ask = (s: string) => (wants(s, h(s)) ? need(s, h(s)) : null);
+  assert.deepEqual(ask('我想去台南玩'), ['when', 'days', 'who', 'pace']); assert.deepEqual(ask('幫我排行程'), ['where', 'when', 'days', 'who', 'pace']);
+  assert.deepEqual(ask('台南三天兩夜'), ['when', 'who', 'pace']); assert.deepEqual(ask('3 月去台南三天，兩個人，輕鬆'), ['when', 'who'], '只說了幾月，日子還是要問');
+  assert.deepEqual(ask('3/12 去台南三天，跟朋友四個人，輕鬆一點'), []); assert.deepEqual(ask('3/12 去台南三天，四個人，輕鬆一點'), [], '只差跟誰去');
+  for (const s of ['台南三天，其他你決定', '直接幫我排台南三天', '台南三天，不用問我']) assert.deepEqual(ask(s), [], s);
+  assert.deepEqual(ask('台南三天，日期都可以'), ['when', 'who', 'pace'], '日期都可以不等於什麼都可以');
+  // 問問題、打招呼、記帳、貼現成的行程，都不是要排一趟新的
+  for (const s of ['台南三月會冷嗎', '你好', '你會做什麼', 'x', '晚餐 1200 我付', '帶長輩去日本要準備什麼', '第 1 天 09:00 赤崁樓\n第 2 天 10:00 安平']) assert.equal(ask(s), null, s);
+  for (const s of ['可以幫我排台南三天嗎', '台南三天怎麼排']) assert.ok(ask(s)?.length, s);
+  assert.ok(asking('要帶雨傘嗎') && !asking('可以幫我排台南三天嗎')); assert.ok(rush('好') && rush('OK') && rush('開始排') && !rush('好想去台南'));
+  assert.ok(quizzed('去台南幾天？幾個人去？步調要輕鬆還是緊湊？') && !quizzed('台南三天排好了。'));
+});
+test('還沒挑日子：先抓一天，都在今天之後，短的落在週末，避開過年', () => {
+  assert.equal(propose({ days: 3 }, T), '2027-01-29'); assert.equal(propose({ days: 3, when: '3 月' }, T), '2027-03-12'); assert.equal(propose({ days: 2, when: '下週末' }, T), '2027-01-09');
+  assert.equal(propose({ days: 4, when: '過年' }, T), '2027-02-06', '2027 年初一。瀏覽器內建的農曆會差一天'); assert.equal(propose({ days: 2, when: '跨年' }, T), '2026-12-31');
+  const d = (iso: string, n: number) => new Date(engine.addDays(iso, n) + 'T00:00:00Z').getUTCDay();
+  for (let i = 0; i < 366; i++) {
+    const today = engine.addDays('2026-12-29', i);
+    for (const days of [2, 3, 4, 5]) { const s = propose({ days }, today); assert.ok(s > today, today); assert.equal(d(s, days - 1), 0, `${today} 起 ${days} 天，最後一天是星期日`); }
+    for (const when of ['1 月', '7 月底', '這週末', '下週', '過年', '中秋', '清明', '聖誕節']) assert.ok(propose({ when }, today) > today, today + when);
+    for (const q of quick({ when: '3 月', days: 3 }, today)) assert.ok(q.start! > today && q.start!.slice(5, 7) === '03');
+  }
+  assert.deepEqual(quick({ days: 3 }, T), [{ label: '下週末', when: '下週末' }]); assert.deepEqual(quick({ days: 7 }, T), []);
+  // 之後、以前、過年後：先抓的那天要說得通
+  for (const [when, days, want] of [['3/12 之後', 3, '2027-03-19'], ['3/12 以前', 3, '2027-03-05'], ['1/2 以前', 3, '2026-12-30'], ['3/12 或 3/19', 3, '2027-03-12'], ['過年後', 5, '2027-02-17'], ['過年前', 2, '2027-01-30'], ['清明前', 3, '2027-03-26'], ['3、4 月', 5, '2027-03-10'], ['2028 年 過年', 5, '2028-01-26']] as const) assert.equal(propose({ when, days }, T), want, when);
+  assert.equal(propose({ when: '過年後', days: 5 }, '2027-02-08'), '2027-02-17', '初三說的過年後是今年'); assert.deepEqual(quick({ when: '3/12 或 3/19' }, T).map(q => q.start), ['2027-03-12', '2027-03-19']); assert.equal(quick({ when: '過年後' }, T).length, 3);
+});
+test('替他說的那句話，和聽到了什麼', () => {
+  const x: Heard = { where: '台南', start: '2027-03-12', days: 3, people: 2, who: ['另一半'], pace: '輕鬆' };
+  assert.equal(says(x, x.start!), '去台南，3/12（五）出發，3 天，2 個人，跟另一半，步調輕鬆。'); assert.deepEqual(gist({ where: '台南', days: 3 }), ['台南', '3 天']); assert.deepEqual(gist({ where: '' }), []);
+  assert.equal(says({ where: '台南' }, '2027-01-29'), '去台南，日期還沒定，先抓 1/29（五）出發。其他你決定。'); assert.match(says({}, '2027-01-29'), /^地點你推薦，/);
+  // 自己說出來的話，再聽一次要一樣
+  assert.deepEqual(h(says(x, x.start!)), x);
+});
+test('一次講一點，後來說的蓋過前面說的', () => {
+  assert.deepEqual(merge({ where: '台南', when: '3 月', like: ['夜景'] }, { start: '2027-03-12', like: ['海邊'] }), { where: '台南', start: '2027-03-12', like: ['夜景', '海邊'] });
+  assert.equal(merge({ where: '台南' }, { where: '' }).where, '台南', '聽不懂的不要蓋掉聽懂的'); assert.deepEqual(lack(merge(h('我想去台南玩'), h('3/12 出發三天，兩個人，輕鬆'))), ['who']);
+});
+test('排好之後又說多一個人、有人吃素，條件跟著改；只動某一天、只是問問題的不算', () => {
+  const b = { people: 2, who: ['另一半'], pace: '輕鬆' };
+  assert.deepEqual(amend(b, '改成四個人', T), { ...b, people: 4 }); assert.deepEqual(amend(b, '爸媽也要去，改成四個人', T), { ...b, people: 4, who: ['另一半', '長輩'] }); assert.deepEqual(amend(b, '改成跟朋友去', T)!.who, ['朋友']);
+  assert.deepEqual(amend(b, '我媽吃素', T)!.care, ['吃素']); assert.equal(amend(b, '整趟緊湊一點', T)!.pace, '緊湊');
+  assert.equal(amend(b, '多一個人', T)!.people, 3); assert.equal(amend(b, '爸媽也要去', T)!.people, 4); assert.deepEqual(amend(b, '朋友也要去', T), { who: ['另一半', '朋友'], pace: '輕鬆' }, '不知道多幾個，就別留著兩個人'); assert.deepEqual(amend({ people: 3, who: ['另一半', '小孩'] }, '不帶小孩了，兩個人就好', T), { people: 2, who: ['另一半'] });
+  assert.deepEqual(amend(b, '改成我自己去', T), { people: 1, who: ['自己'], pace: '輕鬆' }); assert.equal(amend(b, '有一個人吃素', T)!.people, 2); assert.equal(amend({ pace: '緊湊' }, '太趕了', T)!.pace, '輕鬆'); assert.equal(amend(b, '太鬆了', T)!.pace, '緊湊'); assert.equal(amend(b, '跟同事借車，改成開車', T)!.ride, '開車');
+  assert.deepEqual(amend(b, '爸媽也要去，第二天鬆一點', T), { ...b, people: 4, who: ['另一半', '長輩'] }, '同一句裡，整趟的收、那一天的不收');
+  for (const s of ['第二天鬆一點', '這站換成別的', '兩個人要花多少錢？', '我朋友說台南好玩', '晚上想去夜市', '台南還有什麼好吃的', '晚餐改成吃素的', '把晚餐換成素食餐廳', '訂四個人的位子，換一家', '改成 3 個人的房間', '跟爸媽視訊，留半小時', '爸媽家附近的餐廳換掉', '我朋友也想去那家咖啡廳', '加一家適合小孩的餐廳', '搭公車太久，換一站近的', '幫朋友帶伴手禮，加一站名產店', '一個人一間房', '有朋友在台南，想去找他']) assert.equal(amend(b, s, T), null, s);
+});
+
+const day = { slots: [{ name: '赤崁樓', time: '09:00–10:00', lat: 22.9975, lng: 120.2025 }] }, begun = (x: Heard) => settle(x, T).reduce<Trip | null>((t, op) => applyOp(t, op)?.trip ?? t, null)!;
+test('條件跟著行程走，但不算行程：檢核看不到、分享頁和匯出檔裡沒有', () => {
+  const t = tidy({ ...sample(), brief: { people: 2, who: ['另一半', '外星人'], pace: '很快', care: ['懷孕'], days: 999, x: 1 } } as Trip);
+  assert.deepEqual(t.brief, { people: 2, who: ['另一半'], care: ['懷孕'] }); assert.deepEqual(check(t), check(sample())); assert.deepEqual(bare(t), sample());
+  assert.doesNotMatch(engine.buildHTML('<!doctype html><title></title>__TRIP_DATA__<!--TRIP--></html>', t, ''), /懷孕|brief/);
+  assert.deepEqual(trimBrief({}), {}, '空的也代表問過了'); for (const bad of [null, 'x', 3, []]) assert.equal(trimBrief(bad), undefined);
+  assert.equal(applyOp(t, { set: 'brief', value: { pace: '緊湊' } })!.label, null); assert.equal(applyOp(t, { set: 'brief', value: null })!.trip.brief, undefined);
+});
+test('開始排之前先記進行程；模型不能改條件，也不能改他挑好的出發日', () => {
+  const t = begun({ where: '台南', start: '2027-03-12', days: 2, people: 2, pace: '輕鬆' }); assert.deepEqual(t.brief, { days: 2, people: 2, pace: '輕鬆' }); assert.equal(t.startDate, '2027-03-12'); assert.equal(t.title, '台南 2 天 1 夜'); assert.equal(begun({ where: '花蓮', days: 1 }).title, '花蓮 1 天'); assert.equal(begun({ where: '日本' }).title, '日本'); assert.equal(begun({ where: '', days: 3 }).title, undefined, '認不出地名就等模型取');
+  const a = new Turn(t); assert.ok(a.told); assert.equal(a.apply(a.guard({ set: 'brief', value: { people: 9 } })), false); a.apply(a.guard({ reset: true })); a.apply(a.guard({ set: 'startDate', value: '2027-03-13' })); a.apply(a.guard({ set: 'day', n: 1, value: day }));
+  assert.equal(a.trip!.startDate, '2027-03-12'); assert.equal(a.trip!.brief!.people, 2, '重來也留著'); assert.equal(a.expect, 2, '說好兩天，只寫了一天'); assert.match(a.todo().missing.join(), /總共 2 天，但第 2 天還沒寫/);
+  // 日子是先幫他抓的，模型看得懂他的話就讓它改
+  const g = begun({ where: '台南' }), b = new Turn(g); assert.equal(g.brief!.guess, true); assert.equal((b.guard({ set: 'startDate', value: '2027-06-02' }) as any).value, '2027-06-02');
+  assert.deepEqual(begun({ where: '台南', when: '3 月', days: 3 }).brief, { days: 3, guess: true, when: '3 月' }, '只說了 3 月，沒排成再來一次時還要記得'); assert.equal(trimBrief({ when: '3 月' })!.when, undefined, '日子挑好了就不用留');
+  // 聽錯了：他的話裡真的有模型寫的那天，照模型的。回程那天不算；在卡片上改過的，看最後一句
+  const at = (heard: string, value: string, start = '2027-03-12') => { const x = new Turn(begun({ where: '台南', start, days: 3 })); x.heard = heard; return (x.guard({ set: 'startDate', value }) as any).value; };
+  assert.equal(at('3/12 有別的安排，還是 3/19 去台南好了', '2027-03-19'), '2027-03-19'); assert.equal(at('3/12 去台南，3/14 回來', '2027-03-14'), '2027-03-12'); assert.equal(at('3/12-3/14 去台南', '2027-03-14'), '2027-03-12'); assert.equal(at('3/12 去台南三天\n去台南，3/19（五）出發，3 天。', '2027-03-12', '2027-03-19'), '2027-03-19');
+  // 排好的行程換一趟新的：人和步調留著，天數不留；改出發日不受影響
+  const c = applyOp({ ...t, days: [day] }, { reset: true })!.trip; assert.deepEqual(c, { days: [], brief: { people: 2, pace: '輕鬆' } }); const e = new Turn({ ...t, days: [day] }); assert.ok(!e.told); assert.equal((e.guard({ set: 'startDate', value: '2027-05-01' }) as any).value, '2027-05-01');
+});
+test('提示詞：有條件就直接排，沒有就先問；問過了還反問要催', () => {
+  const o = { today: '2026-12-29（週二）', web: false, errors: [], warnings: [], text: '我想去台南玩', mode: 'tools' as const };
+  const no = buildTurn({ ...o, trip: null }); assert.match(no, /目前還沒有行程/); assert.match(no, /先一次問完/); assert.doesNotMatch(no, /【這趟的條件】/);
+  const yes = buildTurn({ ...o, trip: begun({ start: '2027-03-12', days: 3, people: 3, who: ['小孩'], pace: '輕鬆', care: ['吃素'] }) });
+  assert.match(yes, /【這趟的條件】/); assert.match(yes, /出發日：2027-03-12，3\/12（五）\n/); assert.match(yes, /總共 3 天/); assert.ok(yes.includes(PACE.輕鬆[1])); assert.match(yes, /一定要注意：吃素/); assert.match(yes, /有小孩/); assert.match(yes, /不要再反問，現在就呼叫 set_trip/); assert.match(yes, /目前還沒有行程/);
+  assert.match(buildTurn({ ...o, trip: begun({}) }), /還沒決定，這天是先抓的/); assert.match(buildTurn({ ...o, trip: begun({ when: '過年後' }) }), /只說「過年後」，這天是先抓的/);
+  const later = buildTurn({ ...o, text: '第二天鬆一點', trip: { ...sample(), brief: { people: 2, pace: '輕鬆' } } }); assert.match(later, /【目前這份的條件】/); assert.doesNotMatch(later, /"brief"|還沒有行程|總共/);
+  assert.ok(unwritten('請問要去幾天？', '我想去台南玩', true) && !unwritten('請問要去幾天？', '我想去台南玩') && !unwritten('會冷。', '台南三月會冷嗎', true)); assert.match(turnNudge('text', true), /不要再反問/); assert.doesNotMatch(turnNudge('text'), /反問/);
+});
+test('問過哪幾題：存得下來，模型看得到，舊的格式不會壞', () => {
+  const ms = [{ id: 'a', role: 'user', parts: [{ type: 'text', text: '我想去台南玩' }] }, { id: 'b', role: 'assistant', parts: [{ type: 'text', text: '再問你幾件事，就開始排。' }, { type: 'data-ask', data: ['when', 'pace'] }] }] as Msg[];
+  assert.deepEqual(slim(ms), ms); assert.match(history(ms)[1].content, /畫面上已經問了哪天出發、步調/); assert.doesNotMatch(history([{ ...ms[1], parts: [{ type: 'text', text: '好' }, { type: 'data-ask', data: 'x' as any }] }])[0].content, /系統記錄/);
+});
+test('條件寫成給人看的和給模型看的', () => {
+  assert.deepEqual(facts({ people: 4, who: ['家人', '小孩'], pace: '剛好', from: '台北', ride: '租車', budget: '一般', like: ['夜景'], care: ['吃素'] }), ['4 個人', '跟家人', '帶小孩', '步調剛好', '從台北出發', '租車', '預算一般', '想多排夜景', '吃素']);
+  assert.deepEqual(facts({}), []); assert.deepEqual(terms({}), []); assert.match(terms({ who: ['長輩'] }).join(), /少走路/);
+});

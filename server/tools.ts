@@ -5,10 +5,11 @@ import { engine, type Spec } from '../shared/engine.ts';
 import { fit, toSchema } from '../shared/fit.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
 import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
-import { canSearch } from './config.ts';
-import { searchPlace } from './places.ts';
+import { canSearch, config } from './config.ts';
+import { lean, locate } from './places.ts';
 import { timed } from './route.ts';
 import { webSearch } from './search.ts';
+import { checker } from './verify.ts';
 import { getWeather } from './weather.ts';
 
 // 小模型常把巢狀物件寫成字串（"day": "{...}"），括號還可能寫壞；數字、布林也常寫成字串。先修好再驗，少一輪重試。
@@ -65,21 +66,24 @@ function readDay(x: unknown): Day | undefined {
   return Array.isArray(fit(day, DAY)?.slots) ? (loosen(day) as Day) : undefined;
 }
 const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isArray(s) ? '一個陣列' : '一個物件');
-const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。';
+const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。', NO_MAP = '地點查詢現在連不上，這一輪不用再查。座標先用你知道的值，接著用工具把行程寫下去。', NO_SKY = '天氣現在查不到，這一輪不用再查。先照那個月份平常的氣候排，接著用工具把行程寫下去。';
 
-export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void; /** 有帳本才有：把他講帳的原話交出去記，回傳有沒有聽懂 */ money?: (text: string) => Promise<boolean> }) {
-  let searched = 0; const told = new Set<string>(), asked = new Set<string>();
+export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void; /** 有帳本才有：把他講帳的原話交出去記，回傳有沒有聽懂 */ money?: (text: string) => Promise<boolean> }, atlas = checker(turn)) {
+  let searched = 0, broke = 0, dark = false; const told = new Set<string>(), asked = new Set<string>(), hinted = new Set<number | string>();
   // 小模型常常同一個關鍵字一查再查。查過的直接擋掉；失敗的不算，可以重試
   const key = (q: string) => q.replace(/\s+/g, '').toLowerCase(), fresh = (q: string) => !asked.has(q) && !!asked.add(q);
   /** 工具回報後面附上接下來該做什麼 */
   const nudge = (r: object) => { const next = ('ERROR' in r ? '先把上面的 ERROR 修好。' : '') + turn.next; return next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: next } : r; };
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...raw: Op[]) => settle(put(...raw), raw);
-  /** 寫一天：站跟站之間的步行、開車時間換成查到的，再檢核 */
+  const record = () => { const mark = atlas.mark(); if (mark && turn.apply(mark)) emit.op(mark); };
+  /** 查不到的跟模型說。同一天、同一塊只提醒一次，不然小模型會一直換來換去 */
+  const unsure = (at: number | string, lost: string[]) => (lost.length > 0 && !hinted.has(at) && hinted.add(at) ? { PLACES: `查不到${lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；可能只是前面多寫了地區，或國外的譯名不同，換成地圖上的名字再查一次；連你也不確定有沒有這個地方，就換成查得到的；確定有就留著，app 會請使用者先確認` } : {});
+  /** 寫一天：地點拿去地圖上對過，站跟站之間的步行、開車時間換成查到的，再檢核 */
   const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
-    const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), fix = await timed(turn.trip!.days[n - 1], signal);
-    if (fix) put({ set: 'day', n, value: fix.day });
-    return { ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
+    const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), seen = await atlas.day(turn.trip!.days[n - 1], signal); if (seen.day) put({ set: 'day', n, value: seen.day });
+    record(); const fix = await timed(turn.trip!.days[n - 1], signal); if (fix) put({ set: 'day', n, value: fix.day });
+    return { ...unsure(n, seen.lost), ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
   };
   const put = (...raw: Op[]) => {
     let sorted = false;
@@ -105,36 +109,38 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
       })),
       execute: ({ startOver, ...o }) => run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)),
     }),
-    set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。步行、開車的時間寫完會自動換成查到的。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ set: 'day', n, value }, o?.abortSignal) }),
+    set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。寫完會拿每個點的名字去地圖上對，步行、開車的時間也會換成查到的。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ set: 'day', n, value }, o?.abortSignal) }),
     insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ insert: 'day', n, value }, o?.abortSignal) }),
     remove_day: tool({ description: '刪掉第 n 天。', inputSchema: lenient(z.object({ n })), execute: ({ n }) => run({ remove: 'day', n }) }),
     set_section: tool({
       description: '寫入行程的其中一塊，格式照資料契約。preTrip 行前須知、transport 交通票券、hotelAreas 住宿、budget 預算、reminders 待辦、tips 提醒、disclaimer 免責聲明。value 給 null 會刪掉。',
       inputSchema: lenient(z.object({ section: z.enum(SECTIONS), value: z.union([z.looseObject({}), z.array(z.any()), z.string(), z.null()]) })),
-      execute: ({ section, value }) => {
+      execute: async ({ section, value }, o) => {
         // 救不回來就請模型重給，不能默默丟掉還回報成功
         if (value !== null && fit(value, engine.TRIP[section]) === undefined) throw new Error(`${section} 的 value 格式不對，要是${shapeOf(engine.TRIP[section])}，不要包成字串。照資料契約再給一次`);
-        return run({ set: section, value });
+        const r = run({ set: section, value }); if (section !== 'hotelAreas' || !value) return r;
+        const lost = await atlas.hotels(o?.abortSignal); record(); return { ...unsure(section, lost), ...r };
       },
     }),
     search_places: tool({
-      description: '查地點的正確座標和地址（OpenStreetMap）。一次把同一天的點都放進來。店名加上城市比較準，例如「赤崁樓 台南」。',
+      description: '查地點的正確座標和地址（OpenStreetMap）。一次把同一天的點都放進來。前面加上城市比較準，例如「台南 赤崁樓」；國外的用當地文字查，例如「東京スカイツリー」「Siam Paragon」。',
       inputSchema: lenient(z.object({ queries: z.array(z.string()).min(1).max(12) })),
       execute: async ({ queries }, { abortSignal }) => {
-        const out: Record<string, unknown> = {};
+        if (!config.nominatim || broke > 1) return NO_MAP; const out: Record<string, unknown> = {}; let ok = 0;
         for (const q of queries) {
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
-          out[q] = await searchPlace(q, abortSignal).then(r => { if (!r.length) return '查不到。只放地名加城市，例如「赤崁樓 台南」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r; }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
+          out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(lean); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
         }
-        return Object.keys(out).length ? nudge(out) : AGAIN;
+        // 小模型看到失敗會一查再查，慢的機器一次要好幾分鐘。整批失敗兩次就叫它往下寫
+        if (!Object.keys(out).length) return AGAIN; broke = ok ? 0 : broke + 1; return broke > 1 ? NO_MAP : nudge(out);
       },
     }),
-    get_weather: tool({
+    ...(config.weather && { get_weather: tool({
       description: '查某地某段日期的天氣。太遠的日期會回去年同期紀錄。',
       inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: date, days: z.number().int().min(1).max(16) })),
-      execute: async ({ lat, lng, startDate, days }) => { const w = await getWeather(lat, lng, startDate, days); turn.facts.set('天氣', w.summary); return nudge(w); },
-    }),
+      execute: async ({ lat, lng, startDate, days }) => { const w = dark ? null : await getWeather(lat, lng, startDate, days).catch(e => { console.warn('[weather] ' + (e as Error).message); return null; }); if (!w) { dark = true; return NO_SKY; } turn.facts.set('天氣', w.summary); return nudge(w); },
+    }) }),
     ...(emit.money && { ledger: tool({
       description: '記帳。使用者說他付了多少、要分帳，或問花了多少、誰欠誰的時候用，text 放他說的原話，不要改寫。行程的預算和票價不算。', inputSchema: lenient(z.object({ text: z.string().min(1).max(300) })),
       execute: async ({ text }) => ((await emit.money!(text)) ? { ok: true, NOTE: '已經記好，結果顯示在畫面上了。不用再說一次金額' } : { ok: false, NOTE: '沒聽懂。請他換個說法，或到記帳頁按「記一筆」' }),
@@ -150,7 +156,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
           const k = 'w:' + key(query); if (!fresh(k)) return AGAIN;
           if (++searched > MAX_SEARCH) return `這一輪已經查了 ${MAX_SEARCH} 次，先用手上的資料把行程寫完。沒查到的在對話裡提醒使用者出發前確認。`;
           const hits = await webSearch(query, abortSignal).catch(e => { asked.delete(k); throw e; });
-          hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return nudge(hits);
+          atlas.learn(hits); hits.filter(h => /^https?:\/\//i.test(h.url)).slice(0, 3).forEach(h => emit.source(h.url, h.title)); return nudge(hits);
         },
       }),
     }),

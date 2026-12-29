@@ -1,6 +1,8 @@
 // 假的 OpenAI 相容端點：照劇本回覆，逐段串流。給測試和 npm run demo 用，不需要模型。
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { short } from '../shared/ask.ts';
+import { engine } from '../shared/engine.ts';
 
 export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean; /** 串流到一半才報錯 */ broken?: string }
 export interface Mock { server: Server; url: string; seen: any[]; script: Step[]; /** 回到一半被對方切斷的次數 */ cut: number; close(): Promise<void> }
@@ -33,15 +35,14 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
   return Object.assign(m, { server, seen, url: `http://127.0.0.1:${(server.address() as any).port}/v1`, close: () => new Promise<void>(r => { server.closeAllConnections(); server.close(() => r()); }) });
 }
 
-/** 示範用：不管打什麼都演一次台南三天兩夜。不記狀態，看這一輪走了幾步就演第幾步，中途被停止或好幾個人同時開都不會亂 */
+/** 示範用：不管打什麼都演一次台南三天兩夜，日期照畫面上挑的。不記狀態，看這一輪走了幾步就演第幾步，中途被停止或好幾個人同時開都不會亂 */
 export function demoLLM(o: { port?: number; delay?: number } = {}) {
-  const script = tainanScript();
   return mockLLM([], { ...o, fallback: body => {
     const book = demoMoney(String(body.messages.at(-1)?.content ?? '')); if (book) return { text: book };
     if (/會做什麼/.test(String(body.messages.at(-1)?.content ?? ''))) return { text: '排行程、改行程、記帳。先說要去哪、幾天。' };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
-    return script[step] ?? { text: '好了。' };
+    const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };
   } });
 }
 
@@ -55,14 +56,14 @@ function demoMoney(prompt: string): string | null {
 }
 
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
-/** 把範例行程拆成 agent 會做的一連串工具呼叫 */
-export function tainanScript(): Step[] {
-  const t = sample(), days = t.days.map(({ date, ...d }: any) => d);
+/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店 */
+export function tainanScript(start?: string, odd = false): Step[] {
+  const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d); if (odd) days[0].slots[1].name = '沒有這間咖啡館';
   return [
     { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, destination: t.destination, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
     ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
     { calls: ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(section => ({ name: 'set_section', args: { section, value: t[section] } })) },
     { calls: [{ name: 'suggest_replies', args: { replies: ['第二天鬆一點', '加一間咖啡廳'] } }] },
-    { text: '抓 3/12（五）出發，兩個人、步調偏慢。\n- **第 1 天**：赤崁樓、林百貨、大東夜市\n- **第 2 天**：安平、花園夜市\n- **第 3 天**：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，2/12 零點開賣。' },
+    { text: `${short(t.startDate)}出發。\n- **第 1 天**：赤崁樓、林百貨、大東夜市\n- **第 2 天**：安平、花園夜市\n- **第 3 天**：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，${+engine.addDays(t.startDate, -28).slice(5, 7)}/${+engine.addDays(t.startDate, -28).slice(8)} 零點開賣。` },
   ];
 }

@@ -8,6 +8,7 @@ import parse from '../skill/assets/parse.js';
 import render from '../skill/assets/render.js';
 import schema from '../skill/assets/schema.js';
 import validate from '../skill/assets/validate.js';
+import { bare } from './brief.ts';
 import type { Trip } from './trip.ts';
 
 /** 欄位表的寫法見 skill/assets/schema.js：s 字串、n 數字、b 布林、d 日期、u 網址、l 字串或字串陣列，結尾 ! 是必填 */
@@ -18,13 +19,13 @@ export interface Point { lat: number; lng: number; name: string; time: string; d
 export const engine = {
   /** 行程頁的內文，加上它用到的圖示。型別不對的欄位不畫 */
   pageBody: (t: Trip): string => { const html = render.renderBody(schema.checkShape(t).clean); return icons.sprite(html) + html; },
-  /** 整頁的單檔 HTML。script 是 map.js 接 page.js */
-  buildHTML: (template: string, t: Trip, script: string, version = ''): string => build.buildHTML(template, t, script, undefined, version),
+  /** 整頁的單檔 HTML。script 是 map.js 接 page.js。資料會整份寫進檔案裡，這趟的條件不能跟著出去 */
+  buildHTML: (template: string, t: Trip, script: string, version = ''): string => build.buildHTML(template, bare(t), script, undefined, version),
   buildICS: ics.buildICS as (t: Trip) => string | null,
   pickTheme: build.pickTheme as (title?: string) => string,
   THEMES: build.THEMES as string[],
 
-  validateTrip: validate.validateTrip as (t: Trip, o?: { today?: string }) => { errors: string[]; warnings: string[] },
+  validateTrip: (t: Trip, o?: { today?: string }): { errors: string[]; warnings: string[] } => validate.validateTrip(bare(t), o),
   extractTripData: validate.extractTripData as (html: string) => unknown,
   TRIP: schema.TRIP as { [key: string]: Spec },
   /** 拼錯的欄位名猜得出來就回正確的，猜不出來回 null */

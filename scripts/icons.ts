@@ -30,6 +30,7 @@ const at = (n: number, corner: number) => icon(corner).replace('<svg ', `<svg wi
 await shot(192, 192, at(192, 116), 'icon-192.png', true); await shot(512, 512, at(512, 116), 'icon-512.png', true);
 // 系統會自己裁形狀的，要給滿版
 await shot(512, 512, at(512, 0), 'icon-mask.png'); await shot(180, 180, at(180, 0), 'apple-touch-icon.png');
-// 傳連結時看到的圖。跟 app 一樣的淺灰底，圖示放小小一個
-await shot(1200, 630, `<div style="width:1200px;height:630px;display:grid;place-content:center;justify-items:center;background:#f5f5f7;color:#1d1d1f;font-family:Inter,'Noto Sans CJK TC','Noto Sans TC',sans-serif">${at(136, 116)}<b style="margin-top:44px;font-size:104px;line-height:1.15;font-weight:700">行程排好了</b><span style="margin-top:18px;font-size:42px;color:#68686d">點進來看每天怎麼走</span></div>`, 'cover.png');
+// 傳連結時看到的圖。跟 app 一樣的淺灰底，圖示放小小一個。cover 是分享出去的行程，home 是首頁和邀請連結
+const cover = (big: string, small: string, file: string) => shot(1200, 630, `<div style="width:1200px;height:630px;display:grid;place-content:center;justify-items:center;background:#f5f5f7;color:#1d1d1f;font-family:Inter,'Noto Sans CJK TC','Noto Sans TC',sans-serif">${at(136, 116)}<b style="margin-top:44px;font-size:104px;line-height:1.15;font-weight:700">${big}</b><span style="margin-top:18px;font-size:42px;color:#68686d">${small}</span></div>`, file);
+await cover('行程排好了', '點進來看每天怎麼走', 'cover.png'); await cover('這次想去哪？', '說一句話，AI 幫你排好每天怎麼走', 'home.png');
 await b.close(); console.log('圖示都產生好了');

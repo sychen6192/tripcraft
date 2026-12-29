@@ -84,7 +84,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 /* 版面：手機一次看一邊，電腦對話在左、行程在右 */
 .app{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}
 .chat,.trip,.money{display:flex;flex-direction:column;min-height:0;height:100%;position:relative}
-.scroll-y{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+/* relative：裡面用 .sr 藏起來的字才會關在這一塊裡，不然內容一長就把整頁撐高，點到欄位時輸入框會被推走 */
+.scroll-y{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .trip,.money{background:var(--ground)}
 .app[data-tab=chat] .trip,.app[data-tab=chat] .money,.app[data-tab=trip] .chat,.app[data-tab=trip] .money,.app[data-tab=money] .chat,.app[data-tab=money] .trip{display:none}
 @media(min-width:880px){
@@ -99,6 +100,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .open{flex:1;display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:11px 14px 11px 16px;text-align:left;line-height:1.3}
 .open .t{flex:1;overflow-wrap:anywhere}.open b{display:block;font-weight:600}.open small{display:block;margin-top:2px;color:var(--dim);font-size:var(--t-sub);line-height:1.35}
 .open>.i{color:var(--dim)}.open>.i:last-child{width:15px;height:15px;stroke-width:2.6;color:var(--faint)}
+a.open,a.link{text-decoration:none}a.open:not(.do){color:inherit}
 .open.do,.open.do>.i,.open.do>.i:last-child{color:var(--link)}.open.do>.i:last-child{width:20px;height:20px;stroke-width:1.8}.open>.dot-plus.i{color:light-dark(#1d7a34,#2b8a43)}
 .open.del{justify-content:center;color:var(--red)}.open.no,.open.no>.i{color:var(--red)}.open:disabled{color:var(--dim);cursor:default}.open:disabled>.i{color:inherit}
 button.open:active:not(:disabled),.what:active{opacity:1!important;background:var(--fill)}
@@ -128,6 +130,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 @keyframes push-in{from{transform:translateX(100%)}}@keyframes push-out{to{transform:translateX(-28%);filter:brightness(.92)}}@keyframes pop-out{to{transform:translateX(100%)}}@keyframes pop-in{from{transform:translateX(-28%);filter:brightness(.92)}}
 
 /* 首頁 */
+.fine{display:flex;gap:24px;justify-content:center;margin-top:36px}.fine .link{font-size:var(--t-sub);font-weight:400;color:var(--dim)}
 .app[data-mode=home] .chat{background:var(--ground)}
 /* 內文的寬度跟底下的輸入框、按鈕一樣，左右邊才會對齊 */
 .page,.led{box-sizing:content-box;max-width:680px;margin:0 auto;padding:12px var(--pr) 32px var(--pl)}
@@ -157,6 +160,10 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .did>span{flex:1 1 10em;line-height:1.4;padding:3px 8px 3px 0}.did button{color:var(--link);min-height:44px;padding:0 10px}
 .did .see{position:relative;min-height:34px;margin:5px 4px 5px 0;padding:0 16px;border-radius:999px;background:var(--blue);color:#fff;font-size:var(--t-sub);font-weight:600}.did .see::after{content:"";position:absolute;inset:-5px 0}
 .did.cost{display:block;padding-top:12px}.did.cost>span{display:block}.did.cost span span{display:block}.did.cost span span+span{margin-top:4px}.did.cost button:first-of-type{padding-left:0}
+/* 排之前先問的那張卡：一組清單直接放在對話的底色上，跟上面那幾塊同一種灰 */
+.quiz{--card:var(--soft);display:grid;gap:4px;grid-template-columns:minmax(0,1fr)}.quiz .known .t{color:var(--dim)}.quiz .hint{padding:0 16px 11px}
+/* 題目比螢幕長也按得到「開始排」，不想選的人直接按。手機橫放、跳出鍵盤時畫面很矮，黏著會把題目擋掉一半 */
+.quiz .foot{position:sticky;bottom:0;z-index:1;padding:10px 0 14px;background:var(--bg)}.quiz .foot .hint{margin-top:7px;padding:0;text-align:center}@media(max-height:480px){.quiz .foot{position:static}}
 .src{margin-top:4px;font-size:var(--t-sub);color:var(--dim)}.src summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.src ul{margin:0;padding-left:1.2em}.src li{margin:0 0 6px;overflow-wrap:anywhere}
 .dock{flex:none;position:relative;padding:8px var(--pr) calc(8px + var(--below)) var(--pl)}
 /* 內容從底下滑過去的時候淡出，字才不會被硬切一刀 */
@@ -197,8 +204,8 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 @media(prefers-contrast:more){.sheet,.drop{--dim:light-dark(#3c3c43,#ebebf5);--edge:light-dark(#3c3c43,#ebebf5);--link:light-dark(#0039c4,#8cc4ff);--red:light-dark(#a8000f,#ffa09b)}}
 .sheet::backdrop,.drop::backdrop{background:light-dark(#00000052,#0000008f);animation:dim .25s ease-out}
 /* 位置都自己寫好：關掉時滑出去的影子（.ghost）是普通的 div，沒有 dialog 自帶的那些 */
-.sheet{position:fixed;inset:0;z-index:30;width:min(480px,100vw);height:fit-content;max-height:90dvh;margin:auto;border-radius:20px;overflow:auto;overscroll-behavior:contain;/* 標題那排黏在上面，捲到某一格時別被它蓋住 */scroll-padding:calc(72px + var(--more)*1.5) 0 24px}
-.sheet{transition:transform var(--out) var(--glide)}.sheet.pull{transition:none}
+.sheet{/* 鍵盤蓋上來時由 Sheet.tsx 填：看得到的有多高、從哪裡開始、底下被蓋住多少 */--tall:var(--see,100dvh);position:fixed;inset:var(--off,0px) 0 var(--kb,0px);z-index:30;width:min(480px,100vw);height:fit-content;max-height:calc(var(--tall)*.9);margin:auto;border-radius:20px;overflow:auto;overscroll-behavior:contain;/* 標題那排黏在上面，捲到某一格時別被它蓋住 */scroll-padding:calc(72px + var(--more)*1.5) 0 24px}
+.sheet{transition:transform var(--out) var(--glide),bottom var(--in) var(--glide)}.sheet.pull{transition:none}
 .ghost.sheet{z-index:41;animation:none}.dim{position:fixed;inset:0;z-index:40;background:light-dark(#00000052,#0000008f)}.dim.clear{background:none}
 .sheet .in{padding:0 16px 24px}
 /* 上面那排跟標題列一樣三塊：取消、標題、完成 */
@@ -208,12 +215,12 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .sheet h3{margin:24px 0 7px;padding-left:16px;font-size:var(--t-sub);font-weight:400;line-height:1.35;color:var(--dim)}.sheet header+h3,.sheet header+section>h3,.form h3{margin-top:0}
 .sheet .btn{margin-top:20px}.sheet .btn:not(.main){background:var(--card)}.sheet .btn+.btn{margin-top:12px}.sheet :is(.hint,.bad){margin-top:7px;padding:0 16px}.sheet .lead{padding:0 16px}.sheet .in>*+.rows:not(h3+.rows){margin-top:24px}.lead.mid{padding:12px 16px 4px;text-align:center}.sheet .lead+.stops{margin-top:12px}
 @keyframes dim{from{opacity:0}}@keyframes up{from{transform:translateY(100%)}}@keyframes pop{from{opacity:0;transform:scale(.96)}}
-@media(max-width:640px){.sheet{inset:auto 0 0;margin:0;width:100%!important;border-radius:20px 20px 0 0;animation:up var(--in) var(--glide)}.sheet .in{padding-bottom:calc(24px + var(--safe-b))}}
+@media(max-width:640px){.sheet{inset:auto 0 var(--kb,0px);margin:0;width:100%!important;border-radius:20px 20px 0 0}.sheet[data-in]{animation:up var(--in) var(--glide)}.sheet .in{padding-bottom:calc(24px + var(--safe-b))}}
 /* 上面那一小條：看得出來可以往下拉 */
 @media(max-width:640px) and (pointer:coarse){.sheet header{padding-top:14px}.sheet header::before{content:"";position:absolute;inset:5px auto auto 50%;width:36px;height:5px;margin-left:-18px;border-radius:3px;background:var(--faint)}}
-@media(min-width:640.1px){.sheet{animation:pop var(--quick) ease-out;box-shadow:0 20px 60px #0000003d}.sheet.corner{width:380px;margin:calc(var(--bar) + 6px) 12px auto auto;max-height:calc(100dvh - var(--bar) - 24px);transform-origin:90% 0}.sheet.corner::backdrop{background:#0000}}
+@media(min-width:640.1px){.sheet{box-shadow:0 20px 60px #0000003d}.sheet[data-in]{animation:pop var(--quick) ease-out}.sheet.corner{width:380px;margin:calc(var(--bar) + 6px) 12px auto auto;max-height:calc(var(--tall) - var(--bar) - 24px);transform-origin:90% 0}.sheet.corner::backdrop{background:#0000}}
 /* 系統的那種小提示窗：問一句，兩個字按鈕 */
-.drop{width:min(270px,calc(100vw - 32px));margin:auto;border-radius:14px;text-align:center;box-shadow:0 20px 60px #0000003d;animation:pop var(--quick) ease-out;overflow:hidden}.drop p{padding:20px 16px;font-weight:600;line-height:1.35}
+.drop{width:min(270px,calc(100vw - 32px));margin:auto;border-radius:14px;text-align:center;box-shadow:0 20px 60px #0000003d;animation:pop var(--quick) ease-out;overflow:hidden}.drop p{padding:20px 16px;font-weight:600;line-height:1.35}.drop p:has(+.more){padding-bottom:0}.drop .more{padding-top:4px;font-size:var(--t-foot);font-weight:400;line-height:1.4}
 .drop>div{display:grid;grid-template-columns:1fr 1fr;border-top:var(--hair) solid var(--line)}.drop button{min-height:44px;color:var(--link);font-weight:600}.drop button+button{border-left:var(--hair) solid var(--line)}.drop .no{color:var(--red);font-weight:400}.drop button:focus-visible{outline-offset:-3px;border-radius:12px}
 .toast{position:fixed;inset:auto auto var(--toast) 50%;translate:-50%;margin:0;border:0;width:max-content;max-width:min(88vw,420px);align-items:center;background:light-dark(#1c1c1e,#f2f2f7);color:light-dark(#fff,#000);padding:11px 18px;border-radius:24px;z-index:20;font-size:var(--t-sub);font-weight:500;line-height:1.4;overflow:visible;box-shadow:0 6px 24px #00000033;animation:rise .3s var(--glide);transition:transform var(--out) var(--glide),opacity var(--out) ease-out,overlay var(--out) allow-discrete,display var(--out) allow-discrete}
 .toast:popover-open{display:flex}.toast:not(:popover-open){opacity:0;transform:translateY(12px)}
@@ -224,7 +231,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .dots button{width:44px;height:44px;border-radius:50%;display:grid;place-items:center}.dots button::before{content:"";width:30px;height:30px;border-radius:50%;background:var(--k)}.dots [aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--k)}
 
 /* 表單：一列一列，左邊是名稱、右邊是值，跟「設定」一樣。字調大了放不下就自己換行 */
-.form{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+.form{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}.form fieldset{margin:0;padding:0;border:0;min-inline-size:0}.form fieldset:disabled{opacity:.5}
 .fr{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;min-height:44px;padding:0 16px;line-height:1.3}
 .fr>span:first-child{flex:none;max-width:100%;padding:10px 0}.fr small{margin-left:8px;color:var(--dim);font-size:var(--t-foot)}
 .fr .v{flex:1 1 auto;display:flex;align-items:center;justify-content:flex-end;gap:6px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}.fr .v .i{width:18px;height:18px}
@@ -237,6 +244,13 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 /* 日期和時間：系統那種灰底的小方塊 */
 .fr>input:is([type=date],[type=time]){-webkit-appearance:none;appearance:none;flex:0 1 auto;width:auto;min-width:5.5em;margin-left:auto;min-height:34px;padding:0 11px;border-radius:8px;background:var(--fill);text-align:center;font-variant-numeric:tabular-nums}.fr>input:is([type=date],[type=time]):focus-visible{outline:2px solid var(--link);outline-offset:0}
 .fr>input::-webkit-date-and-time-value{text-align:center;min-height:1.3em}
+/* 日期、時間（ui.tsx 的 PickWhen）：手機上看到的是 .day 這幾個字，真的欄位透明地蓋在整列上，怎麼量都不會凸出去；電腦看得到真的欄位 */
+.fr .day{padding:6px 11px;border-radius:8px;background:var(--fill);color:var(--ink)}
+@media(pointer:coarse){.fr>input:is([type=date],[type=time]){position:absolute;inset:0;width:100%;height:100%;min-width:0;margin:0;opacity:0;cursor:pointer}.fr>input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0}.fr:has(>input:is([type=date],[type=time]):focus-visible) .day{outline:2px solid var(--link)}}
+@media not all and (pointer:coarse){.fr:has(>input:is([type=date],[type=time]))>.v{display:none}}
+/* 好幾個都能選的，攤開排在名稱底下 */
+.fr>.chips{flex:1 1 100%;flex-wrap:wrap;gap:10px 8px;margin:0;padding:1px 0 11px;overflow:visible}.fr .chips button{padding:4px 13px}
+.fr>.half{flex:none;width:calc(186px + var(--more)*9);max-width:100%;margin:5px -8px 5px auto}
 /* 說明很長，名稱放上面 */
 .fr.long{display:block;padding:9px 16px 11px}.fr.long>span{display:block;padding:0 0 3px;color:var(--dim);font-size:var(--t-foot)}.fr textarea{display:block;width:100%;border:0;padding:0;background:none;resize:none;overflow:hidden;outline:0;line-height:1.45;caret-color:var(--link)}
 /* 填錯的那一列：名稱變紅，原因寫在這組底下 */
@@ -256,7 +270,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 
 /* 自己排：跟系統清單按了「編輯」一樣，左邊紅的拿掉，右邊三條線拿起來換順序 */
 .days{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:-2px -16px 12px;padding:4px 16px}
-.days button{position:relative;flex:none;min-width:48px;min-height:36px;padding:0 14px;border-radius:999px;background:var(--fill);font-size:var(--t-sub);font-weight:500}.days button::after{content:"";position:absolute;inset:-4px 0}.days [aria-pressed=true]{background:var(--ink);color:light-dark(#fff,#000);font-weight:600}
+.days button{position:relative;flex:none;min-width:48px;min-height:36px;padding:0 14px;border-radius:999px;background:var(--fill);font-size:var(--t-sub);font-weight:500}.days button::after{content:"";position:absolute;inset:-4px 0}.days [aria-pressed=true],.chips [aria-pressed=true]{background:var(--ink);color:light-dark(#fff,#000);font-weight:600}
 .stops{list-style:none;margin:0;padding:0;border-radius:var(--r);background:var(--card)}.stops .row{position:relative}.stops[inert]{opacity:.5}
 .row+.row::before{content:"";position:absolute;inset:0 0 auto 52px;height:var(--hair);background:var(--line)}
 .leg{position:relative;padding:9px 16px 0 52px;color:var(--dim);font-size:var(--t-foot);line-height:1.35}
@@ -285,7 +299,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .ask{border-radius:var(--r);background:var(--card);padding:14px 16px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(120px + var(--more)*7)),1fr));gap:10px;margin-top:12px}.ask .btn{min-height:44px;padding:6px 10px;border-radius:12px}
 .amt{display:flex;align-items:center}.cur{position:relative;flex:none;display:flex;align-items:center;gap:6px;min-height:68px;padding:0 8px 0 16px;color:var(--link)}.cur .i{width:13px;height:13px;stroke-width:2.6}.amt>*+*::before{display:none}
 .amt input{flex:1;width:0;min-height:68px;border:0;padding:0 16px 0 4px;background:none;outline:0;text-align:right;font-size:var(--t-large);font-weight:700;font-variant-numeric:tabular-nums;caret-color:var(--link)}
-.sheet .form .chips{margin:7px -16px -5px;padding:5px 16px}
+.sheet .form .chips:not(.fr *){margin:7px -16px -5px;padding:5px 16px}
 @media(min-width:880px){.money .dock{order:-1;width:100%;max-width:calc(680px + var(--pl) + var(--pr));margin:0 auto;padding:16px var(--pr) 0 var(--pl);display:flex;align-items:center}.money .dock h2{display:block;flex:1;margin:0;font-size:var(--t-1);font-weight:700;line-height:1.3}.money .dock .btn{width:auto;min-height:36px;margin:0;border-radius:999px;padding:0 20px;font-size:var(--t-sub)}}
 
 .broken{max-width:420px;margin:18vh auto 0;padding:0 20px;text-align:center}.broken h1{font-size:var(--t-1);font-weight:700}.broken p{margin:10px 0 20px;color:var(--dim)}

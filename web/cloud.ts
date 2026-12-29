@@ -53,6 +53,8 @@ export async function rename(name: string) { await api('me', 'POST', { name }); 
 // 在別的分頁按了登入信的連結，這一頁也跟著登入
 addEventListener('storage', e => { if (e.key === ME && e.newValue && !state.me && state.conf) void hello(state.conf); });
 export async function social(provider: 'google' | 'line', invite: string) { if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); location.href = r.url; }
+/** 刪帳號。主機那邊刪完，這台裝置上的也一起收掉 */
+export async function erase() { await api('me', 'DELETE'); await leave(); }
 export async function leave() { await api('auth/sign-out', 'POST', {}).catch(() => {}); store.forget(); if (state.me) books.left(state.me.id); ls.del(ME); set({ me: null, auto: false }); }
 
 // —— 對一次雲端：比較新的拿下來，還沒上去的送上去 ——

@@ -19,6 +19,11 @@ export const Dot = ({ n }: { n: 'minus' | 'plus' | 'on' | 'off' | 'clash' | 'lac
 export function Pick({ label, text, children, ...rest }: { label: ReactNode; /** 右邊顯示的字 */ text: ReactNode; children: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {
   return <label className="fr"><span>{label}</span><span className="v" aria-hidden="true">{text}</span><Icon n="updown" /><select {...rest}>{children}</select></label>;
 }
+/** 一列日期或時間。手機上右邊的字自己寫，真的欄位跟 Pick 一樣透明地蓋在整列上：iPhone 會自己改日期欄位的寬度，框框會凸到螢幕外面，沒填的時候又是空白一塊。
+    電腦看得到真的欄位，才能用鍵盤一格一格打 */
+export function PickWhen({ label, text, ...rest }: { label: ReactNode; /** 右邊顯示的字 */ text: string } & InputHTMLAttributes<HTMLInputElement>) {
+  return <label className="fr"><span>{label}</span><span className="v" aria-hidden="true"><span className="day">{text}</span></span><input type="date" {...rest} /></label>;
+}
 /** 開關。Safari 有系統的那一種（還會震一下），其他瀏覽器用 styles.css 畫的 */
 export function Toggle({ label, ...rest }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return <label className="fr"><span>{label}</span><input type="checkbox" role="switch" className="sw" {...{ switch: '' }} {...rest} /></label>;
@@ -41,6 +46,8 @@ export function Bad({ id, say }: { id: string; say?: string | null | false }) {
 }
 /** 有錯的那一格要加的屬性 */
 export const wrong = (id: string, say?: string | null | false) => (say ? { 'aria-invalid': true, 'aria-describedby': id } as const : {});
+/** 鍵盤蓋住畫面多高，沒有就是 0。放大來看的時候不算；差一點點的是網址列在收放 */
+export const covered = () => { const v = window.visualViewport, h = v && v.scale < 1.05 ? innerHeight - v.height : 0; return h > 120 ? h : 0; };
 /** 系統設了減少動態 */
 export const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 

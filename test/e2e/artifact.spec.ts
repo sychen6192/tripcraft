@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { again, ask, cards, days, done, fresh, idle, ops, quiet, tab, trip } from './helpers.ts';
+import { again, ask, cards, days, done, fresh, idle, ops, plan, quiet, tab, trip } from './helpers.ts';
 
 type Reply = { text?: string; cut?: boolean; code?: string; sources?: { url: string; title: string }[]; ms?: number };
 /** 模擬 artifact 裡的 window.claude：照劇本串流回覆，存檔放在記憶體 */
@@ -32,7 +32,7 @@ test.afterEach(() => { expect(errors).toEqual([]); });
 test('排行程：截斷會續寫、來源只留 http、不用外部地圖', async ({ page }) => {
   const at = full.indexOf('"n":3') + 300;
   await script(page, { text: full.slice(0, at), cut: true, sources: [{ url: 'https://example.com', title: '官網' }, { url: 'javascript:alert(1)', title: 'x' }] }, { text: '<trip-ops>\n' + full.slice(full.lastIndexOf('\n', at) + 1) });
-  await ask(page, '台南三天兩夜'); await idle(page);
+  await plan(page, '台南三天兩夜'); await idle(page);
   expect((await calls(page)).map(c => c.web)).toEqual([true, false]); await expect(page.locator('.did')).toContainText('3 天、9 個點');
   await expect(page.locator('.src a')).toHaveCount(1); await expect(page.locator('.log')).not.toContainText('trip-ops');
   await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.leaflet-container')).toHaveCount(0); await expect(page.locator('.map-sketch')).toBeVisible(); await expect(page.locator('.map-note')).not.toContainText('可縮放');
@@ -53,10 +53,10 @@ test('出錯可以重試、可以停止、惡意內容不會執行', async ({ pa
   expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
 });
 test('排到一半去看別份：在背後寫完；頁面被關掉的話說沒寫完，按一下就重來', async ({ page }) => {
-  const first = page.locator('.home .open').first(), start = async () => { await script(page, { text: full, ms: 120 }); await ask(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); }, whole = async () => { await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); };
+  const first = page.locator('.home .open').first(), start = async () => { await script(page, { text: full, ms: 120 }); await plan(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); }, whole = async () => { await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); };
   await start(); await fresh(page); await expect(first).toContainText('正在寫'); await first.click(); await expect(page.locator('.wait')).toBeVisible(); await idle(page); await whole();
   await fresh(page); await start(); await fresh(page); await expect(page.locator('.toast')).toHaveText('「台南 3 天 2 夜」寫好了'); await expect(first).not.toContainText('正在寫'); await first.click(); await expect(page.locator('.did')).toContainText('排好了，3 天、9 個點'); await whole();
-  await fresh(page); await start(); await page.reload(); await expect(page.locator('.log .user')).toHaveText('台南三天兩夜'); await expect(page.locator('.bad')).toHaveText('剛才那句沒寫完。'); await script(page, { text: full }); await page.getByRole('button', { name: '再試一次' }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0); await whole();
+  await fresh(page); await start(); await page.reload(); await expect(page.locator('.log .user').first()).toHaveText('台南三天兩夜'); await expect(page.locator('.bad')).toHaveText('剛才那句沒寫完。'); await script(page, { text: full }); await page.getByRole('button', { name: '再試一次' }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0); await whole();
 });
 test('自己加一站：這裡查不到座標，說的是「要補」不是「衝突」，按一下就請 AI 補', async ({ page }) => {
   await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('沒有衝突'); await page.getByRole('button', { name: '自己排' }).first().click();

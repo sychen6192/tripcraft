@@ -3,8 +3,9 @@ import { existsSync } from 'node:fs';
 import { createApp } from './app.ts';
 import { canSearch, config } from './config.ts';
 import { backup, openDB } from './db.ts';
+import { fade } from './gate.ts';
 
-const db = openDB(config.dataDir), save = () => { try { backup(db, config.dataDir); } catch (e) { console.error('[backup]', e); } };
+const db = openDB(config.dataDir), save = () => { try { fade(db); backup(db, config.dataDir); } catch (e) { console.error('[backup]', e); } };
 save(); setInterval(save, 3600_000).unref();
 // 關掉時把還在 -wal 裡的寫回主檔。搬家的人只複製 tripcraft.db，也不會少東西
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => { try { db.close(); } catch { /* 已經關了 */ } process.exit(0); });

@@ -8,12 +8,12 @@ export type Pt = { lat: number; lng: number };
 export type Leg = { min: number; km: number } | null;
 type Profile = 'foot' | 'car';
 let rest = 0; // 連不上就先休息五分鐘，免得每寫一天都要乾等逾時
-const cache = new Map<string, Leg>(), turn = spaced(), at = (p: Pt) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`;
+const cache = new Map<string, Leg>(), turn = spaced(config.osrm), at = (p: Pt) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`;
 /** 路線服務算的是一路順暢。開車加上等車、紅燈和找路的時間；二十分鐘以上取到五分 */
 const real = (sec: number, how: Profile) => { const m = Math.max(1, Math.ceil(how === 'car' ? (sec / 60) * 1.25 + 2 : sec / 60)); return m >= 20 ? Math.round(m / 5) * 5 : m; };
 
 /** 一串點，回每一段要幾分鐘；查不到的是 null */
-export async function legs(pts: Pt[], how: Profile, signal?: AbortSignal): Promise<Leg[]> {
+export async function legs(pts: Pt[], how: Profile, signal?: AbortSignal, later = false): Promise<Leg[]> {
   const keys = pts.slice(1).map((p, i) => `${how}:${at(pts[i])};${at(p)}`);
   if (config.osrm && Date.now() > rest && keys.some(k => !cache.has(k))) await turn(async () => {
     const timeout = AbortSignal.timeout(6000);
@@ -23,12 +23,12 @@ export async function legs(pts: Pt[], how: Profile, signal?: AbortSignal): Promi
     if (cache.size > 5000) cache.clear();
     // 有一段過不去（離島、中間隔著海）整串都會失敗，那就當作查不到
     keys.forEach((k, i) => cache.set(k, got ? { min: real(got[i].duration, how), km: Math.round(got[i].distance / 100) / 10 } : null));
-  }).catch(e => { if (!signal?.aborted) { rest = Date.now() + 300_000; console.warn('[route] 路線服務沒有回應，先用原本寫的時間：' + (e as Error).message); } });
+  }, signal, later).catch(e => { if (!signal?.aborted) { rest = Date.now() + 300_000; console.warn('[route] 路線服務沒有回應，先用原本寫的時間：' + (e as Error).message); } });
   return keys.map(k => cache.get(k) ?? null);
 }
 
 const ok = (s: Slot): s is Slot & Pt => typeof s.lat === 'number' && typeof s.lng === 'number';
-/** 模型寫的步行、開車時間多半是猜的，差太多就換成查到的（exact：有差就換）。回傳改好的那天，和改了什麼（給模型看） */
+/** 模型寫的步行、開車時間多半是猜的，差太多就換成查到的（exact：使用者自己改的，有差就換，也讓 AI 要查的先走）。回傳改好的那天，和改了什麼（給模型看） */
 export async function timed(day: Day, signal?: AbortSignal, exact = false): Promise<{ day: Day; notes: string[] } | null> {
   const pairs = day.slots.slice(1).flatMap((s, i) => {
     const from = day.slots[i], tr = s.transport, how = engine.travelModeOf(tr?.mode);
@@ -36,7 +36,7 @@ export async function timed(day: Day, signal?: AbortSignal, exact = false): Prom
   });
   if (!pairs.length) return null;
   const pts = day.slots.filter(ok), took: Partial<Record<Profile, Leg[]>> = {};
-  for (const how of new Set(pairs.map(p => p.how))) took[how] = await legs(pts, how, signal);
+  for (const how of new Set(pairs.map(p => p.how))) took[how] = await legs(pts, how, signal, exact);
   const slots = [...day.slots], notes: string[] = []; let changed = false;
   for (const { i, from, to, how } of pairs) {
     const leg = took[how]![pts.indexOf(to) - 1]; if (!leg || pts.indexOf(from) !== pts.indexOf(to) - 1) continue;

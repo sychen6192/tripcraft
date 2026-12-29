@@ -40,7 +40,7 @@ export function together<T>(db: DB, f: () => T): T {
   try { const r = f(); db.exec('commit'); return r; } catch (e) { db.exec('rollback'); throw e; }
 }
 
-const KEEP = 14;
+export const KEEP = 14;
 /** 一天一份備份，放在 data/backup，留最近 14 份。還原：停掉服務，把那份蓋回 data/tripcraft.db */
 export function backup(db: DB, dir: string, day = new Date().toISOString().slice(0, 10)) {
   const to = join(dir, 'backup'); mkdirSync(to, { recursive: true, mode: 0o700 });

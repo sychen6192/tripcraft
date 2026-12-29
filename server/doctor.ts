@@ -4,12 +4,15 @@ import { isStepCount, streamText, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { DOWN, explain, rules } from './agent.ts';
 import { canSearch, config } from './config.ts';
+import { addDays, todayISO } from '../shared/trip.ts';
 import { hear, SAYINGS } from './hear.ts';
 import { canMail, tryMail } from './mail.ts';
 import { getModel, listModels, pickModel } from './model.ts';
+import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { legs } from './route.ts';
 import { webSearch } from './search.ts';
+import { getWeather } from './weather.ts';
 
 const line = (ok: boolean | null, name: string, note = '') => console.log(`${ok === null ? '－' : ok ? '✓' : '✗'} ${name}${note ? '　' + note : ''}`);
 console.error = () => {}; // 錯誤下面會用人話講
@@ -66,6 +69,10 @@ else try {
   line(false, '上網查證', '查詢失敗：' + (why === 'fetch failed' ? `${config.searxng || 'Tavily'} 沒有回應` : why));
 }
 
+if (!config.nominatim) line(null, '地點查詢', '關掉了，AI 寫的地點不會拿去對地圖');
+else { const n = await searchPlace('赤崁樓 台南').then(r => r.length, () => -1); line(n > 0, '地點查詢', n > 0 ? '查得到' : n ? `${new URL(config.nominatim).host} 沒有回應，AI 寫的地點不會拿去對地圖` : '連得到，但查不到赤崁樓。自架的話，看一下有沒有匯入台灣的圖資'); }
+if (!config.weather) line(null, '天氣', '關掉了');
+else { const [near, far] = await Promise.all([3, 60].map(n => getWeather(22.99, 120.2, addDays(todayISO(), n), 1).then(() => true, () => false))); line(near && far, '天氣', near && far ? '查得到' : near ? '只查得到 16 天內的。更遠的要看去年同期，Open-Meteo 的付費版要 Professional 以上才有' : '查不到，AI 會照那個月份的氣候排'); }
 if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');
 else { console.warn = () => {}; const [leg] = await legs([{ lat: 22.9974, lng: 120.2025 }, { lat: 22.9918, lng: 120.2045 }], 'foot'); line(!!leg, '路線時間', leg ? '查得到' : '查不到，步行和開車時間先由 AI 估'); }
 if (!config.rates) line(null, '匯率', '關掉了，外幣要自己填匯率'); else { console.warn = () => {}; const q = await rateOf('JPY'); line(!!q, '匯率', q ? `查得到，1 日圓約 ${q.rate} 元台幣` : '查不到，外幣先自己填匯率'); }

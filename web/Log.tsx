@@ -1,6 +1,6 @@
 import { getToolName, isToolUIPart } from 'ai/ui';
-import { useEffect, useRef, useState } from 'react';
-import { costOf, didOf, textOf, type Msg } from '../shared/chat.ts';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { costOf, didOf, doubtOf, textOf, type Msg } from '../shared/chat.ts';
 import type { Trip } from '../shared/trip.ts';
 import { Icon, Markdown, Spin } from './ui.tsx';
 
@@ -33,16 +33,20 @@ function Growing({ trip, total }: { trip: Trip; total: number }) {
   return <ol className="grow">{Array.from({ length: total }, (_, i) => { const d = trip.days[i]; return <li key={i} className={d ? 'done' : i === trip.days.length ? 'on' : ''}><span className="n">{d ? <Icon n="check" /> : i + 1}</span><span className="t"><b>第 {i + 1} 天</b>{d && <small>{d.slots.map(s => s.name).filter(Boolean).join('、')}</small>}</span></li>; })}</ol>;
 }
 
-export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; onRetry(): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
+export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; onRetry(): void; /** 排之前先問的那張卡 */ quiz?: ReactNode; /** 行程裡還查不到、也還沒確認過的地方 */ doubt: string[]; onSwap(names: string[]): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
   const n = p.messages.length;
   useEffect(() => { stick.current = true; }, [n]);
-  // 有新的字、輸入框長高、鍵盤跳出來，都要看得到最後一句。人自己往上捲了就不要拉回來
-  const down = () => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; };
+  // 有新的字、輸入框長高、鍵盤跳出來，都要看得到最後一句。人自己往上捲了就不要拉回來；在問問題的時候也不拉，不然選了一題就跳到最底下
+  const asks = !!p.quiz, still = useRef(asks); still.current = asks;
+  const down = () => { const b = box.current; if (b && stick.current && !still.current) b.scrollTop = b.scrollHeight; };
+  // 卡片比較高：從題目開頭看，不要一出來就捲到最底下
+  useEffect(() => { if (!asks) return; const b = box.current!, top = b.querySelector('.quiz')!.closest('li')!.previousElementSibling ?? b; b.scrollTop += top.getBoundingClientRect().top - b.getBoundingClientRect().top - 14; if (matchMedia('(pointer:coarse)').matches) (document.activeElement as HTMLElement | null)?.blur(); }, [asks, n]);
   useEffect(down); useEffect(() => { const o = new ResizeObserver(down); o.observe(box.current!); return () => o.disconnect(); }, []);
   const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
-  const loud = p.busy ? label : last?.role === 'assistant' ? [textOf(last), tell(didOf(last)), costOf(last)].filter(Boolean).join('。') : '';
+  const gone = (m: Msg) => doubtOf(m).filter(x => p.doubt.includes(x)), warn = (a: string[]) => a.length > 0 && `查不到${a.map(x => `「${x}」`).join('')}。可能是小店沒登記，也可能是 AI 記錯，去之前先確認。`;
+  const loud = p.busy ? label : last?.role === 'assistant' ? [textOf(last), tell(didOf(last)), costOf(last), warn(gone(last))].filter(Boolean).join('。') : '';
   return <div className="scroll-y" ref={box} onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 90; }}><ol className="log">
     {p.intro && !n && <li className="bot"><div className="txt"><p>{p.intro}</p></div></li>}
     {p.messages.map(m => {
@@ -51,10 +55,12 @@ export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連
       return <li key={m.id} className="bot">
         {text && <div className="txt"><Markdown text={text} /></div>}
         {did && <div className="did"><span>{tell(did)}</span>{!p.wide && <button type="button" className={m === last ? 'see' : ''} onClick={p.onSeeTrip}>看行程</button>}{p.undoable.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUndo(m.id)}>復原</button>}</div>}
+        {gone(m).length > 0 && <div className="did"><span>{warn(gone(m))}</span>{!p.busy && <button type="button" onClick={() => p.onSwap(gone(m))}>請 AI 換掉</button>}</div>}
         {cost && <div className="did cost"><span>{cost.split('\n').map((s, i) => <span key={i}>{s}</span>)}</span><button type="button" onClick={p.onSeeMoney}>看帳</button>{p.unbook.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUnbook(m.id)}>復原</button>}</div>}
         {src.length > 0 && <details className="src"><summary>查了 {src.length} 個網頁</summary><ul>{src.map(s => <li key={s.sourceId}><a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a></li>)}</ul></details>}
       </li>;
     })}
+    {p.quiz && <li className="bot">{p.quiz}</li>}
     {p.busy && <li className="bot">{p.growing && <Growing {...p.growing} />}<Waiting label={label} /></li>}
     {p.error && <li className="bot"><p className="bad" role="alert">{p.error}</p><button className="btn retry" type="button" onClick={p.onRetry}>再試一次</button></li>}
   </ol><p className="sr" role="status">{loud}</p></div>;

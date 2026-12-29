@@ -27,7 +27,7 @@ export const config = {
   polish: env.LLM_POLISH !== 'off',
   searxng: url(env.SEARXNG_URL),
   tavily: env.TAVILY_API_KEY || undefined,
-  nominatim: url(env.NOMINATIM_URL) ?? 'https://nominatim.openstreetmap.org',
+  nominatim: env.NOMINATIM_URL === 'off' ? undefined : url(env.NOMINATIM_URL) ?? 'https://nominatim.openstreetmap.org',
   contact: env.GEOCODER_CONTACT || 'https://github.com/sychen6192/tripcraft',
   basicAuth: env.BASIC_AUTH || undefined, // 帳號:密碼
 
@@ -39,11 +39,18 @@ export const config = {
   line: pair(env.LINE_CLIENT_ID, env.LINE_CLIENT_SECRET),
   // 別台機器連得到這個埠的話，標頭誰都能假造，所以只在聽本機的時候信
   trustTailscale: env.TRUST_TAILSCALE === '1' && /^(127\.|localhost$|::1$)/.test(env.HOST || '127.0.0.1'),
+  trustProxy: env.TRUST_PROXY === '1', // 前面的反向代理在別台、別的容器，信它轉達的來訪者位址
   publicUrl: url(env.PUBLIC_URL), // 使用者看到的網址。不填就看他從哪裡連進來
   shareUrl: url(env.SHARE_URL), // 分享連結的網址，跟上面不同才要填
   concurrency: count(env.LLM_CONCURRENCY, 1),
   dailyLimit: count(env.DAILY_LIMIT, 0), // 0 是不限制
   rates: env.RATES_URL === 'off' ? undefined : url(env.RATES_URL) ?? 'https://api.frankfurter.dev',
   osrm: env.OSRM_URL === 'off' ? undefined : url(env.OSRM_URL) ?? 'https://routing.openstreetmap.de/routed-{profile}',
+  // Open-Meteo 的免費站只給非商業用。收費的網站填付費版的金鑰，或自己架一台填網址
+  weather: env.WEATHER_URL === 'off' ? undefined : { url: url(env.WEATHER_URL), key: env.WEATHER_KEY || undefined },
+  tiles: env.TILES_URL ? { url: env.TILES_URL, credit: env.TILES_CREDIT || '' } : undefined,
+  owner: env.SITE_OWNER || '', reach: env.SITE_CONTACT || '', // 誰在經營、怎麼聯絡，寫在隱私權和條款頁
 };
 export const canSearch = !!(config.searxng || config.tavily);
+/** 自己家裡的位址：localhost、內網、Tailscale 的 IP，或沒有網域的主機名 */
+export const isHome = (host: string) => /^(localhost|\[::1\]|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d+){2}|[a-z][\w-]*(\.(local|lan|home))?)$/.test(host);
