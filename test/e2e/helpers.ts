@@ -69,14 +69,16 @@ export async function frail() {
     async back() { await h.stop(); for (const x of ['-wal', '-shm']) rmSync(at('tripcraft.db' + x), { force: true }); copyFileSync(at('backup/tripcraft-2026-12-01.db'), at('tripcraft.db')); h = await host(dir, port); },
   };
 }
-/** 一台新的裝置，各有各的位址：同一個位址一分鐘內只能開幾個帳號 */
-export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': `10.7.${process.pid % 250}.${++n}` }, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
+/** 各有各的位址：同一個位址一分鐘內只能登入幾次。整套跑完會用到好幾百個，只在最後一格數會變成不合法的，大家就又共用一個 */
+const spot = () => `10.${7 + (process.pid % 200)}.${++n >> 8}.${n & 255}`;
+/** 一台新的裝置 */
+export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': spot() }, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
 /** 最後寄給他的那封登入信 */
 export const mail = async (to: string): Promise<Mail> => { let m: Mail | null = null; await expect.poll(async () => (m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(to))).json())).not.toBeNull(); return m!; };
-const post = (p: Page, path: string, body: object, cookie = '') => fetch(new URL('/api/' + path, p.url()), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(p.url()).origin, 'x-forwarded-for': `10.8.${process.pid % 250}.${++n}`, cookie }, body: JSON.stringify(body) });
+const post = (p: Page, path: string, body: object, cookie = '') => fetch(new URL('/api/' + path, p.url()), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(p.url()).origin, 'x-forwarded-for': spot(), cookie }, body: JSON.stringify(body) });
 /** 不走畫面，直接登入成這個人，再重新整理。登入畫面自己有一條測試 */
 export async function signIn(p: Page, email: string, name = '') {
-  const r = await post(p, 'auth/mail-in', { email, code: (await mail(email)).code }), [key, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); if (name) await post(p, 'me', { name }, `${key}=${value}`);
+  const r = await post(p, 'auth/mail-in', { email, code: (await mail(email)).code }); if (!r.ok) throw new Error('登入不了：' + (await r.text())); const [key, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); if (name) await post(p, 'me', { name }, `${key}=${value}`);
   await p.context().addCookies([{ name: key, value, url: HOME }]); await p.reload(); await expect(p.getByRole('button', { name: '登入', exact: true })).toHaveCount(0);
 }
 export async function signUp(p: Page, name: string) { const email = `u${Date.now()}${++n}@example.com`; await post(p, 'login', { email }); await signIn(p, email, name); return email; }
