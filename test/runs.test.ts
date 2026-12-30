@@ -35,8 +35,8 @@ test('按停止才會真的停；代號不對、重開過的主機會說清楚',
 test('沒給代號的接不回來，人走了就停，不讓模型白寫', async () => {
   const ctl = new AbortController(), r = await send(undefined, ctl.signal), n = llm.cut; await r.body!.getReader().read(); await wait(200); ctl.abort(); for (let i = 0; i < 40 && llm.cut === n; i++) await wait(50); assert.equal(llm.cut, n + 1);
 });
-test('別人的接不到；寫好的只留最近幾份，正在寫的不會被擠掉', async () => {
-  const runs = makeRuns(), quick = () => new ReadableStream({ start(c) { c.enqueue({ a: 1 }); c.close(); } }), slow = runs.start('slow', 'me', () => new ReadableStream({}));
+test('別人的接不到；寫好的加起來太大才丟，先丟最早的，正在寫的不會被擠掉', async () => {
+  const runs = makeRuns(300), quick = () => new ReadableStream({ start(c) { c.enqueue({ a: 1 }); c.close(); } }), slow = runs.start('slow', 'me', () => new ReadableStream({}));
   runs.start('one', 'me', quick); assert.ok(runs.get('one', 'me')); assert.equal(runs.get('one', 'you'), undefined); assert.equal(runs.get('one', ''), undefined); runs.start('guest', '', quick); assert.ok(runs.get('guest', 'me'), '沒登入時送的，寫到一半才登入也接得回來');
   for (let i = 0; i < 80; i++) { runs.start('k' + i, 'me', quick); await wait(1); } assert.equal(runs.get('one', 'me'), undefined); assert.ok(runs.get('k79', 'me')); assert.equal(runs.get('slow', 'me'), slow);
   assert.equal(await runs.listen(runs.get('k79', 'me')!, 99).text(), ': ok\n\ndata: [DONE]\n\n');

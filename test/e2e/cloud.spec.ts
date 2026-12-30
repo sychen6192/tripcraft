@@ -67,7 +67,7 @@ test('一起編輯：朋友點邀請連結、開帳號就加入；誰在看、�
 });
 test('邀請連結：沒有帳號的人填信箱，按信裡的連結就直接加入那份行程', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生邀請連結' }).click(); const url = await a.p.getByLabel('一起編輯的連結').inputValue();
-  const b = await device(browser, url), email = `mei${Date.now()}@example.com`; await expect(b.p.locator('.sheet .lead')).toHaveText('小明邀你一起排「台南 3 天 2 夜」，登入就能加入。'); await b.p.getByLabel('信箱').fill(email); await b.p.getByRole('button', { name: '寄登入連結給我' }).click();
+  const b = await device(browser, url), email = `mei${Date.now()}@example.com`; await expect(b.p.locator('.sheet .lead')).toHaveText('小明邀你一起排「台南 3 天 2 夜」，登入就能加入。'); await b.p.getByLabel('信箱').fill(email); await b.p.getByRole('button', { name: '寄登入連結給我' }).click(); await expect(b.p.getByRole('dialog', { name: '去收信' })).toBeVisible();
   const { link } = await mail(email); expect(new URL(link).searchParams.get('join')).toBe(new URL(url).searchParams.get('join')); await b.p.close(); const p = await b.c.newPage(), errors = await quiet(p); await p.goto(link);
   await expect(p.locator('.toast')).toContainText('加入「台南'); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); expect(p.url()).toMatch(/:8899\/#trip=\w+$/); expect(errors).toEqual([]); await a.c.close(); await b.c.close();
 });
@@ -124,4 +124,10 @@ test('沒有網路：重新打開還在，離線改的連上後會補上雲端�
   await a.c.setOffline(true); await g.reload(); await expect(cards(g)).toHaveCount(9);
   await again(a.p); await expect(a.p.locator('.banner')).toContainText('沒有網路'); await a.p.locator('.home .open', { hasText: '台南' }).first().click(); await tab(a.p, '行程'); await expect(cards(a.p)).toHaveCount(9);
   await a.p.getByRole('button', { name: '自己排' }).first().click(); await a.p.getByRole('button', { name: '拿掉「赤崁樓」' }).click(); await a.p.getByRole('button', { name: '完成' }).click(); await expect(cards(a.p)).toHaveCount(8); await a.c.setOffline(false); await stored(a.p); await a.c.close(); const b = await device(browser); await signIn(b.p, email); await expect(b.p.getByRole('heading', { name: '我的行程' })).toBeVisible(); await b.p.locator('.home .open', { hasText: '台南' }).first().click(); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(8); await b.c.close();
+});
+test('很多份大的：換一台登入，主機分幾次給，全部都拿得到；再打開不用重拿', async ({ browser }) => {
+  const { c, p } = await device(browser), email = await signUp(p, '小明'), cookie = (await c.cookies()).map(x => `${x.name}=${x.value}`).join('; '), days = Array.from({ length: 40 }, (_, d) => ({ theme: '第' + d, slots: Array.from({ length: 45 }, (_, i) => ({ name: 's' + i, period: 'morning', time: '09:00–10:00', review: 'x'.repeat(90) })) }));
+  for (let i = 0; i < 13; i++) expect((await fetch(`${HOME}api/trips/many-${i}-x`, { method: 'PUT', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ trip: { title: `環島 ${i}`, startDate: '2027-01-01', days } }) })).status).toBe(200);
+  const b = await device(browser); let n = 0, got = 0; b.p.on('response', async r => { if (r.url().endsWith('/api/trips/sync')) { n++; got += ((await r.json().catch(() => ({}))) as { recs?: unknown[] }).recs?.length ?? 0; } }); const kept = () => b.p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length); await signIn(b.p, email); await expect.poll(kept).toBe(13); await expect.poll(() => got).toBe(13); expect(n).toBeGreaterThan(1);
+  const was = n; await b.p.reload(); await expect.poll(() => n).toBeGreaterThan(was); await expect(b.p.locator('#list .open').first()).toBeVisible(); expect(await kept()).toBe(13); expect(got, '已經有的不用再給').toBe(13); await c.close(); await b.c.close();
 });

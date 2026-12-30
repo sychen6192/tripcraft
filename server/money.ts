@@ -1,17 +1,18 @@
 // 帳本存在哪、誰看得到。跟行程是不同的表：分享頁只讀行程那張，所以帳不可能跟著分享出去。
 // 每一張卡片各自一列。同一張兩邊都改過，留改得晚的；刪掉的留一個空殼，別台裝置才知道要拿掉。
-import { clean, cleanGone, used, type Gone, type Row, type Who } from '../shared/money.ts';
+import { capId, clean, cleanGone, used, type Gone, type Row, type Who } from '../shared/money.ts';
 import { together, type DB } from './db.ts';
 
 interface Line { id: string; n: number; user: string; mine: number; shown: number; m: number; data: string | null }
-const MAX = 3000, SKEW = 60_000;
+/** 一本帳最多幾筆。刪掉的只剩代號，另外算 */
+const MAX = 3000, SKEW = 60_000, OVER = new Error('滿了');
 
 const called = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 20) || '朋友';
 
 export function makeMoney(db: DB) {
   const q = (sql: string) => db.prepare(sql);
   const s = {
-    n: q('select money from trip where id=?'), bump: q('update trip set money=? where id=?'), one: q('select * from money where trip=? and id=?'), since: q('select * from money where trip=? and n>? order by n'), count: q('select count(*) n from money where trip=?'),
+    n: q('select money from trip where id=?'), bump: q('update trip set money=? where id=?'), one: q('select * from money where trip=? and id=?'), since: q('select * from money where trip=? and n>? order by n'), many: q('select count(*) n from money where trip=? and n>?'), count: q('select count(*) n, count(data) live from money where trip=?'), bare: q('delete from money where trip=?1 and data is null and id not in (select id from money where trip=?1 and data is null order by n desc limit ?2)'),
     put: q('insert into money (trip, id, n, user, mine, shown, m, data) values (?,?,?,?,?,?,?,?) on conflict do update set n=excluded.n, user=excluded.user, mine=excluded.mine, shown=excluded.shown, m=excluded.m, data=excluded.data'),
   };
   const version = (trip: string) => Number(s.n.get(trip)?.money ?? 0), one = (trip: string, id: string) => s.one.get(trip, id) as unknown as Line | undefined;
@@ -21,6 +22,8 @@ export function makeMoney(db: DB) {
   return {
     version,
     /** 他手上是第 since 版，給他之後變過的。別人自己的帳一個字都不給；本來是大家的、後來改成自己的，就當作刪掉了 */
+    /** 之後變過的有幾筆 */
+    count: (trip: string, since: number) => Number(s.many.get(trip, since)!.n),
     pull(trip: string, user: string, since = 0): { n: number; rows: (Row | Gone)[] } {
       const rows = (s.since.all(trip, since) as unknown as Line[]).flatMap((l): (Row | Gone)[] => {
         const see = !l.mine || l.user === user, gone = since && (see || l.shown) ? [{ id: l.id, gone: true as const, m: l.m }] : [];
@@ -28,16 +31,20 @@ export function makeMoney(db: DB) {
       });
       return { n: version(trip), rows };
     },
+    /** 收下送來的。放不下就整批不收，回 null：悄悄丟掉的話，他會以為記好了 */
     push(trip: string, user: string, raw: unknown[]) {
-      return write(trip, put => {
-        let room = MAX - Number(s.count.get(trip)!.n);
+      const live = () => Number(s.count.get(trip)!.live), had = live();
+      try { return write(trip, put => {
         for (const x of raw) {
           const row = clean(x), gone = row ? null : cleanGone(x), id = (row ?? gone)?.id; if (!id) continue;
-          const old = one(trip, id), m = Math.min((row ?? gone)!.m ?? 0, Date.now() + SKEW); if (old ? old.m > m || (old.mine && old.user !== user) : gone || room-- <= 0) continue;
+          const old = one(trip, id), m = Math.min((row ?? gone)!.m ?? 0, Date.now() + SKEW); if (old ? old.m > m || (old.mine && old.user !== user) : gone) continue;
+          // 一張卡片一種東西，不能換；匯率、預算的代號是固定的，別種不能佔走，預算只能是自己的
+          if (row && ((old?.data && (JSON.parse(old.data) as Row).k !== row.k) || (row.k === 'cap' ? id !== capId(user) : row.k !== 'rate' && /^(cap|rate):/.test(id)))) continue;
           const mine = row ? Number('mine' in row && !!row.mine) : old!.mine;
           put({ id, user: mine ? user : old?.user ?? user, mine, shown: Number(!!old?.shown || !mine), m, data: row ? JSON.stringify({ ...row, m }) : null });
         }
-      });
+        const now = s.count.get(trip)!; if (Number(now.live) > Math.max(MAX, had)) throw OVER; if (Number(now.n) > 2 * MAX) s.bare.run(trip, MAX);
+      }); } catch (e) { if (e === OVER) return null; throw e; }
     },
     /** 有帳號的人自動在分帳名單裡，不用一個個加 */
     seat(trip: string, who: { id: string; name: string }[], back = '') {

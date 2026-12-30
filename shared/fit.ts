@@ -31,8 +31,8 @@ const TO: Record<string, (v: unknown) => unknown> = {
   l: v => (typeof v === 'string' ? sound(v) : Array.isArray(v) ? v.filter(scalar).slice(0, MANY).map(x => sound(String(x))) : undefined),
 };
 
-/** 這個欄位名多半是想寫哪一個。叫 constructor 的不能拿去問：上游的對照表是普通的物件，會查到物件自己的東西而出錯 */
-const meant = (k: string, keys: string[]) => (k.toLowerCase().replace(/[_\-\s]/g, '') in {} ? null : engine.suggest(k, keys));
+/** 這個欄位名多半是想寫哪一個。叫 constructor 的不能拿去問：上游的對照表是普通的物件，會查到物件自己的東西而出錯。太長的不是拼錯，比起來又很慢 */
+const meant = (k: string, keys: string[]) => (k.length > 40 || k.toLowerCase().replace(/[_\-\s]/g, '') in {} ? null : engine.suggest(k, keys));
 /** 收斂成欄位表要的樣子；整個救不回來就回 undefined */
 export function fit(v: unknown, spec: Spec): any {
   if (v === null || v === undefined) return undefined;

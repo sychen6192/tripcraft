@@ -3,6 +3,7 @@ import type { LanguageModel } from 'ai';
 import { Hono, type Context } from 'hono';
 import { basicAuth } from 'hono/basic-auth';
 import { bodyLimit } from 'hono/body-limit';
+import type { HTTPException } from 'hono/http-exception';
 import { compress } from 'hono/compress';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -50,6 +51,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   /** 是誰送來的。畫面會說它以為自己是誰（x-me）：旁邊的分頁換人登入了、它還不知道的話，不能拿新的這個人的身分去改、去刪 */
   const who = async (c: Context): Promise<User | null> => { const u = (await auth?.who(c.req.raw.headers))?.user ?? null, as = c.req.header('x-me') ?? c.req.query('me'); return u && as && as !== u.id ? null : u; };
   const enter = makeGate(config.concurrency), runs = makeRuns(), often = makeLimit(), shelf = makeShelf(); let closing = false, told = '';
+  // 一層包一層幾千層的，拆得開、存不了。是他送的東西怪，不是主機壞了，不用記
+  app.onError((e, c) => { if (e instanceof RangeError && /call stack/i.test(e.message)) return c.json({ error: '格式不對' }, 400); if (c.req.raw.signal?.aborted) return c.body(null, 400); /* 他送到一半斷線了 */ if ('getResponse' in e) return (e as HTTPException).getResponse(); console.error(e); return c.json({ error: '伺服器出錯了，等一下再試' }, 500); });
   // 沒有加 HSTS：它管的是整個主機名，同一台上別的埠還在用 http 的服務會打不開。要加就加在反向代理
   app.use('*', async (c, next) => {
     await next(); const h = c.res.headers, add = (k: string, v: string) => { if (!h.has(k)) c.header(k, v); };
@@ -74,7 +77,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
       trips!.seen(token);
       // 從公開網址進來的人連不到 app 本身，就不要給他按了沒反應的按鈕。後面那一段見 web/platform.ts 的 OUTSIDE
       const copy = new URL(seenAt(c)).host === pub ? undefined : `/?copy=${token}&openExternalBrowser=1`, key = [token, tag, at, copy].join(' '), had = shelf.get(key); if (had !== undefined) return c.html(had, 200, h);
-      if (often('page:' + ipOf(c), 40, 60)) return c.html(BUSY, 429); // 只算要重做的。同一份再多人看都不算
+      // 只算要重做的，越大份的算越多次。同一份再多人看都不算。做的人頭上也算一份：不然拿自己的大行程一直改、換著位址來開，整台主機都在幫他排版
+      const n = Math.ceil(r.data.length / 20_000); if (often('page:' + ipOf(c), 40, 60, n) || often('page:' + r.owner, 150, 60, n)) return c.html(BUSY, 429);
       return c.html(shelf.put(key, tripPage(JSON.parse(r.data) as Trip, { rev: r.rev, url: `${at}/t/${token}`, cover: `${at}/t/cover.png`, copy, reach: config.reach })), 200, h);
     });
   }
@@ -95,7 +99,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
 
   if (auth && trips) {
     // 登入的細節 Better Auth 有一整套，這裡只開用得到的
-    app.on(['GET', 'POST'], '/api/auth/*', c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404); const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); return auth.handler(r); });
+    app.on(['GET', 'POST'], '/api/auth/*', async c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404); const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); const got = await auth.handler(r); if (got.ok && u.pathname.endsWith('/mail-in')) often.undo('ip:' + ipOf(c)); return got; });
     app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ? { user: w.user, auto: w.auto } : { user: null }); });
     app.post('/api/me', bodyLimit({ maxSize: 4096 }), async c => {
       const me = await who(c), name = word(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name).trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400); if (often('name:' + me.id, 20, 60)) return c.json({ error: '改太快了，等一分鐘再改' }, 429);
@@ -106,29 +110,34 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     // 帶走自己的資料。這個檔在畫面上按「匯入行程檔」就放得回去，見 web/money.ts 的 restore
     app.get('/api/me/data', async c => {
       const me = await who(c), at = new Date().toISOString(); if (!me) return c.json({ error: '先登入' }, 401); if (often('data:' + me.id, 10, 3600)) return c.json({ error: '下載太多次了，一小時後再來' }, 429);
-      return c.body(JSON.stringify({ app: 'TripCraft', at, me: { id: me.id, name: me.name, email: me.email, since: auth.since(me.id) }, trips: trips!.takeout(me.id) }, null, 1), 200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="tripcraft-${at.slice(0, 10)}.json"` });
+      const head = JSON.stringify({ app: 'TripCraft', at, me: { id: me.id, name: me.name, email: me.email, since: auth.since(me.id) } }), all = trips!.takeout(me.id), enc = new TextEncoder(); let n = 0;
+      const file = new ReadableStream<Uint8Array>({ start(f) { f.enqueue(enc.encode(head.slice(0, -1) + ',"trips":[')); }, pull(f) { const x = all.next(); f.enqueue(enc.encode(x.done ? '\n]}\n' : (n++ ? ',\n' : '\n') + JSON.stringify(x.value))); if (x.done) f.close(); } });
+      return c.body(file, 200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="tripcraft-${at.slice(0, 10)}.json"` });
     });
     // 寄登入信。能不能開帳號在寄之前就看好，免得信都收到了才說不行
     app.post('/api/login', bodyLimit({ maxSize: 4096 }), async c => {
       const b = ((await c.req.json().catch(() => null)) ?? {}) as { email?: unknown; code?: unknown; join?: unknown }, email = word(b.email).trim().toLowerCase(), code = word(b.code).trim(), join = word(b.join);
       if (!/^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/.test(email) || email.length > 200 || email.endsWith('.invalid')) return c.json({ error: '信箱格式不對' }, 400);
       if (!canMail) return c.json({ error: '這裡還不能寄信。請管理員給你登入連結' }, 503);
-      if (often('ip:' + ipOf(c), 20, 3600)) return c.json({ error: '試太多次了，晚一點再來' }, 429);
+      // 手機網路、辦公室、活動現場，很多人共用一個位址。真的登入了就還回去（下面的 mail-in），累積下來的是一直要信、又沒登入的
+      if (often('ip:' + ipOf(c), 40, 3600)) return c.json({ error: '從你這個網路要登入信的人太多了，晚一點再來，或換一個網路' }, 429);
       if (auth.out(email)) return c.json({ code: 'BLOCKED', error: `這個帳號停用了。${config.reach && `有問題就聯絡 ${config.reach}`}` }, 403);
       const guest = !!join && !!trips!.link(join, 'edit'), had = await auth.known(email); if (config.signupCode && code !== config.signupCode && !guest && !had) return c.json({ code: 'NEED_CODE', error: code ? '註冊碼不對' : '第一次登入要填註冊碼' }, 403);
       // 剛寄過就不用再寄，信箱裡那封還能用。換一台裝置登入多半是這樣
-      const wait = often('to:' + email, 1, 30); if (wait) return c.json({ wait }); if (often('day:' + email, 20, 86400)) return c.json({ error: '今天寄太多次了，明天再來' }, 429);
+      const wait = often('to:' + email, 1, 30); if (wait) return c.json({ wait });
+      // 同一個地方來要的另外算：不認識的人拿他的信箱一直要，用掉的是自己的份，他本人還登得進來
+      const day = ['day:' + email, `day:${email} ${ipOf(c)}`]; if (often(day[1], 10, 86400) || often(day[0], 50, 86400)) return c.json({ error: '今天寄太多次了，明天再來' }, 429);
       // 拿一堆假信箱來灌，寄信的額度用光，老客人也收不到登入信。所以新的人另外算，不佔到他們的
       if (!had && config.dailySignups && often('new', config.dailySignups, 86400)) { often.undo('to:' + email); return c.json({ error: '今天新加入的人太多了，明天再來' }, 429); }
       const t = auth.tickets.give(email), at = linkable(c);
       // 不說的話，管理的人只會覺得信壞了
       if (!at) console.warn(`[mail] 這封登入信只有數字，沒有連結：不能確定 ${new URL(seenAt(c)).host} 是不是你的網址。在 .env 填 PUBLIC_URL=https://你的網址，再重新啟動`);
-      try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); } catch (e) { often.undo('to:' + email); if (!had) often.undo('new'); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
+      try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); } catch (e) { ['to:' + email, ...day].forEach(often.undo); if (!had) often.undo('new'); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
       return c.json({ wait: 30 });
     });
     // 登入連結是誰的，畫面問過再登入。不問的話，有人把「他自己的」登入連結傳給你，按下去就變成他的帳號，之後排的行程都存到他那邊
     app.post('/api/whose', bodyLimit({ maxSize: 1024 }), async c => {
-      if (often('whose:' + ipOf(c), 30, 60)) return c.json({ error: '試太多次了，等一分鐘再來' }, 429);
+      if (often('whose:' + ipOf(c), 60, 60)) return c.json({ error: '試太多次了，等一分鐘再來' }, 429);
       const email = auth.tickets.whose(word(((await c.req.json().catch(() => null)) as { token?: unknown } | null)?.token)); return email ? c.json({ email }) : c.json({ code: 'LINK_OLD', error: '登入連結過期了，再寄一次' }, 400);
     });
     // 還沒登入的人拿著邀請連結來，先讓他知道是誰邀的、哪一份

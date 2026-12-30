@@ -119,7 +119,8 @@ const behind = () => !!state.me && (dead().length > 0 || store.all().some(r => !
 const nudge = () => { clearTimeout(retry); if (navigator.onLine && behind()) retry = window.setTimeout(() => { if (behind()) void pull().catch(() => {}); }, state.full ? 60_000 : 20_000); };
 /** 回傳這次新傳上去幾份。換人了要重新對，不能等前一個人的 */
 export function pull(): Promise<number> { const who = state.me?.id ?? ''; if (pulling?.who === who) return pulling.run; const now: typeof pulling = (pulling = { who, run: sync().finally(() => { if (pulling === now) pulling = null; nudge(); }) }); return now.run; }
-async function sync(): Promise<number> {
+/** 很多份的話，主機分幾次給。got 是前面幾次拿到的：這台沒有收下的也算，不然會一直拿到同一批 */
+async function sync(got: Record<string, readonly [number, number]> = {}, turns = 25): Promise<number> {
   const me = state.me?.id; if (!me) return 0; const mine = store.all(), open = Live.open;
   /** 等主機的時候登出、換人了：晚到的回應不能再寫進這台 */
   const on = <T,>(x: Promise<T>) => x.finally(() => { if (state.me?.id !== me) throw new Failed('', 0); }), /** 這次的先放著，做下一件。沒連上就都不用試了 */ skip = (e: Failed) => { if (e.status === 0) throw e; };
@@ -131,7 +132,7 @@ async function sync(): Promise<number> {
     if (!held(id)) await on(talk(id)).catch(skip);
   }
   const known = Object.fromEntries(store.all().filter(r => r.rev).map(r => [r.id, [r.rev!, r.chatAt ?? 0] as const])), was = new Set(store.all().map(r => r.id)), last = ls.get(ERA);
-  const { list, recs, lost, back, era } = await on(api<{ list: { id: string; role: 'owner' | 'edit'; by: string; others: number }[]; recs: Full[]; /** 主機忘了的 */ lost?: string[]; /** 這台的比主機新 */ back?: string[]; era?: number }>('trips/sync', 'POST', { known }));
+  const { list, recs, lost, back, era, more } = await on(api<{ list: { id: string; role: 'owner' | 'edit'; by: string; others: number }[]; recs: Full[]; /** 主機忘了的 */ lost?: string[]; /** 這台的比主機新 */ back?: string[]; era?: number; /** 還有沒給完的 */ more?: boolean }>('trips/sync', 'POST', { known: { ...known, ...got } }));
   const have = new Map(list.map(x => [x.id, x])), dying = new Set(dead()), fresh = new Map(recs.map(x => [x.id, x])); let up = 0;
   // 主機沒有的：它忘了的留著，不然就是在別的裝置刪掉了、或被移出共編
   for (const r of store.all()) if (r.rev && known[r.id] && !have.has(r.id)) { if (last && lost?.includes(r.id)) revive(r); else store.drop(r.id); }
@@ -151,7 +152,7 @@ async function sync(): Promise<number> {
     open.back();
   }
   if (era && String(era) !== last) { if (last) books.redo(); ls.set(ERA, String(era)); }
-  await books.sync(); return up;
+  if (more && turns) return up + (await sync({ ...got, ...Object.fromEntries(recs.map(x => [x.id, [x.rev, x.chatAt] as const])) }, turns - 1)); await books.sync(); return up;
 }
 /** 主機忘了的那一份，當作還沒傳過：自己的重新傳。別人的不知道他還有沒有，留一份變成自己的 */
 function revive(r: Rec) {

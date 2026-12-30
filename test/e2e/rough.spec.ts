@@ -151,8 +151,9 @@ test('這台存不下：匯入、記帳都講清楚，不會說存好了', async
 });
 test('畫面整個壞掉：給一條路回來，代號跟主機記的是同一個；送出去的沒有行程內容', async ({ browser }) => {
   const { c, p } = await ready(browser); await p.evaluate(() => { const real = Array.prototype.filter; Array.prototype.filter = function (...a: any) { if (/\/assets\//.test(new Error().stack!)) throw new TypeError('壞在 "台南 3 天 2 夜"'); return real.apply(this, a) as any; }; });
-  const [r] = await Promise.all([p.waitForResponse('**/api/oops'), p.getByRole('tab', { name: '記帳' }).click()]), x = r.request().postDataJSON(); expect(r.status()).toBe(200); expect(x.what).toBe('TypeError: …'); expect(x.at[0]).toMatch(/^index-[\w-]+\.js:\d+:\d+$/); expect(r.request().postData()).not.toMatch(/台南|trip=/);
-  await expect(p.getByRole('heading', { name: '畫面出錯了' })).toBeVisible(); await expect(p.locator('.broken p')).toHaveText(`行程都有存著，回首頁再打開就好。還是不行的話，把代號 ${x.code} 給管理的人。`);
+  // 旁邊在跑的也會跟著壞、也會回報，所以照畫面上的代號去找是哪一筆
+  const all: { status: number; sent: string }[] = []; p.on('response', r => { if (r.url().endsWith('/api/oops')) all.push({ status: r.status(), sent: r.request().postData()! }); }); await p.getByRole('tab', { name: '記帳' }).click(); await expect(p.getByRole('heading', { name: '畫面出錯了' })).toBeVisible(); const say = p.locator('.broken p'); await expect(say).toHaveText(/^行程都有存著，回首頁再打開就好。還是不行的話，把代號 [0-9A-F]{4} 給管理的人。$/);
+  const code = /代號 (\w{4})/.exec((await say.textContent())!)![1], hit = all.find(x => JSON.parse(x.sent).code === code)!, x = JSON.parse(hit.sent); expect(hit.status).toBe(200); expect(x.what).toBe('TypeError: …'); expect(x.at[0]).toMatch(/^index-[\w-]+\.js:\d+:\d+$/); for (const { sent } of all) expect(sent).not.toMatch(/台南|trip=/);
   await p.getByRole('button', { name: '回首頁' }).click(); await expect(p.locator('#list .open')).toHaveCount(1); let n = 0; p.on('request', r => { if (r.url().endsWith('/api/oops')) n++; });
   // 回報的那段自己也壞掉：安靜地算了，不要一直重來
   await p.evaluate(async () => { Array.from = Set.prototype.has = () => { throw new Error('連回報都壞了'); }; dispatchEvent(new ErrorEvent('error', { error: Object.assign(new Error('x'), { stack: 'at f (http://x/assets/a.js:1:2)' }) })); await new Promise(ok => setTimeout(ok, 300)); }); expect(n).toBe(0); await c.close();

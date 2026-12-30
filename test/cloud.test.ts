@@ -212,8 +212,12 @@ test('主機從備份還原過：比較新的那台整份補回來，還原之�
   const twice = { insert: 'day', n: 5, value: { theme: '又一天', slots: [] }, k: 'p0' }, y = await send(16, { reset: true, value: applyOp(e.trip, twice as Op)!.trip, seen: 16, has: ['p0', 'p1', 'p2', 'p3', 7], k: 'w16' }); assert.deepEqual([stops(y.trip), y.trip.days.length], ['站丙,站乙,站甲', 5]); assert.equal((await send(14, twice)).trip.days.length, 5);
   // 復原只退一步，之後補回來的不會又把它加回去
   const before = (await now()).trip, f = await send(y.rev, { ...plus(before, '站丁'), k: 'p4' }), after = (await now()).trip; assert.equal(stops(after), '站丁,站丙,站乙,站甲'); await send(f.rev, { reset: true, value: before, on: sum(after), k: 'u4' }); const g = await send(17, { reset: true, value: name('第 17 版', '站戊'), seen: 17, k: 'w17' }); assert.equal(stops(g.trip), '站乙,站戊,站甲');
-  // 整份換掉以後就以主機這份為準。號碼亂來的灌不爆
-  await send(g.rev, { reset: true, value: name('換掉了'), k: 'all' }); assert.equal(await back(99), 0); assert.equal((await send(99, { set: 'title', value: '第 99 版的人改的', k: 'z' })).trip.title, '第 99 版的人改的'); const h = await send(1, { reset: true, value: name('亂來的'), seen: 1e300 }); assert.ok(h.rev <= (Date.now() / 1000 + 1) * T); assert.equal((await call(ming, 'GET', url + '/past')).json.list.length, 7, '整份換掉七次，換掉前的都留著');
+  // 整份換掉以後就以主機這份為準。比較新的那台還是要請它送回來，收在「之前的樣子」，他沒送的照樣套
+  const past = async () => (await call(ming, 'GET', url + '/past')).json.list as { at: number }[];
+  await send(g.rev, { reset: true, value: name('換掉了'), k: 'all' }); assert.equal(await back(17), 0); assert.equal(await back(99), 1); assert.equal((await send(99, { set: 'theme', value: 'sea', k: 'z' })).back, true);
+  const y99 = await send(99, { reset: true, value: name('第 99 版'), seen: 99, k: 'w99' }, { set: 'title', value: '第 99 版的人改的', k: 'z99', in: 'w99' }); assert.deepEqual([y99.trip.title, stops(y99.trip), y99.took.includes('w99'), await back(99)], ['第 99 版的人改的', '', false, 0]); assert.ok((await Promise.all((await past()).map(async x => (await call(ming, 'GET', `${url}/past/${x.at}`)).json.trip.title))).includes('第 99 版'));
+  // 號碼亂來的灌不爆
+  const h = await send(1, { reset: true, value: name('亂來的'), seen: 1e300 }); assert.ok(h.rev <= (Date.now() / 1000 + 1) * T); assert.equal((await call(ming, 'GET', url + '/past')).json.list.length, 8, '整份換掉七次，換掉前的都留著，加上第 99 版那份');
 });
 test('備份：一天一份、只留最近的；資料庫重開還在；整份換掉和中途失敗', async () => {
   const { backup, era, openDB, together } = await import('../server/db.ts'), dir = mkdtempSync(join(tmpdir(), 'tc-')), d = openDB(dir), first = era(d);

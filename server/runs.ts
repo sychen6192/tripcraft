@@ -1,19 +1,19 @@
 // 正在寫的工作。手機切出去、鎖螢幕、換頁，連線都會斷，但模型繼續寫；人回來再從斷掉的地方接著收。
 // 只放在記憶體：主機重開就沒了，畫面會請他再送一次。
-export interface Run { key: string; /** 誰的。沒登入是空的，那就認代號：代號猜不到，拿得出來就是本人，寫到一半才登入也接得回來 */ who: string; /** 算在誰頭上：帳號，沒登入是 IP */ by: string; parts: string[]; /** 有沒有寫出東西：說了話、改了行程、記了帳 */ gave: boolean; done: boolean; at: number; stop: AbortController; more: Set<() => void>; /** 寫完了、或主機要關了（cut），跟叫他開始的人說一聲 */ end(cut: boolean): void }
+export interface Run { key: string; /** 誰的。沒登入是空的，那就認代號：代號猜不到，拿得出來就是本人，寫到一半才登入也接得回來 */ who: string; /** 算在誰頭上：帳號，沒登入是 IP */ by: string; parts: string[]; /** 總共幾個字 */ size: number; /** 有沒有寫出東西：說了話、改了行程、記了帳 */ gave: boolean; done: boolean; at: number; stop: AbortController; more: Set<() => void>; /** 寫完了、或主機要關了（cut），跟叫他開始的人說一聲 */ end(cut: boolean): void }
 const GAVE = new Set(['text-delta', 'data-op', 'data-money']);
-/** 寫好的留一天，最多留幾份 */
-const KEEP = 24 * 3600_000, MAX = 60;
+/** 寫好的留一天。加起來最多幾個字，滿了先丟最早寫好的：看份數的話，忙的時候剛寫好的那份，還沒回來收就被擠掉了 */
+const KEEP = 24 * 3600_000, ROOM = 40_000_000;
 
-export function makeRuns() {
+export function makeRuns(room = ROOM) {
   const all = new Map<string, Run>();
-  const tidy = () => { const old = [...all.values()].filter(r => r.done).sort((a, b) => a.at - b.at), over = all.size - MAX; old.forEach((r, i) => { if (i < over || Date.now() - r.at > KEEP) all.delete(r.key); }); };
+  const tidy = () => { let size = 0; for (const r of all.values()) size += r.size; for (const r of [...all.values()].filter(r => r.done).sort((a, b) => a.at - b.at)) if (size > room || Date.now() - r.at > KEEP) { all.delete(r.key); size -= r.size; } };
   setInterval(tidy, 3600_000).unref();
   return {
     /** 開始寫，沒有人在聽也會寫完 */
     start(key: string, who: string, make: (signal: AbortSignal) => ReadableStream<unknown>, by = who, end: (r: Run, cut: boolean) => void = () => {}): Run {
-      tidy(); const r: Run = { key, who, by, parts: [], gave: false, done: false, at: Date.now(), stop: new AbortController(), more: new Set(), end: cut => { r.end = () => {}; end(r, cut); } }, wake = () => { const f = [...r.more]; r.more.clear(); f.forEach(x => x()); }; all.set(key, r);
-      const add = (x: unknown) => { r.gave ||= GAVE.has((x as { type?: string } | null)?.type ?? ''); r.parts.push(JSON.stringify(x)); wake(); };
+      tidy(); const r: Run = { key, who, by, parts: [], size: 0, gave: false, done: false, at: Date.now(), stop: new AbortController(), more: new Set(), end: cut => { r.end = () => {}; end(r, cut); } }, wake = () => { const f = [...r.more]; r.more.clear(); f.forEach(x => x()); }; all.set(key, r);
+      const add = (x: unknown) => { r.gave ||= GAVE.has((x as { type?: string } | null)?.type ?? ''); const s = JSON.stringify(x); r.parts.push(s); r.size += s.length; wake(); };
       void (async () => { try { for await (const x of make(r.stop.signal)) add(x); } catch (e) { add({ type: 'error', errorText: e instanceof Error ? e.message : String(e) }); } r.done = true; r.at = Date.now(); wake(); r.end(false); })();
       return r;
     },

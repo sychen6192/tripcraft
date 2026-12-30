@@ -56,6 +56,8 @@ export const DAY = (engine.TRIP.days as [{ [key: string]: Spec }])[0];
 
 /** 外面拿來的檔案：整理過才能用。不是行程、一天都沒有的回 null */
 export const asTrip = (x: unknown): Trip | null => { const t = isObj(x) && Array.isArray(x.days) ? tidy(x as Trip) : null; return t?.days.length ? t : null; };
+/** 幾點開始。每改一次整份行程都會問一遍，問過的記著 */
+const starts = new Map<unknown, number | null>(), startOf = (time: unknown) => { let at = starts.get(time); if (at === undefined) { if (starts.size > 5000) starts.clear(); starts.set(time, (at = engine.parseStart(time) as number | null)); } return at; };
 /** 整理成引擎吃得下的樣子，補上推得出來的欄位 */
 export function tidy(raw: Trip): Trip {
   const t: Trip = { days: [], ...(fit(bare(raw), engine.TRIP) as Obj | undefined) }, brief = trimBrief(raw.brief); if (brief) t.brief = brief;
@@ -67,7 +69,7 @@ export function tidy(raw: Trip): Trip {
     if (t.startDate) d.date = addDays(t.startDate, i);
     d.slots ??= [];
     // 上午下午寫錯、漏寫，看時間就知道，不用再問模型
-    for (const s of d.slots) { const at = engine.parseStart(s.time), span = SPAN[s.period]; if (at !== null && !(span && at >= span[0] && at < span[1])) s.period = at < 720 ? 'morning' : at < 1050 ? 'noon' : 'evening'; }
+    for (const s of d.slots) { const at = startOf(s.time), span = SPAN[s.period]; if (at !== null && !(span && at >= span[0] && at < span[1])) s.period = at < 720 ? 'morning' : at < 1050 ? 'noon' : 'evening'; }
   });
   // 換掉、改名的就不用再提醒
   const here = placesOf(t), doubt = Array.isArray(raw.doubt) ? [...new Set(raw.doubt)].filter(x => typeof x === 'string' && here.has(x)) : [];
@@ -135,8 +137,9 @@ export function defer(trip: Trip | null, send: (op: Op) => void): (op: Op) => vo
     wait.push(op); if ('insert' in op || ('set' in op && op.set === 'day')) { wait.forEach(send); wait = null; }
   };
 }
-/** 行程現在的樣子，縮成一小段。條件不算行程 */
-export const sum = (t: Trip | null) => sha1(flat(t && bare(t))).slice(0, 12);
+/** 行程現在的樣子，縮成一小段。條件不算行程。行程改了就是新的物件，所以算過的記著 */
+const sums = new WeakMap<Trip, string>();
+export function sum(t: Trip | null): string { let s = t && sums.get(t); if (!s) { s = sha1(flat(t && bare(t))).slice(0, 12); if (t) sums.set(t, s); } return s; }
 
 export const check = (t: Trip | null, today = todayISO()) => (t?.days.length ? engine.validateTrip(t, { today }) : { errors: [], warnings: [] });
 /** 檢核說的是「少了資料」，不是「互相矛盾」。自己加的站常常還沒有座標，不要當成衝突嚇人 */
