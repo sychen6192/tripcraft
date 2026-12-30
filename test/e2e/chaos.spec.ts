@@ -1,5 +1,5 @@
 // 亂數測試：兩台裝置、三個分頁改同一份行程的同兩天，隨機加站、拿掉站、斷線、重新整理、直接關掉、回應掉在路上、請 AI 加一天；有一半的輪次，中途主機壞掉、換回早一點的備份。最後加的都剛好在一次，拿掉的都不在。
-// 平常不跑。動到同步（web/cloud.ts、web/store.ts、server/trips.ts、server/mend.ts）才跑：npm run test:chaos，SEED 是第一個種子、N 跑幾個、SECS 一個亂幾秒。時間差每次不同，同一個種子不一定會重演
+// 平常不跑。加上 LAG=300 會連回應的順序一起打亂。動到同步（web/cloud.ts、web/store.ts、server/trips.ts、server/mend.ts）才跑：npm run test:chaos，SEED 是第一個種子、N 跑幾個、SECS 一個亂幾秒。時間差每次不同，同一個種子不一定會重演
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { ask, device, frail, idle, plan, quiet, signIn, signUp, stored, tab } from './helpers.ts';
 
@@ -15,14 +15,14 @@ for (let k = 0; k < +(process.env.N ?? 3); k++) test(`種子 ${SEED + k}`, async
     if (x < .12) { note(what + ' 沒送到'); return r.abort(); } if (x < .32) { note(what + ' 主機收了，回應掉了'); await r.fetch().catch(() => {}); return r.abort(); } if (x < .42) { note(what + ' 502'); return r.fulfill({ status: 502, contentType: 'text/html', body: '502' }); }
     if (x < .6) await nap(rnd() * 900); note(what + ' 送出'); return r.continue().catch(() => {});
   });
-  for (const n of ['A', 'B'] as const) { await rough(dev[n], n); await dev[n].route('**/api/places?**', r => r.fulfill({ json: [] })); }
+  for (const n of ['A', 'B'] as const) { await rough(dev[n], n); await dev[n].route('**/api/places?**', r => r.fulfill({ json: [{ name: new URL(r.request().url()).searchParams.get('q')!.split(' ')[0], address: '台南', lat: 22.99 + rnd() / 50, lng: 120.2 + rnd() / 50 }] })); }
   const free = async (p: Page) => !(await p.locator('.wait').count()) && !(await p.locator('.banner', { hasText: '等' }).count());
   /** 在前兩天隨便挑一天，加一站，或拿掉之前加的一站（不管是哪一台加的，看得到就拿） */
   const change = async (n: 'A' | 'B') => {
     const p = page[n]; if (!(await free(p))) return; await p.bringToFront(); await tab(p, '行程'); const i = rnd() < .5 ? 0 : 1, name = `${n}站${++stops}`, sheet = p.locator('dialog.sheet'), box = p.locator('#add-stop'), shut = async () => { await p.getByRole('button', { name: '完成' }).click(); await expect(sheet).toHaveCount(0); };
     await p.getByRole('button', { name: '自己排' }).nth(i).click(); await expect(box.or(sheet.locator('.lead', { hasText: 'AI 正在改' }))).toBeVisible(); if (!(await box.count())) { note(n + ' 正忙'); return shut(); }
     if (rnd() < .3) { const all = (await p.locator('.stops .card b').allTextContents()).filter(x => /站\d/.test(x)), x = all[Math.floor(rnd() * all.length)]; if (x) { await p.getByRole('button', { name: `拿掉「${x}」`, exact: true }).click(); await expect(p.locator('.stops .card b').getByText(x, { exact: true })).toHaveCount(0); want[i].delete(x); gone.add(x); note(`${n} 拿掉 ${x}${off[n] ? '（沒有網路）' : ''}`); } return shut(); }
-    await box.fill(name); await p.getByRole('button', { name: '找地點' }).click(); await p.getByRole('button', { name: `直接加「${name}」` }).click(); await expect(p.locator('.stops .card b', { hasText: name })).toBeVisible(); want[i].add(name); note(`第 ${i + 1} 天加了 ${name}${off[n] ? '（沒有網路）' : ''}`); await shut();
+    await box.fill(name); await p.getByRole('button', { name: '找地點' }).click(); /* 有位置的才會去查路線，查回來又會改一次 */ await (rnd() < .5 ? p.locator('.hits .open').first() : p.getByRole('button', { name: `直接加「${name}」` })).click(); await expect(p.locator('.stops .card b', { hasText: name })).toBeVisible(); want[i].add(name); note(`第 ${i + 1} 天加了 ${name}${off[n] ? '（沒有網路）' : ''}`); await shut();
   };
   const see = (p: Page) => p.evaluate(async id => { const f = (t: any) => t.days.map((d: any) => d.slots.map((s: any) => s.name).filter((n: string) => /站\d/.test(n)).sort().join(',')).join(' / ') + ` 共 ${t.days.length} 天`, r = JSON.parse(localStorage['tpw:trip:' + id]), c = await (await fetch('./api/trips/' + id)).json(); return { 這台: f(r.trip), 雲端: f(c.trip), 還沒送: r.pending?.length ?? 0 }; }, id); let last: unknown;
   try {

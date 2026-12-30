@@ -1,15 +1,17 @@
 // 帳本在這台裝置上的樣子，和它跟雲端的來往。跟行程分開存、分開送，所以行程復原、分享、給 AI 看，都碰不到帳。
 // 每張卡片各自獨立，最後改的算數；離線記的先標著，連上再送。
 import { useSyncExternalStore } from 'react';
-import { BASE, clean, cleanGone, costs, isGone, rateId, rateRow, rename, type Gone, type Row } from '../shared/money.ts';
+import { BASE, clean, cleanGone, costs, isGone, lastDay, rateId, rateRow, rename, type Gone, type Row } from '../shared/money.ts';
 import { todayISO } from '../shared/trip.ts';
 import { again, api, books, cid, cloud, hopeless } from './cloud.ts';
 import { hooks, ls, MONEY_DOC, MONEY_KEY, store, stow, writeDoc } from './store.ts';
 
 interface Book { /** 雲端的版號 */ n: number; cards: Map<string, Row | Gone>; /** 改了還沒送的 */ dirty: Set<string>; list: Row[] }
 const all = new Map<string, Book>(), subs = new Set<() => void>();
-/** 帳上的「我」：登入了是帳號。登入過期的話，雲端那幾份還是原本那個人，不然會多出一個自己、互相欠錢。沒登入就叫 me，登入後再換掉 */
-export const myId = (id: string) => cloud.me?.id || (store.get(id)?.rev && cloud.was?.id) || 'me';
+/** 登入著的，過期了還沒再登入的，還沒問到主機、不過這台記得是誰的 */
+const self = () => cloud.me ?? cloud.was ?? cloud.likely;
+/** 帳上的「我」：登入了是帳號。還沒問到、登入過期的話，雲端那幾份還是原本那個人，不然會多出一個自己、互相欠錢。沒登入就叫 me，登入後再換掉 */
+export const myId = (id: string) => cloud.me?.id || (store.get(id)?.rev && self()?.id) || 'me';
 const inCloud = (id: string) => !!cloud.me && !!store.get(id)?.rev;
 
 function open(id: string): Book {
@@ -28,7 +30,7 @@ export const useBook = (id: string) => useSyncExternalStore(f => (subs.add(f), (
 /** 寫進帳本：畫面馬上看到，連得上就送雲端 */
 export function put(id: string, ...rows: (Row | Gone)[]) {
   if (!rows.length || !store.get(id)) return; const b = open(id), me = myId(id); // 行程不在了，晚到的匯率不用記
-  if (!b.cards.has(me) && rows.some(r => !isGone(r) && (r.k === 'cost' || r.k === 'who'))) rows = [{ k: 'who', id: me, name: (me !== 'me' && (cloud.me ?? cloud.was)?.name) || '我' }, ...rows];
+  if (!b.cards.has(me) && rows.some(r => !isGone(r) && (r.k === 'cost' || r.k === 'who'))) rows = [{ k: 'who', id: me, name: (me !== 'me' && self()?.name) || '我' }, ...rows];
   // 刪掉的留個空殼，另一個分頁、別台裝置才知道要拿掉
   for (const r of rows) { const m = Math.max(Date.now(), (b.cards.get(r.id)?.m ?? 0) + 1); b.cards.set(r.id, { ...r, m }); b.dirty.add(r.id); }
   keep(id); send(id);
@@ -73,7 +75,13 @@ function redo(id: string) { const b = open(id); b.n = -1; b.dirty = new Set(b.ca
 books.redo = () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) redo(r.id); };
 books.created = async id => { const b = open(id), me = cloud.me; b.n = 0; if (!me || !b.cards.size) return; const mine = rename(b.list, 'me', me.id).map(r => (!isGone(r) && r.k === 'who' && r.id === me.id ? { ...r, name: me.name } : r)); b.dirty = new Set(b.cards.keys()); if (mine.length) put(id, ...mine); await flush(id); };
 books.owed = id => open(id).dirty.size > 0;
-books.sync = async () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) { mend(r.id); if (open(r.id).dirty.size) await flush(r.id); } };
+/** 有別人一起，可是這台還沒拿到過帳本，不知道有誰 */
+export const blank = (id: string) => { const r = store.get(id); return !!r?.rev && !!(r.by || r.others) && !open(id).n; };
+books.sync = async at => {
+  for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) { mend(r.id); if (open(r.id).dirty.size) await flush(r.id); }
+  // 還沒結束的那幾趟，帳先拿回來放著：出國沒網路才打開，也看得到、知道跟誰分。去過的不拿，不然這台放不下
+  void (async () => { for (const r of store.all()) { const end = lastDay(r.trip); if (r.rev && (!end || end >= todayISO()) && ((at.get(r.id) ?? 0) > open(r.id).n || blank(r.id))) await pull(r.id); } })();
+};
 books.left = me => { for (const r of store.all()) if (ls.get(MONEY_KEY + r.id)) { const b = open(r.id); b.n = 0; for (const x of rename(b.list, me, 'me')) if (isGone(x)) b.cards.delete(x.id); else b.cards.set(x.id, x.k === 'who' && x.id === 'me' ? { ...x, name: '我' } : x); keep(r.id); } };
 // 同一台裝置開兩個分頁：另一個分頁記的，這邊也要有，不然之後存檔會把它蓋掉。它看過的比較新，它沒有的就是刪掉了
 if (!__ARTIFACT__) addEventListener('storage', e => {

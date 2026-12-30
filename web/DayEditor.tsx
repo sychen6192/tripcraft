@@ -38,18 +38,18 @@ function useSort(done: (from: number, to: number) => void) {
   return { ul, grab };
 }
 
-export function DayEditor(p: { trip: Trip; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; onOps(ops: Op[]): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
-  const { trip, n } = p, day = trip.days[n - 1], ids = useIds((day?.slots ?? []).map(s => s.name ?? ''), n), [open, setOpen] = useState<number | null>(null), strip = useRef<HTMLDivElement>(null), [say, setSay] = useState(''), latest = useRef(trip); latest.current = trip;
+export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的時候面板可能關掉又重開了，查回來要照現在的改，不是當時的 */ now(): Trip | null; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; /** saw 是他動手的時候看到的 */ onOps(ops: Op[], saw?: Trip): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
+  const { trip, n } = p, day = trip.days[n - 1], ids = useIds((day?.slots ?? []).map(s => s.name ?? ''), n), [open, setOpen] = useState<number | null>(null), strip = useRef<HTMLDivElement>(null), [say, setSay] = useState('');
   // 先照直線距離估好，馬上看得到；真的路線查回來再換掉
   const real = async (t: Trip | null, days: number[]) => {
     if (__ARTIFACT__ || !t) return;
     for (const k of days) {
-      const sent = t.days[k - 1]; if (!sent || sent.slots.length < 2) continue; const r = await api<{ day: Day | null }>('route', 'POST', { day: sent }).catch(() => null), now = latest.current.days[k - 1]; if (!r?.day || !now) continue;
+      const sent = t.days[k - 1]; if (!sent || sent.slots.length < 2) continue; const r = await api<{ day: Day | null }>('route', 'POST', { day: sent }).catch(() => null), now = p.now()?.days[k - 1]; if (!r?.day || !now) continue;
       const got = new Map(r.day.slots.map((s, i) => [`${r.day!.slots[i - 1]?.name}>${s.name}`, s.transport])), slots = now.slots.map((s, i) => { const x = got.get(`${now.slots[i - 1]?.name}>${s.name}`); return x && s.transport?.mode === x.mode ? { ...s, transport: x } : s; });
       if (JSON.stringify(slots) !== JSON.stringify(now.slots)) { const { date, ...d } = fitDay({ ...now, slots }); p.onOps([{ set: 'day', n: k, value: d }]); }
     }
   };
-  const act = (ops: Op[], days = [n]) => { if (!ops.length) return; const t = p.onOps(ops); if (t) latest.current = t; void real(t, days); };
+  const act = (ops: Op[], days = [n]) => { if (!ops.length) return; void real(p.onOps(ops, trip), days); };
   const move = (i: number, to: number) => { if (to < 0 || to >= day.slots.length) return; act(moveSlot(trip, n, i, to)); setSay(`「${day.slots[i].name}」移到第 ${to + 1} 站`); };
   const { ul, grab } = useSort(move);
   // 天數多的時候，選到的那天可能在右邊看不到的地方。只動這一排，面板不要跟著捲
@@ -93,14 +93,14 @@ function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Part
 }
 
 function Add(p: { near: string; onAdd(s: Slot): void }) {
-  const [q, setQ] = useState(''), [list, setList] = useState<Found[] | null>(null), [busy, setBusy] = useState(false), [bad, setBad] = useState('');
+  const [q, setQ] = useState(''), [list, setList] = useState<Found[] | null>(null), [busy, setBusy] = useState(false), [bad, setBad] = useState(''), /** 改了字就加一：晚回來的是上一個字的結果 */ turn = useRef(0);
   const add = (s: Slot) => { p.onAdd(s); setQ(''); setList(null); setBad(''); };
   const go = async (e: FormEvent) => {
     e.preventDefault(); const name = q.trim(); if (!name) return setBad('先填景點或店名'); if (__ARTIFACT__) return add({ name });
-    setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : ''; let r = await api<Found[]>('places?q=' + encodeURIComponent(name + near)); if (!r.length && near) r = await api<Found[]>('places?q=' + encodeURIComponent(name)); setList(r); } catch (x) { setBad((x as Error).message); setList([]); } setBusy(false);
+    const at = ++turn.current; let found: Found[] = [], why = ''; setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : ''; let r = await api<Found[]>('places?q=' + encodeURIComponent(name + near)); if (!r.length && near) r = await api<Found[]>('places?q=' + encodeURIComponent(name)); found = r; } catch (x) { why = (x as Error).message; } setBusy(false); if (at === turn.current) { setList(found); setBad(why); }
   };
   return <form className="add" onSubmit={e => void go(e)}>
-    <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} maxLength={80} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
+    <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} maxLength={80} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { turn.current++; setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
     {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }) })}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{x.address}</small></span></button></li>)}
       <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><Dot n="plus" /><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span></button></li></ul>}
   </form>;

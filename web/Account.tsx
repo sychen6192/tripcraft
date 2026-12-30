@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { enter, erase, leave, mailMe, owing, rename, sent, social, useCloud, type Failed, type Me, type Person } from './cloud.ts';
+import { enter, erase, leave, mailMe, owing, rename, sent, social, useCloud, type Failed, type LoginConf, type Me, type Person } from './cloud.ts';
 import { inside, OUTSIDE } from './platform.ts';
 import { Drop, Sheet } from './Sheet.tsx';
 import { useStore } from './store.ts';
@@ -8,9 +8,9 @@ import { Bad, Icon, wrong, type Say } from './ui.tsx';
 /** 頭像。bare：旁邊已經寫了名字，不用再唸一次 */
 export const Face = ({ who, bare }: { who: Person; bare?: boolean }) => <span className="face" {...(bare ? { 'aria-hidden': true } : { title: who.name, 'aria-label': who.name, role: 'img' })}>{who.image && /^https:/.test(who.image) ? <img src={who.image} alt="" referrerPolicy="no-referrer" /> : [...who.name][0]?.toUpperCase()}</span>;
 
-/** 登入：填信箱，按信裡的連結。why 是為什麼要登入，invite 是手上的邀請連結，bad 是剛才為什麼沒成功，said 是首頁打到一半的那句 */
-export function Login(p: { why?: string; invite?: string; bad?: string; said?: string; onClose(): void; onDone(): void }) {
-  const { conf, me } = useCloud(), link = conf?.link !== false, [to, setTo] = useState(p.bad ? '' : sent.get()), [f, setF] = useState({ email: '', code: '' }), [need, setNeed] = useState(false), [bad, setBad] = useState(p.bad ?? ''), [busy, setBusy] = useState(false), [digits, setDigits] = useState(''), [left, setLeft] = useState(0), form = useRef<HTMLFormElement>(null);
+/** 登入：填信箱，按信裡的連結。why 是為什麼要登入，invite 是手上的邀請連結，bad 是剛才為什麼沒成功，said 是首頁打到一半的那句。conf 是主機說能怎麼登入，cloud 那份要等問到是誰才有 */
+export function Login(p: { conf?: LoginConf | null; why?: string; invite?: string; bad?: string; said?: string; onClose(): void; onDone(): void }) {
+  const { conf: known, me } = useCloud(), conf = known ?? p.conf, link = conf?.link !== false, [to, setTo] = useState(p.bad ? '' : sent.get()), [f, setF] = useState({ email: '', code: '' }), [need, setNeed] = useState(false), [bad, setBad] = useState(p.bad ?? ''), [busy, setBusy] = useState(false), [digits, setDigits] = useState(''), [left, setLeft] = useState(0), form = useRef<HTMLFormElement>(null);
   const run = async (work: () => Promise<void>) => { setBad(''); setBusy(true); try { await work(); } catch (x) { setBad((x as Error).message); if ((x as Failed).code === 'NEED_CODE') setNeed(true); } setBusy(false); };
   const send = (email: string) => (/^\S+@\S+\.\S+$/.test(email) ? run(async () => { setLeft(await mailMe(email, { code: f.code, join: p.invite, said: p.said })); setTo(email); setDigits(''); }) : (setBad(email ? '信箱少打了一段，再看一下' : '先填信箱'), form.current?.querySelector('input')?.focus()));
   // 數字打錯時留著，整串選起來，重打就會蓋掉。輸入法打出來的全形數字也算
@@ -33,7 +33,7 @@ export function Login(p: { why?: string; invite?: string; bad?: string; said?: s
       <div><div className="rows"><label className="fr"><span>信箱</span><input data-first type="email" placeholder="name@example.com" autoComplete="email" inputMode="email" enterKeyHint="send" value={f.email} onChange={e => { setF({ ...f, email: e.target.value }); setBad(''); }} {...wrong('lg-email', at === 'email' && bad)} /></label>
         {need && <label className="fr"><span>註冊碼</span><input autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="send" value={f.code} onChange={e => { setF({ ...f, code: e.target.value }); setBad(''); }} {...wrong('lg-need', at === 'code' && bad)} /></label>}</div><Bad id="lg-email" say={at === 'email' && bad} /><Bad id="lg-need" say={at === 'code' && bad} /></div>
       <button className="btn main" disabled={busy}>{busy ? '寄送中' : link ? '寄登入連結給我' : '寄登入信給我'}</button>
-    </form> : <><Bad id="lg-no" say={bad} />{!conf?.google && !conf?.line && <p className="lead">這裡還不能寄信。請管理員給你登入連結。</p>}</>}
+    </form> : <><Bad id="lg-no" say={bad} />{conf && !conf.google && !conf.line && <p className="lead">這裡還不能寄信。請管理員給你登入連結。</p>}</>}
     {(['google', 'line'] as const).map(w => conf?.[w] && (w === 'line' || inside !== 'app') && <button key={w} className="btn" type="button" onClick={() => { if (w === 'google' && inside) location.href = `./?${p.invite ? `join=${encodeURIComponent(p.invite)}&` : ''}${OUTSIDE}`; else void run(() => social(w, p.invite ?? f.code)); }}>用 {w === 'line' ? 'LINE' : 'Google'} 登入</button>)}
     {conf?.google && inside === 'app' && <p className="hint">{conf.mail ? '這個 App 裡不能用 Google 登入。信箱填同一個，就是同一個帳號。' : '這個 App 裡不能用 Google 登入，改用 Safari 或 Chrome 打開。'}</p>}
     <p className="hint">登入就是同意<a href="./terms">使用條款</a>和<a href="./privacy">隱私權說明</a>。</p>

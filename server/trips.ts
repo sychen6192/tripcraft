@@ -48,7 +48,7 @@ export function makeTrips(db: DB) {
   const q = (sql: string) => db.prepare(sql);
   const s = {
     get: q('select * from trip where id=?'), add: q('insert into trip (id, owner, rev, back, data, at) values (?,?,?,?,?,?)'), put: q('update trip set rev=?, back=?, redo=?, data=?, at=?, took=? where id=?'), del: q('delete from trip where id=?'), count: q('select count(*) n from trip where owner=?'),
-    mine: q(`select t.id, t.rev, t.back, t.at, t.owner, u.name as ownerName, c.at as chatAt, (select count(*) from member m where m.trip=t.id) as others, octet_length(t.data)+coalesce(octet_length(c.data),0) as size from trip t join "user" u on u.id=t.owner left join chat c on c.trip=t.id and c.user=?1 where t.owner=?1 or t.id in (select trip from member where user=?1)`),
+    mine: q(`select t.id, t.rev, t.back, t.at, t.owner, t.money, u.name as ownerName, c.at as chatAt, (select count(*) from member m where m.trip=t.id) as others, octet_length(t.data)+coalesce(octet_length(c.data),0) as size from trip t join "user" u on u.id=t.owner left join chat c on c.trip=t.id and c.user=?1 where t.owner=?1 or t.id in (select trip from member where user=?1)`),
     member: q('select 1 from member where trip=? and user=?'), join: q('insert or ignore into member (trip, user, at) values (?,?,?)'), leave: q('delete from member where trip=? and user=?'),
     people: q(`select u.id, u.name, u.image, 'owner' as role from trip t join "user" u on u.id=t.owner where t.id=?1 union all select u.id, u.name, u.image, 'edit' from member m join "user" u on u.id=m.user where m.trip=?1`),
     chat: q('select data, at from chat where trip=? and user=?'), said: q('select octet_length(data) n from chat where trip=? and user=?'), say: q('insert into chat (trip, user, data, at) values (?,?,?,?) on conflict do update set data=excluded.data, at=excluded.at'),
@@ -168,12 +168,12 @@ export function makeTrips(db: DB) {
     // 開 app 的時候對一次：手上有什麼版本，回傳比較新的，和目前總共有哪些
     app.post('/sync', c => {
       const me = c.get('me').id, x = c.get('body').known, known = (isObj(x) ? x : {}) as Record<string, [number, number]>; if (often('sync:' + me, SYNCS, 60)) return c.json({ error: '查太快了，等一分鐘再來' }, 429);
-      const all = s.mine.all(me) as unknown as { id: string; rev: number; back: number; at: number; owner: string; ownerName: string; chatAt: number | null; others: number; size: number }[], has = new Set(all.map(t => t.id)), recs: ReturnType<typeof full>[] = []; let size = 0, more = false;
+      const all = s.mine.all(me) as unknown as { id: string; rev: number; back: number; at: number; owner: string; ownerName: string; money: number | null; chatAt: number | null; others: number; size: number }[], has = new Set(all.map(t => t.id)), recs: ReturnType<typeof full>[] = []; let size = 0, more = false;
       // 很多份的分幾次給，more 是還有。一次全部的話，幾十 MB 要先在記憶體裡組好，別人都在等
       for (const t of all) if (known[t.id]?.[0] !== t.rev || (known[t.id]?.[1] ?? 0) !== (t.chatAt ?? 0)) { if (recs.length && size + t.size > 3 * MAX_BYTES) { more = true; break; } size += t.size; recs.push(full(get(t.id)!, me)); }
       return c.json({
         era: era(db), back: all.filter(t => newer(t, int(known[t.id]?.[0]))).map(t => t.id), lost: Object.keys(known).slice(0, 2 * MAX_TRIPS).filter(id => !has.has(id) && forgot(id, me)),
-        list: all.map(t => ({ id: t.id, role: t.owner === me ? 'owner' : 'edit', by: t.owner === me ? '' : t.ownerName, others: t.others })),
+        list: all.map(t => ({ id: t.id, role: t.owner === me ? 'owner' : 'edit', by: t.owner === me ? '' : t.ownerName, others: t.others, money: t.money ?? 0 })),
         recs, ...(more && { more }),
       });
     });
@@ -236,7 +236,7 @@ export function makeTrips(db: DB) {
     app.get('/:id/money', c => { const m = mine(c), since = Number(c.req.query('since')) || 0; if (!m) return lost(c); const no = book(c, m.r.id, since); if (no) return no; seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, since)); });
     app.post('/:id/money', c => {
       const m = mine(c), b = c.get('body'); if (!m) return lost(c); if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 500) return c.json({ error: '格式不對' }, 400); if (b.rows.some(x => isObj(x) && !x.gone) && !fits(c.get('me').id, 1)) return c.json({ error: FULL }, 413);
-      const no = book(c, m.r.id, int(b.since)); if (no) return no; const w = money.push(m.r.id, c.get('me').id, b.rows); if (!w) return c.json({ error: '這本帳太多筆了，雲端存不下，新記的只留在這台裝置上。' }, 413); told(m.r.id, w, c.get('me').name, word(b.cid)); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, int(b.since)));
+      const no = book(c, m.r.id, int(b.since)); if (no) return no; const w = money.push(m.r.id, c.get('me').id, b.rows, c.get('me').name); if (!w) return c.json({ error: '這本帳太多筆了，雲端存不下，新記的只留在這台裝置上。' }, 413); told(m.r.id, w, c.get('me').name, word(b.cid)); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, int(b.since)));
     });
 
     const share = (id: string) => ({ links: Object.fromEntries((s.links.all(id) as { role: string; token: string; seen: number }[]).map(l => [l.role, { token: l.token, seen: l.seen }])), people: s.people.all(id) });

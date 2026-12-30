@@ -21,5 +21,7 @@ export function whyNot(e: unknown): string {
   if (/^(ECONN|ETIMEDOUT|ESOCKET|EDNS|ENOTFOUND|ETLS)/.test(code)) return `連不到 ${m!.host}:${m!.port}`;
   return message || String(e);
 }
+/** 是他的信箱不存在，不是我們寄不出去 */
+export const nobody = (e: unknown) => { const { command, response = '' } = e as { command?: string; response?: string }; return command === 'RCPT TO' && /\b[45]\.1\.\d/.test(response); };
 /** 登得進信箱就回空的，登不進去回原因。不會真的寄信 */
 export const tryMail = () => post!.verify().then(() => '', whyNot);

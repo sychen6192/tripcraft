@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
@@ -71,15 +71,20 @@ export async function frail() {
 }
 /** 各有各的位址：同一個位址一分鐘內只能登入幾次。整套跑完會用到好幾百個，只在最後一格數會變成不合法的，大家就又共用一個 */
 const spot = () => `10.${7 + (process.pid % 200)}.${++n >> 8}.${n & 255}`;
+/** LAG=300 npm run test:e2e：假裝網路慢，送出去的最多晚這麼多毫秒，回來的再晚 60 到 560，順序就會跟平常不一樣。真的沒網路的時候照樣斷 */
+async function lag(c: BrowserContext, most: number) {
+  let off = false; const real = c.setOffline.bind(c), nap = (n: number) => new Promise(ok => setTimeout(ok, n)); c.setOffline = async v => { off = v; await real(v); };
+  await c.route(u => u.hostname === '127.0.0.1' && u.pathname.startsWith('/api/') && !/\/(live|chat)/.test(u.pathname), async r => { const cut = () => r.abort('internetdisconnected').catch(() => {}); try { await nap(Math.random() * most); if (off) return await cut(); const x = await r.fetch({ maxRedirects: 0 }); await nap(60 + Math.random() * 500); if (off) return await cut(); await r.fulfill({ response: x }); } catch { await cut(); } });
+}
 /** 一台新的裝置 */
-export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': spot() }, permissions: ['clipboard-read', 'clipboard-write'] }), p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
+export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': spot() }, permissions: ['clipboard-read', 'clipboard-write'] }); if (process.env.LAG) await lag(c, Number(process.env.LAG)); const p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
 /** 最後寄給他的那封登入信 */
 export const mail = async (to: string): Promise<Mail> => { let m: Mail | null = null; await expect.poll(async () => (m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(to))).json())).not.toBeNull(); return m!; };
 const post = (p: Page, path: string, body: object, cookie = '') => fetch(new URL('/api/' + path, p.url()), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(p.url()).origin, 'x-forwarded-for': spot(), cookie }, body: JSON.stringify(body) });
 /** 不走畫面，直接登入成這個人，再重新整理。登入畫面自己有一條測試 */
 export async function signIn(p: Page, email: string, name = '') {
   const r = await post(p, 'auth/mail-in', { email, code: (await mail(email)).code }); if (!r.ok) throw new Error('登入不了：' + (await r.text())); const [key, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); if (name) await post(p, 'me', { name }, `${key}=${value}`);
-  await p.context().addCookies([{ name: key, value, url: HOME }]); await p.reload(); await expect(p.getByRole('button', { name: '登入', exact: true })).toHaveCount(0);
+  await p.context().addCookies([{ name: key, value, url: HOME }]); await p.reload(); await expect.poll(() => p.evaluate(() => !!localStorage['tpw:me'])).toBe(true); // 主機說了他是誰，才算登入好
 }
 export async function signUp(p: Page, name: string) { const email = `u${Date.now()}${++n}@example.com`; await post(p, 'login', { email }); await signIn(p, email, name); return email; }
 /** 登入了、排好一份、也存上雲端了，正在看行程 */

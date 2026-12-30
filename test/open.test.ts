@@ -65,7 +65,7 @@ test('出錯的說法：客人看到的不講主機的事，只給代號；用�
   for (const [e, guest, admin] of all) {
     let a = '', b = ''; const log = await logged(async () => { a = explain(e, false); b = explain(e, true); }), code = /代號 ([0-9A-F]{4})/.exec(a)?.[1]; assert.match(a, guest); assert.match(b, admin); assert.doesNotMatch(a, /npm|vLLM|LLM_|主機|模型|CUDA|context/); assert.equal(!!code, a.split('還是')[0] !== b, a); if (code) assert.ok(log.includes(code + ' '), log);
   }
-  let r!: Awaited<ReturnType<typeof ask>>; const me = await signUp(), log = await logged(async () => { r = await ask(me, [{ status: 404, text: 'model "foo" not found' }]); }); assert.match(r.error!, /把代號 [0-9A-F]{4} 給管理的人/); assert.ok(log.includes(/代號 (\w+)/.exec(r.error!)![1])); assert.equal((await call(null, 'GET', '/api/config')).json.hosted, true);
+  let r!: Awaited<ReturnType<typeof ask>>; const me = await signUp(), log = await logged(async () => { r = await ask(me, [{ status: 404, text: 'model "foo" not found' }]); }); assert.match(r.error!, /把代號 [0-9A-F]{4} 給管理的人/); assert.equal((await call(null, 'GET', '/api/config')).json.reach, 'mailto:hi@example.com', '首頁的「聯絡」連到這裡'); assert.ok(log.includes(/代號 (\w+)/.exec(r.error!)![1])); assert.equal((await call(null, 'GET', '/api/config')).json.hosted, true);
   await logged(async () => { r = await ask(me, [{ text: '寫到一半', drop: true }]); }); assert.match(r.error!, /斷線了，再送一次/);
 });
 test('存滿了：變大的不收、講得出原因，變小和刪掉都可以；刪了就又存得下', async () => {

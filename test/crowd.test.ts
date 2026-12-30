@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 import { act, applyOp, sum, type Op, type Trip } from '../shared/trip.ts';
-import { mockLLM, sample, type Mock } from './mock-llm.ts';
+import { mockLLM, sample, type Mock, type Step } from './mock-llm.ts';
 import { mailbox, type Mailbox } from './mailbox.ts';
 
 let llm: Mock, box: Mailbox, app: Awaited<ReturnType<typeof import('../server/app.ts').createApp>>, db: import('../server/db.ts').DB, tickets: import('../server/ticket.ts').Tickets;
@@ -105,4 +105,14 @@ test('很多人共用一個位址（手機網路、活動現場）：一個接�
 test('不認識的人拿別人的信箱一直要登入信：用掉的是自己的份，他本人照樣收得到', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const me = await signUp('信明'), ask = (ip: string) => call(null, 'POST', '/api/login', { email: me.email }, ip); let ok = 0;
   for (let i = 0; i < 25; i++) { t.mock.timers.tick(31_000); if ((await ask('10.9.9.9')).status === 200) ok++; } assert.equal(ok, 10); t.mock.timers.tick(31_000); assert.equal((await ask('10.8.8.8')).status, 200, '本人在別的地方，還是收得到');
+});
+test('客人用不了，監控看得到：登入信連續三封寄不出去、AI 連續三次沒寫出東西、今天的額度用完；好了自己變回來', async () => {
+  const { config } = await import('../server/config.ts'), all = async (path = '/healthz/all') => { const r = await raw(null, 'GET', path); return `${r.status} ${await r.text()}`; }, mail = (i: number) => call(null, 'POST', '/api/login', { email: `pulse${i}@example.com` }, '10.7.7.' + i), me = await signUp('小監');
+  const ask = (script: Step[] = []) => { llm.script = script; return call(me, 'POST', '/api/chat', { messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() }); }, quiet = async (f: () => Promise<void>) => { const { error } = console; console.error = () => {}; try { await f(); } finally { console.error = error; } };
+  await quiet(async () => {
+    assert.equal(await all(), '200 ok'); box.nobody = true; for (const i of [1, 2, 3]) { const r = await mail(i); assert.equal(r.status, 400); assert.match(r.json.error, /看一下有沒有打錯/); } box.nobody = false; assert.equal(await all(), '200 ok', '他的信箱打錯，不是我們壞了');
+    box.locked = true; for (const i of [4, 5, 6]) { assert.equal(await all(), '200 ok'); assert.equal((await mail(i)).status, 502); } box.locked = false; assert.equal(await all(), '503 bad: mail'); assert.equal(await all('/healthz'), '200 ok', '重開救不了它'); assert.equal((await mail(7)).status, 200); assert.equal(await all(), '200 ok');
+    for (let i = 0; i < 3; i++) { assert.equal(await all(), '200 ok'); await ask([{ status: 401, text: 'Invalid API key' }]); } assert.equal(await all(), '503 bad: ai'); await ask(); assert.equal(await all(), '200 ok');
+    config.dailyTotal = 1; assert.equal(await all(), '503 bad: quota'); config.dailyTotal = 0; assert.equal(await all(), '200 ok');
+  });
 });

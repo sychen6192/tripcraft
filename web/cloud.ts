@@ -19,7 +19,7 @@ export const useCloud = () => useSyncExternalStore(f => (subs.add(f), () => subs
 /** 這台存的是誰的：登入的那個人，或過期了還沒再登入的 */
 const owner = () => state.me?.id ?? state.was?.id ?? '';
 let met = false;
-export const cloud = { get me() { return state.me; }, get was() { return state.was; }, get aside() { return state.aside; }, get conf() { return state.conf; }, get ready() { return state.ready; }, /** 這次打開之後，有沒有真的連到過主機 */ get met() { return met; } };
+export const cloud = { get me() { return state.me; }, get was() { return state.was; }, get aside() { return state.aside; }, get conf() { return state.conf; }, get ready() { return state.ready; }, /** 還沒問到是誰，不過這台有人登入著：先當作還是他，過期的話主機會說 */ get likely() { return state.ready ? null : kept(); }, /** 這次打開之後，有沒有真的連到過主機 */ get met() { return met; } };
 
 /** 這個分頁的代號：自己送出去的修改，廣播時不用再收一次 */
 export const cid = Math.random().toString(36).slice(2);
@@ -28,7 +28,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown,
   // 等太久就當作連不上，不要讓按鈕一直轉。x-me 是這一頁以為自己是誰：別的分頁換人登入了、這一頁還不知道，主機就不會照做
   const me = state.me?.id, off = () => new Failed('連不上，檢查網路再試', 0), r = await fetch('./api/' + path, { method, credentials: 'same-origin', keepalive, signal: AbortSignal.timeout?.(30_000), headers: { ...(me && { 'x-me': me }), ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) }).catch(() => { throw off(); });
   // 不是主機說的（飯店的登入頁、公司的防火牆塞回來的網頁）：當作沒連上，不能當成「刪掉了」「不收」。太大、太快的，誰說的都一樣
-  const j = await r.json().catch(() => null); if ((typeof j !== 'object' || !j) && r.status < 500 && r.status !== 413 && r.status !== 429) throw off(); if (method !== 'GET' && path.startsWith('trips/')) fits(path, method, r.status === 413 ? j?.error ?? '太大了，雲端存不下，新的修改只留在這台裝置上。' : r.ok ? '' : null); if (r.status === 401 && state.me && !path.startsWith('auth/')) void hello(state.conf); if (!r.ok) throw new Failed(j?.error ?? SAY[j?.code] ?? (r.status === 429 ? '試太多次了，等一分鐘再來' : j?.message) ?? '伺服器出錯了，等一下再試', r.status, j?.code); return j;
+  const j = await r.json().catch(() => null); if ((typeof j !== 'object' || !j) && r.status < 500 && r.status !== 413 && r.status !== 429) throw off(); if (method !== 'GET' && path.startsWith('trips/')) fits(path, method, r.status === 413 ? j?.error ?? '太大了，雲端存不下，新的修改只留在這台裝置上。' : r.ok ? '' : null); if (r.status === 401 && state.me && state.conf && !path.startsWith('auth/')) void hello(state.conf); if (!r.ok) throw new Failed(j?.error ?? SAY[j?.code] ?? (r.status === 429 ? '試太多次了，等一分鐘再來' : j?.message) ?? '伺服器出錯了，等一下再試', r.status, j?.code); return j;
 }
 const SAY: Record<string, string> = {
   CODE_BAD: '數字不對', CODE_OLD: '這組數字過期了，再寄一次', LINK_OLD: '登入連結過期了，再寄一次', BLOCKED: '這個帳號停用了',
@@ -49,15 +49,15 @@ export const again = (e: unknown) => (e instanceof Failed && e.status === 413 ? 
 const ERA = 'tpw:era', forgot = (e: unknown) => e instanceof Failed && e.code === 'LOST' && !!ls.get(ERA);
 
 /** 帳本的那一半在 money.ts，由它掛上來：上了雲端、連上了、別人記了一筆、對一次、登出、主機換了資料庫要整本重對 */
-export const books: { redo(): void; /** 這一本還有沒送上去的 */ owed(id: string): boolean; created(id: string): Promise<void>; hello(id: string, n: number): void; heard(id: string, d: { was: number; n: number; rows: unknown[] }): void; sync(): Promise<void>; left(me: string): void } = { redo() {}, owed: () => false, created: async () => {}, hello() {}, heard() {}, sync: async () => {}, left() {} };
+export const books: { redo(): void; /** 這一本還有沒送上去的 */ owed(id: string): boolean; created(id: string): Promise<void>; hello(id: string, n: number): void; heard(id: string, d: { was: number; n: number; rows: unknown[] }): void; /** at 是主機那邊每一本到第幾版 */ sync(at: Map<string, number>): Promise<void>; left(me: string): void } = { redo() {}, owed: () => false, created: async () => {}, hello() {}, heard() {}, sync: async () => {}, left() {} };
 
 // —— 登入 ——
-const ME = 'tpw:me', kept = (): Me | null => saved(ME);
+const ME = 'tpw:me', kept = (): Me | null => saved(ME); /** 登入、登出、換人，就加一 */ let turn = 0;
 /** conf 是 null 代表這個網站沒開帳號功能；undefined 是連不上，先當作還是原本那個人，離線改的才記得要補上去 */
 export async function hello(conf: LoginConf | null | undefined) {
   if (conf === undefined) return set({ me: kept(), ready: true });
   met = true; if (!conf) return set({ conf, ready: true }); if (ls.get(BYE) && !(await bye())) return set({ conf, me: null, ready: true });
-  const m = await api<{ user: Me | null; auto?: boolean }>('me').catch(() => null);
+  const at = turn, m = await api<{ user: Me | null; auto?: boolean }>('me').catch(() => null); if (at !== turn) return hello(conf); // 問的時候登出、換人了：這個答案是之前的，當真的話，登出的人又跑回來
   if (!m) set({ conf, me: kept() }); else { const had = state.me ?? kept(), last = had ?? (saved(WAS) as State['was']); if (m.user) { ls.set(ME, JSON.stringify(m.user)); ls.del(WAS); } else { if (had) ls.set(WAS, JSON.stringify({ id: had.id, name: had.name, email: had.email })); ls.del(ME); } const aside = !!m.user && shift(last, m.user); set({ conf, me: m.user, auto: !!m.auto, lapsed: !m.user && !!had, was: saved(WAS), aside }); if (m.user) await pull().catch(() => {}); }
   set({ ready: true });
 }
@@ -76,10 +76,10 @@ export async function mailMe(email: string, { said = '', ...o }: { code?: string
 /** 這張登入連結是誰的。先問過再用，才不會按到別人傳來的，就悄悄換成他的帳號 */
 export const whose = async (token: string) => (await api<{ email: string }>('whose', 'POST', { token })).email;
 /** 用信裡的連結或數字登入。本來登入的是另一個人的話，先把他還沒存的送出去、從這台收走，兩個人的行程才不會混在一起 */
-export async function enter(o: { token: string } | { email: string; code: string }) { if (state.me) { await pull().catch(() => {}); await leave(); } await api('auth/mail-in', 'POST', o); ls.del(BYE); sent.clear(); await hello(state.conf); }
+export async function enter(o: { token: string } | { email: string; code: string }) { if (state.me) { await owing(); await leave(); } await api('auth/mail-in', 'POST', o); turn++; ls.del(BYE); sent.clear(); await hello(state.conf); }
 export async function rename(name: string) { await api('me', 'POST', { name }); await hello(state.conf); }
 // 在別的分頁按了登入信的連結、或換了帳號，這一頁也跟著換；在那邊登出，這邊的行程也收掉。過期的不收，那是還要接著用的
-addEventListener('storage', e => { if (e.key !== ME || !state.conf) return; const now = e.newValue ? kept() : null; if (now ? now.id !== state.me?.id : state.me && saved(WAS)) { if (now) shift(state.me ?? state.was, now); void hello(state.conf); } else if (!e.newValue && state.me) out(); });
+addEventListener('storage', e => { if (e.key !== ME) return; turn++; const now = e.newValue ? kept() : null, late = !!saved(WAS); if (state.conf && (now ? now.id !== state.me?.id : state.me && late)) { if (now) shift(state.me ?? state.was, now); void hello(state.conf); } else if (!e.newValue && state.me && !late) out(); });
 export async function social(provider: 'google' | 'line', invite: string) { if (ls.get(BYE)) await bye(); if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); ls.del(BYE); location.href = r.url; }
 /** 刪帳號。主機那邊刪完，這台裝置上的也一起收掉 */
 export async function erase() { await api('me', 'DELETE'); store.sweep(); dead().forEach(id => undead(id)); await leave(); }
@@ -93,10 +93,10 @@ const owed = (r: Rec) => !!r.run || (r.rev ? !!r.pending?.length || !!r.owe : !!
 /** 要登出了，還沒送的先送上去。回 true 是送不上去，登出就不見了 */
 export async function owing() {
   if (!state.me) return false; store.sweep(); const some = () => store.all().some(owed);
-  try { await pull(); for (let i = 0; i < 20 && some(); i++) await new Promise(ok => setTimeout(ok, 150)); } catch { /* 連不上 */ } return some();
+  try { await pull(); if (some()) await pull(); /* 剛才那次可能是改之前就出發的 */ for (let i = 0; i < 20 && some(); i++) await new Promise(ok => setTimeout(ok, 150)); } catch { /* 連不上 */ } return some();
 }
 /** 這台裝置上，他的東西都收走，開著的也關掉。先講登出了再收，旁邊的分頁才不會以為是一份一份刪掉的 */
-function out() { ls.del(WAS); ls.del(ME); store.forget(); tight.clear(); refused.clear(); set({ me: null, auto: false, full: '', lapsed: false, was: null, aside: false }); for (const l of [...Live.on]) l.end(''); }
+function out() { turn++; ls.del(WAS); ls.del(ME); store.forget(); tight.clear(); refused.clear(); set({ me: null, auto: false, full: '', lapsed: false, was: null, aside: false }); for (const l of [...Live.on]) l.end(''); }
 
 // —— 對一次雲端：比較新的拿下來，還沒上去的送上去 ——
 /** 雲端的還沒刪成的：哪一份、誰刪的。要記是誰：旅伴按了退出沒送到，換建立的人在這台登入，拿他的身分補送就是整份刪掉 */
@@ -132,7 +132,7 @@ async function sync(got: Record<string, readonly [number, number]> = {}, turns =
     if (!held(id)) await on(talk(id)).catch(skip);
   }
   const known = Object.fromEntries(store.all().filter(r => r.rev).map(r => [r.id, [r.rev!, r.chatAt ?? 0] as const])), was = new Set(store.all().map(r => r.id)), last = ls.get(ERA);
-  const { list, recs, lost, back, era, more } = await on(api<{ list: { id: string; role: 'owner' | 'edit'; by: string; others: number }[]; recs: Full[]; /** 主機忘了的 */ lost?: string[]; /** 這台的比主機新 */ back?: string[]; era?: number; /** 還有沒給完的 */ more?: boolean }>('trips/sync', 'POST', { known: { ...known, ...got } }));
+  const { list, recs, lost, back, era, more } = await on(api<{ list: { id: string; role: 'owner' | 'edit'; by: string; others: number; /** 帳本第幾版。舊版的主機不會給 */ money?: number }[]; recs: Full[]; /** 主機忘了的 */ lost?: string[]; /** 這台的比主機新 */ back?: string[]; era?: number; /** 還有沒給完的 */ more?: boolean }>('trips/sync', 'POST', { known: { ...known, ...got } }));
   const have = new Map(list.map(x => [x.id, x])), dying = new Set(dead()), fresh = new Map(recs.map(x => [x.id, x])); let up = 0;
   // 主機沒有的：它忘了的留著，不然就是在別的裝置刪掉了、或被移出共編
   for (const r of store.all()) if (r.rev && known[r.id] && !have.has(r.id)) { if (last && lost?.includes(r.id)) revive(r); else store.drop(r.id); }
@@ -152,7 +152,7 @@ async function sync(got: Record<string, readonly [number, number]> = {}, turns =
     open.back();
   }
   if (era && String(era) !== last) { if (last) books.redo(); ls.set(ERA, String(era)); }
-  if (more && turns) return up + (await sync({ ...got, ...Object.fromEntries(recs.map(x => [x.id, [x.rev, x.chatAt] as const])) }, turns - 1)); await books.sync(); return up;
+  if (more && turns) return up + (await sync({ ...got, ...Object.fromEntries(recs.map(x => [x.id, [x.rev, x.chatAt] as const])) }, turns - 1)); await books.sync(new Map(list.map(x => [x.id, x.money ?? 0]))); return up;
 }
 /** 主機忘了的那一份，當作還沒傳過：自己的重新傳。別人的不知道他還有沒有，留一份變成自己的 */
 function revive(r: Rec) {
@@ -173,7 +173,7 @@ function talk(id: string): Promise<void> {
 }
 const full = (f: Full): Rec => ({ id: f.id, updatedAt: Math.max(f.at, f.chatAt), trip: f.trip, messages: f.messages, chips: f.chips, rev: f.rev, chatAt: f.chatAt, role: f.role, took: recent(f.took) });
 /** 主機從備份還原過，才用得到 */
-const recent = (ks: Iterable<string> = []) => [...ks].slice(-60);
+const recent = (ks: Iterable<string> = []) => [...new Set(ks)].slice(-60);
 /** 一批送幾個。主機一次最多收 200 個、3 MB，離線改了很多的要分幾批 */
 const lot = (ops: Op[]) => { let n = 0, size = 0; while (n < ops.length && n < 100 && (size += JSON.stringify(ops[n]).length) < 500_000) n++; return Math.max(1, n); };
 const edit = (op: Op, k = newKey()): Edit => ({ ...op, k });

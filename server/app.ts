@@ -19,9 +19,9 @@ import { canSearch, config, hosted, isHome } from './config.ts';
 import { openDB, sick, type DB } from './db.ts';
 import { ALL, dry, heft, makeGate, makeLimit, netOf, refund, spend, tally } from './gate.ts';
 import { privacyPage, termsPage } from './legal.ts';
-import { canMail, sendLogin, whyNot } from './mail.ts';
+import { canMail, nobody, sendLogin, whyNot } from './mail.ts';
 import { counted, getModel, listModels, pickModel } from './model.ts';
-import { BUSY, CSP, etag, GONE, homePage, makeShelf, NONE, tripPage } from './page.ts';
+import { BUSY, CSP, etag, GONE, homePage, hrefOf, makeShelf, NONE, tripPage } from './page.ts';
 import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
@@ -63,7 +63,11 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   const pub = config.shareUrl && config.shareUrl !== config.publicUrl ? new URL(config.shareUrl).host : '';
   app.use('*', async (c, next) => { if (!c.req.path.startsWith('/t/') && (c.req.header('tailscale-funnel-request') || (pub && new URL(seenAt(c)).host === pub))) return c.html(GONE, 404); await next(); });
   // 給監控的服務定時來看。資料庫讀不到、硬碟快滿了，行程都會存不進去，不能還說沒事
-  app.get('/healthz', c => { const bad = sick(db, dir); if (bad) console.error('[healthz]', bad); return c.text(bad ? 'bad' : 'ok', bad ? 503 : 200); });
+  const well = (c: Context, more = '') => { const bad = sick(db, dir); if (bad) console.error('[healthz]', bad); return c.text(bad ? 'bad' : more ? 'bad: ' + more : 'ok', bad || more ? 503 : 200); };
+  app.get('/healthz', c => well(c));
+  // 這個多看客人一定要用到的：登入信連續三封寄不出去、AI 連續三次沒寫出半個字、今天整個網站的額度用完了。分兩個，因為重開主機救不了它們，照 /healthz 決定要不要重開的地方不能跟著紅
+  const miss = { mail: 0, ai: 0 }, beat = (k: keyof typeof miss, ok: boolean) => { miss[k] = ok ? 0 : miss[k] + 1; };
+  app.get('/healthz/all', c => well(c, miss.mail > 2 ? 'mail' : miss.ai > 2 ? 'ai' : dry(db, config.dailyTotal, config.dailyTokens) ? 'quota' : ''));
 
   // —— 分享出去的頁面：放在密碼前面，有連結就能看 ——
   if (trips) {
@@ -89,7 +93,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const from = c.req.header('origin'); if (!['GET', 'HEAD'].includes(c.req.method) && from && from !== originOf(c) && from !== seenAt(c)) return c.json({ error: '不接受別的網站送來的要求' }, 403);
     await next();
   });
-  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(config.tiles && { tiles: config.tiles }) }));
+  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }) }));
   // 客人的畫面出錯了（web/oops.ts）。沒登入也會出錯，所以誰都能送；一天記三百行就夠了，不讓人拿來塞滿紀錄
   app.post('/api/oops', bodyLimit({ maxSize: 4096 }), async c => {
     const x = readOops(await c.req.json().catch(() => null)); if (!x || often('oops:' + ipOf(c), 10, 3600) || often('oops', 300, 86400)) return c.body(null, 204);
@@ -132,7 +136,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
       const t = auth.tickets.give(email), at = linkable(c);
       // 不說的話，管理的人只會覺得信壞了
       if (!at) console.warn(`[mail] 這封登入信只有數字，沒有連結：不能確定 ${new URL(seenAt(c)).host} 是不是你的網址。在 .env 填 PUBLIC_URL=https://你的網址，再重新啟動`);
-      try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); } catch (e) { ['to:' + email, ...day].forEach(often.undo); if (!had) often.undo('new'); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
+      try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); beat('mail', true); } catch (e) { ['to:' + email, ...day].forEach(often.undo); if (!had) often.undo('new'); if (nobody(e)) return c.json({ error: '這個信箱收不到信，看一下有沒有打錯' }, 400); beat('mail', false); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
       return c.json({ wait: 30 });
     });
     // 登入連結是誰的，畫面問過再登入。不問的話，有人把「他自己的」登入連結傳給你，按下去就變成他的帳號，之後排的行程都存到他那邊
@@ -178,7 +182,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     if (said.length > LONG) return c.json({ error: `這段有 ${said.length} 個字，一次最多 ${LONG} 個，分幾次貼。` }, 413);
     if (trip && JSON.stringify(trip).length > BIG) return c.json({ error: '這份行程太大，AI 讀不完。拆成兩份再試。' }, 413);
     const id = await pickModel(b.model);
-    if (!id) { console.error(`[chat] 連不到 ${config.baseURL}，也沒有設定 LLM_MODEL`); return c.json({ error: down() }, 503); }
+    if (!id) { beat('ai', false); console.error(`[chat] 連不到 ${config.baseURL}，也沒有設定 LLM_MODEL`); return c.json({ error: down() }, 503); }
     // 一個人別把隊伍排滿。沒登入的只看得出 IP，一家人可能是同一個，放寬一點
     if (runs.busy(by) >= (ok.me ? 3 : 8)) return c.json({ error: '還有好幾份沒寫完，等寫好一份再送。' }, 429);
     if (enter.full()) return c.json({ error: '現在排隊的人太多，過幾分鐘再送。' }, 503);
@@ -187,7 +191,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     // 一起編輯的人要看得到「誰正在請 AI 改」，免得同時改同一天
     const room = !(money && aboutMoney(said)) && ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
     // 沒寫出東西就不算一次：AI 連不上、還在排隊就按了停止。已經輪到了才按的要算，不然一直送一直停也是在花錢
-    let began = false; const over = (r: Run, cut: boolean) => { if (cut || (!r.gave && !(began && r.stop.signal.aborted))) refund(db, by, day); };
+    let began = false; const over = (r: Run, cut: boolean) => { if (r.gave) beat('ai', true); else if (began && !cut && !r.stop.signal.aborted) beat('ai', false); if (cut || (!r.gave && !(began && r.stop.signal.aborted))) refund(db, by, day); };
     const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份在排，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } }), by, over);
     if (!named) c.req.raw.signal.addEventListener('abort', () => run.stop.abort()); // 沒給代號的接不回來，人走了就別寫了
     return runs.listen(run);

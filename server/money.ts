@@ -31,12 +31,12 @@ export function makeMoney(db: DB) {
       });
       return { n: version(trip), rows };
     },
-    /** 收下送來的。放不下就整批不收，回 null：悄悄丟掉的話，他會以為記好了 */
-    push(trip: string, user: string, raw: unknown[]) {
+    /** 收下送來的。放不下就整批不收，回 null：悄悄丟掉的話，他會以為記好了。name 是他帳號現在的名字：開著沒關的舊畫面送來的是改名之前的 */
+    push(trip: string, user: string, raw: unknown[], name = '') {
       const live = () => Number(s.count.get(trip)!.live), had = live();
       try { return write(trip, put => {
         for (const x of raw) {
-          const row = clean(x), gone = row ? null : cleanGone(x), id = (row ?? gone)?.id; if (!id) continue;
+          const sent = clean(x), row = name && sent?.k === 'who' && sent.id === user ? { ...sent, name: called(name) } : sent, gone = row ? null : cleanGone(x), id = (row ?? gone)?.id; if (!id) continue;
           const old = one(trip, id), m = Math.min((row ?? gone)!.m ?? 0, Date.now() + SKEW); if (old ? old.m > m || (old.mine && old.user !== user) : gone) continue;
           // 一張卡片一種東西，不能換；匯率、預算的代號是固定的，別種不能佔走，預算只能是自己的
           if (row && ((old?.data && (JSON.parse(old.data) as Row).k !== row.k) || (row.k === 'cap' ? id !== capId(user) : row.k !== 'rate' && /^(cap|rate):/.test(id)))) continue;

@@ -42,6 +42,11 @@ test('帳本：共編的人自動在名單裡；自己的帳別人看不到，�
 test('改了名字，帳本上的也跟著改', async () => {
   const { ming, mei, url } = await pair('led-name'), n = (await call(ming, 'GET', url)).json.n; await call(mei, 'POST', '/api/me', { name: '小美美' });
   assert.deepEqual(names((await call(ming, 'GET', `${url}?since=${n}`)).json.rows), ['@小美美']); assert.deepEqual(names((await call(ming, 'GET', url)).json.rows), ['@小明', '@小美美']);
+  // 開著沒關的舊畫面還以為自己叫小美，連名片一起送上來：以帳號現在的名字為準。別人不能改他的名字也一樣
+  const w = (await call(mei, 'POST', url, { since: 0, rows: [{ k: 'who', id: mei.id, name: '小美', m: Date.now() + 500 }, cost('c1', mei.id, [mei.id, ming.id], { name: '點心' })] })).json; assert.deepEqual(names(w.rows), ['@小明', '@小美美', '點心']);
+});
+test('對雲端的時候講每一本帳到第幾版，手機才知道要不要先拿回來', async () => {
+  const { ming, mei, url } = await pair('led-seen'), at = async (who: typeof ming) => (await call(who, 'POST', '/api/trips/sync', { known: {} })).json.list.find((x: { id: string }) => x.id === 'led-seen').money, n = (await call(ming, 'GET', url)).json.n; assert.equal(await at(mei), n); await call(ming, 'POST', url, { rows: [cost('c1', ming.id, [ming.id, mei.id])] }); assert.equal(await at(mei), n + 1); assert.equal((await call(mei, 'GET', url)).json.n, n + 1);
 });
 test('帳本：改得晚的算數；刪掉的別台裝置也會知道；改成自己的，別人那邊就消失', async () => {
   const { ming, mei, url } = await pair('led-two'), t = Date.now(); await call(ming, 'POST', url, { rows: [cost('c1', ming.id, [ming.id, mei.id], { m: t }), cost('c3', ming.id, [ming.id, mei.id], { name: '門票', m: t })] });

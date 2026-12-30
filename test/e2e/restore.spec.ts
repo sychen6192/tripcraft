@@ -4,11 +4,11 @@ import { ask, cards, device, done, edit, erase, frail, fresh, idle, plan, sent, 
 
 /** 走信裡的數字再登入一次 */
 async function comeBack(p: Page, email: string) { const at = new URL(p.url()); await fetch(new URL('/api/login', at), { method: 'POST', headers: { 'content-type': 'application/json', origin: at.origin }, body: JSON.stringify({ email }) }); await signIn(p, email); }
-const pay = async (p: Page, name: string, n: number, mine = false) => { await tab(p, '記帳'); await p.getByRole('button', { name: '記一筆' }).click(); await p.getByLabel('金額').fill(String(n)); await p.getByLabel('項目').fill(name); if (mine) await p.getByRole('button', { name: '自己的' }).click(); await done(p); await sent(p); };
+const pay = async (p: Page, name: string, n: number, mine = false) => { await tab(p, '記帳'); await expect(p.locator('.crew li').nth(2)).toBeVisible(); /* 名單載到了才知道跟誰分 */ await p.getByRole('button', { name: '記一筆' }).click(); await p.getByLabel('金額').fill(String(n)); await p.getByLabel('項目').fill(name); if (mine) await p.getByRole('button', { name: '自己的' }).click(); await done(p); await sent(p); };
 /** 主機上現在有的：每一份的每天幾站、這個人看得到的帳、他的最後一句 */
 const kept = (p: Page) => p.evaluate(async () => {
   const get = async (path: string, body?: object) => (await fetch('./api/trips/' + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(), { recs, list } = await get('sync', { known: {} });
-  return Promise.all(recs.map(async (r: any) => ({ role: list.find((x: any) => x.id === r.id).role, days: r.trip.days.map((d: any) => d.slots.length).join(), money: (await get(r.id + '/money')).rows.filter((x: any) => x.k === 'cost').map((x: any) => x.name).sort().join(), said: r.messages.filter((m: any) => m.role === 'user').at(-1)?.parts[0].text })));
+  return Promise.all(recs.map(async (r: any) => ({ role: list.find((x: any) => x.id === r.id).role, days: r.trip.days.map((d: any) => d.slots.length).join(), money: ((await get(r.id + '/money')).rows ?? []).filter((x: any) => x.k === 'cost').map((x: any) => x.name).sort().join(), said: r.messages.filter((m: any) => m.role === 'user').at(-1)?.parts[0].text })));
 }) as Promise<{ role: string; days: string; money: string; said: string }[]>;
 
 const api = (p: Page, path: string, body: object) => p.evaluate(async ([path, body]) => { const id = Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!.slice(9); return (await fetch(`./api/trips/${id}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); }, [path, body] as const);

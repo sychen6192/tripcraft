@@ -22,7 +22,7 @@ type Open = { /** 每打開一次換一個 */ key: string; rec: Rec; first?: str
 const opened = (o: Omit<Open, 'key'>): Open => ({ key: newId(), ...o });
 /** 還沒有行程可以存的時候（問到一半、第一句就沒寫成），離開時講到哪都在 Spot 裡，照著打開 */
 const asking = ({ id, ask, draft }: Partial<Spot>) => opened({ rec: { id: id || newId(), updatedAt: 0, trip: ask!.trip ?? null, messages: ask!.messages, chips: [] }, draft, form: ask!.form });
-type Conf = { models: string[]; model: string; /** 開給別人用的，不跟客人講主機的事 */ hosted?: boolean; login?: LoginConf | null; tiles?: Parameters<typeof tilesFrom>[0] | null };
+type Conf = { models: string[]; model: string; /** 開給別人用的，不跟客人講主機的事 */ hosted?: boolean; /** 有問題找誰：信箱或網址 */ reach?: string; login?: LoginConf | null; tiles?: Parameters<typeof tilesFrom>[0] | null };
 const ticket = () => (__ARTIFACT__ ? '' : new URLSearchParams(location.hash.slice(1)).get('in') ?? '');
 /** 從分享頁、邀請連結、登入信進來時，網址後面帶的東西。讀完就清掉，重新整理才不會再做一次 */
 const arrive = (() => { const q = new URLSearchParams(__ARTIFACT__ ? '' : location.search), at = (k: string) => q.get(k) ?? ''; return { join: at('join'), copy: at('copy'), error: at('error'), /** 剛從 LINE 裡換出來，要用 Google 登入 */ out: q.has(OUTSIDE.split('=')[0]), /** 登入信裡的。放在 # 後面，不會留在主機的紀錄裡 */ token: ticket() }; })();
@@ -135,9 +135,9 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   useEffect(() => { void look(); }, [ready, me, met]);
   // 換頁之後原本按的那顆已經不在了，焦點移到新的這一頁；電腦上剛送出第一句的話，留在輸入框可以接著打
   useEffect(() => { if (first.current) { first.current = false; return; } if (document.activeElement && document.activeElement !== document.body) return; document.querySelector<HTMLElement>(open?.first && matchMedia('(pointer:fine)').matches ? '#msg' : 'h1')?.focus({ preventScroll: true }); }, [open?.key]);
-  async function join(token: string) { try { const { id } = await api<{ id: string }>('join/' + encodeURIComponent(token), 'POST', {}); await pull(); const r = store.get(id); if (r) { show(r); say(`加入「${r.trip?.title ?? '行程'}」了，可以一起改`); } } catch (e) { say((e as Error).message); } }
+  async function join(token: string) { try { const { id } = await api<{ id: string }>('join/' + encodeURIComponent(token), 'POST', {}); await pull(); if (!store.get(id)) await pull(); /* 剛才那次可能是加入之前就出發的，裡面沒有這份 */ const r = store.get(id); if (r) { show(r); say(`加入「${r.trip?.title ?? '行程'}」了，可以一起改`); } } catch (e) { say((e as Error).message); } }
   /** 要登入才能用、又還沒登入：打開登入畫面 */
-  const locked = () => { const no = !!conf?.login?.required && !cloud.me; if (no) setAsk({ why: '登入才能請 AI 排行程。' }); return no; };
+  const locked = () => { const no = !!conf?.login?.required && !cloud.me && !cloud.likely; if (no) setAsk({ why: '登入才能請 AI 排行程。' }); return no; };
   const entered = () => { setAsk(null); say(cloud.aside ? ASIDE : '已登入'); }, /** 信裡的連結多半開在新的分頁，把要登入之前打的那句帶過來 */ use = (token: string) => { const said = sent.said(); void enter({ token }).then(() => { setDraft(d => d || said); entered(); }, e => setAgain(e.message)); };
   async function load(f: File | undefined) {
     if (!f) return;
@@ -167,15 +167,15 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
         return top(small ? ' slim' : '', <><button className="icon back" type="button" aria-label="回首頁" title="回首頁" onClick={() => slide('pop', home)}><Icon n="back" /></button>{!small && name}</>, small ? name : <Tabs {...b} wide={wide} />,
           <>{b.people.length > 0 && <span className="here" aria-label="也在看的人">{b.people.slice(0, 3).map(x => <Face key={x.id} who={x} />)}</span>}{share}</>);
       }} foot={b => small && <Tabs {...b} wide={wide} low />} />)}
-    {!open && <>{top(' plain', <p className="logo"><img src={LOGO} alt="" />TripCraft</p>, null, conf?.login && (me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} aria-haspopup="dialog" onClick={() => setAcct(true)}><Face who={me} /></button> : ready && <button className="act" type="button" aria-haspopup="dialog" onClick={() => setAsk({})}>登入</button>))}
+    {!open && <>{top(' plain', <p className="logo"><img src={LOGO} alt="" />TripCraft</p>, null, me ? <button className="icon" type="button" aria-label={`帳號：${me.name}`} aria-haspopup="dialog" onClick={() => setAcct(true)}><Face who={me} /></button> : conf?.login && ready && <button className="act" type="button" aria-haspopup="dialog" onClick={() => setAsk({})}>登入</button>)}
         <main className="app" data-mode="home"><section className="chat" aria-label="開始排行程">
           {offline || away ? <div className="banner">{offline ? '沒有網路' : `連不到主機${tailnet ? '，看一下 Tailscale 有沒有連上' : ''}`}。行程照樣能看、能改。</div> : down && <div className="banner">AI 連不上，行程照樣能看、能改。{!conf?.hosted && '在主機上跑 npm run doctor 看得到原因。'}</div>}
           {warn}
-          <Home onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || was || synced ? '' : `${conf?.login ? '還沒登入，' : ''}行程只存在這台${fades ? '，一個禮拜沒打開可能會被瀏覽器清掉' : ''}`} composer={wide ? composer : undefined} />
+          <Home reach={conf?.reach} onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || was || synced ? '' : `${conf?.login ? '還沒登入，' : ''}行程只存在這台${fades ? '，一個禮拜沒打開可能會被瀏覽器清掉' : ''}`} composer={wide ? composer : undefined} />
           {!wide && composer}
         </section></main></>}
     {acct && me && <Sheet title="帳號" corner onClose={() => setAcct(false)}><Account me={me} toast={say} onOut={() => setAcct(false)} /></Sheet>}
-    {ask && <Login {...ask} said={open ? '' : draft} onClose={() => { setAsk(null); if (seek.current) { seek.current = ''; where.home(); } if (arrive.join && !came.current) { came.current = true; where.tidy(); } }} onDone={entered} />}
+    {ask && <Login {...ask} conf={conf?.login} said={open ? '' : draft} onClose={() => { setAsk(null); if (seek.current) { seek.current = ''; where.home(); } if (arrive.join && !came.current) { came.current = true; where.tidy(); } }} onDone={entered} />}
     {key && <Drop say={`用 ${key.email} 登入？`} no="取消" yes="登入" fine onNo={() => { setKey(null); setKnock(k => k + 1); }} onYes={() => { setKey(null); if (me) home(); use(key.token); }}>{me ? `現在是 ${me.email}，會先登出。${key.owe ? '有修改還沒存上雲端，登出就不見了。' : ''}` : '不是你的信箱就按取消。'}</Drop>}
     <input type="file" id="file" ref={file} hidden accept=".html,.htm,.json,text/html,application/json" onChange={e => { void load(e.target.files?.[0]); e.target.value = ''; }} />
     <p className="sr" role="status">{toast?.text}</p>

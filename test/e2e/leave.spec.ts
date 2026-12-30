@@ -12,6 +12,8 @@ test('帶走資料再刪帳號：這台上的也收掉；之後匯入那個檔�
 test('隱私權、條款從首頁點得到，也回得來；離線打開還是首頁，不會變成隱私權', async ({ page: p, context }) => {
   const errors = await quiet(p); await p.goto(HOME); await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await p.waitForFunction(() => !!navigator.serviceWorker.controller);
   for (const [name, h1] of [['使用條款', '使用條款'], ['隱私權', '隱私權']]) { await p.getByRole('link', { name }).click(); await expect(p.getByRole('heading', { level: 1 })).toHaveText(h1); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390); await p.getByRole('link', { name: '回 TripCraft' }).click(); await expect(p.locator('.home')).toBeVisible(); }
+  // 有設 SITE_CONTACT 才有「聯絡」
+  await expect(p.getByRole('link', { name: '聯絡' })).toHaveCount(0); await p.route('**/api/config', async r => { const x = await r.fetch(); await r.fulfill({ response: x, json: { ...(await x.json()), reach: 'mailto:hi@example.com' } }); }); await p.reload(); await expect(p.getByRole('link', { name: '聯絡' })).toHaveAttribute('href', 'mailto:hi@example.com'); await p.unroute('**/api/config');
   await p.getByRole('link', { name: '隱私權' }).click(); await expect(p.getByRole('heading', { level: 1 })).toHaveText('隱私權'); await context.setOffline(true); await p.goto(HOME); await expect(p.getByRole('heading', { level: 1 })).toHaveText('這次想去哪？'); await context.setOffline(false); expect(errors.filter(e => !/ERR_INTERNET|Failed to load/.test(e))).toEqual([]);
 });
 test('還沒看過地圖就沒有網路：範例的地圖照樣畫得出來；更新過的話，更早那一版的檔案清掉，上一版的留著', async ({ page: p, context }) => {

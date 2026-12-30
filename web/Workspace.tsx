@@ -197,8 +197,9 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   };
   /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原 */
   const [hand, setHand] = useState(0);
-  const byHand = (ops: Op[]): Trip | null => {
-    if (held || !live.current || away.current) return null; const was = live.current; let t = was; const good = ops.filter(o => { const r = act(t, o); if (r) t = r.trip; return r; }); if (!good.length) return null;
+  const byHand = (ops: Op[], saw = live.current): Trip | null => {
+    // 拖到一半別人改了的話，他看到的跟現在的不一樣：只換他真的動過的
+    if (held || !live.current || away.current) return null; const was = live.current; let t = was, s = saw; const good = ops.filter(o => { const r = act(s, o), x = r && (saw === was ? r : applyOp(t, o)); if (r) s = r.trip; if (x) t = x.trip; return x; }); if (!good.length) return null;
     past.current = [...past.current.slice(-29), was]; setSteps(past.current.length); undo.current.clear(); setTrip(t); setExample(false); state.current.example = false; good.forEach(o => link.current?.push(o)); save(chat.messages); return t;
   };
   const back = () => { if (held) return; const t = past.current.pop(), on = sum(live.current); if (!t) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t, on }); save(chat.messages); };
@@ -233,6 +234,6 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     </main>
     {p.foot(chrome)}
     {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={held} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} onBack={revert} toast={p.toast} />}
-    {hand > 0 && trip && <DayEditor trip={trip} n={Math.min(hand, trip.days.length)} busy={held} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
+    {hand > 0 && trip && <DayEditor trip={trip} now={() => live.current} n={Math.min(hand, trip.days.length)} busy={held} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }
