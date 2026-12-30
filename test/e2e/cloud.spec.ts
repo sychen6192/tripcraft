@@ -68,8 +68,9 @@ test('一起編輯：朋友點邀請連結、開帳號就加入；誰在看、�
 test('邀請連結：沒有帳號的人填信箱，按信裡的連結就直接加入那份行程', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生邀請連結' }).click(); const url = await a.p.getByLabel('一起編輯的連結').inputValue();
   const b = await device(browser, url), email = `mei${Date.now()}@example.com`; await expect(b.p.locator('.sheet .lead')).toHaveText('小明邀你一起排「台南 3 天 2 夜」，登入就能加入。'); await b.p.getByLabel('信箱').fill(email); await b.p.getByRole('button', { name: '寄登入連結給我' }).click(); await expect(b.p.getByRole('dialog', { name: '去收信' })).toBeVisible();
-  const { link } = await mail(email); expect(new URL(link).searchParams.get('join')).toBe(new URL(url).searchParams.get('join')); await b.p.close(); const p = await b.c.newPage(), errors = await quiet(p); await p.goto(link);
-  await expect(p.locator('.toast')).toContainText('加入「台南'); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); expect(p.url()).toMatch(/:8899\/#trip=\w+$/); expect(errors).toEqual([]); await a.c.close(); await b.c.close();
+  const { link } = await mail(email); expect(new URL(link).searchParams.get('join')).toBe(new URL(url).searchParams.get('join')); await b.p.close(); const p = await b.c.newPage(), errors = await quiet(p);
+  const joined = p.waitForResponse(/\/api\/join\//); await p.route('**/api/trips/sync', async r => { await joined; await r.continue(); }); await p.goto(link); // 登入那邊晚一步才好，「已登入」不能蓋掉「加入了哪一份」
+  await expect(p.locator('.toast')).toContainText('加入「台南', { timeout: 15_000 }); /* 問是誰的、登入、加入、對雲端，七趟一個接一個，網路慢就要四五秒 */ await p.waitForTimeout(300); await expect(p.locator('.toast')).toContainText('加入「台南'); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); expect(p.url()).toMatch(/:8899\/#trip=\w+$/); expect(errors).toEqual([]); await a.c.close(); await b.c.close();
 });
 test('要登入才能請 AI：信裡的連結開在新的分頁，剛才在首頁打的那句跟著過來', async ({ browser }) => {
   const { c, p } = await device(browser), said = '台南三天兩夜\n想吃小吃 100%', email = 'said@example.com'; await c.route('**/api/config', async r => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, login: { ...j.login, required: true } } }); }); await p.reload();

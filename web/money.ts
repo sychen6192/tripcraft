@@ -6,7 +6,7 @@ import { todayISO } from '../shared/trip.ts';
 import { again, api, books, cid, cloud, hopeless } from './cloud.ts';
 import { hooks, ls, MONEY_DOC, MONEY_KEY, store, stow, writeDoc } from './store.ts';
 
-interface Book { /** 雲端的版號 */ n: number; cards: Map<string, Row | Gone>; /** 改了還沒送的 */ dirty: Set<string>; list: Row[] }
+interface Book { /** 雲端的版號 */ n: number; cards: Map<string, Row | Gone>; /** 改了還沒送的 */ dirty: Set<string>; list: Row[]; /** 刪掉的，主機也知道了的 */ husks: Map<string, number> }
 const all = new Map<string, Book>(), subs = new Set<() => void>();
 /** 登入著的，過期了還沒再登入的，還沒問到主機、不過這台記得是誰的 */
 const self = () => cloud.me ?? cloud.was ?? cloud.likely;
@@ -17,12 +17,16 @@ const inCloud = (id: string) => !!cloud.me && !!store.get(id)?.rev;
 function open(id: string): Book {
   let b = all.get(id); if (b) return b;
   let raw: any = null; try { raw = JSON.parse(ls.get(MONEY_KEY + id) ?? 'null'); } catch { /* 壞了就當沒有 */ }
-  b = { n: Number(raw?.n) || 0, cards: new Map(), dirty: new Set(Array.isArray(raw?.dirty) ? raw.dirty : []), list: [] }; all.set(id, b); fill(b, raw?.cards); return b;
+  b = { n: Number(raw?.n) || 0, cards: new Map(), dirty: new Set(Array.isArray(raw?.dirty) ? raw.dirty : []), list: [], husks: new Map() }; all.set(id, b); fill(b, raw?.cards); dig(b, raw?.gone); return b;
 }
-function fill(b: Book, raw: unknown) { for (const x of Array.isArray(raw) ? raw : []) { const c = clean(x) ?? cleanGone(x); if (c && (b.cards.get(c.id)?.m ?? -1) < (c.m ?? 0)) b.cards.set(c.id, c); } b.list = [...b.cards.values()].filter((x): x is Row => !isGone(x)); }
+/** 刪掉的還要記著一陣子：主機從備份還原的話，它又有了，得再說一次。只留最近的 */
+function bury(b: Book, id: string, m = 0) { b.cards.delete(id); b.dirty.delete(id); b.husks.set(id, m); if (b.husks.size > 300) b.husks = new Map([...b.husks].sort((x, y) => y[1] - x[1]).slice(0, 300)); }
+/** 旁邊的分頁說刪掉了的。它沒有、這邊還沒送的，不一定是新記的：也可能是它剛聽到刪掉了 */
+function dig(b: Book, raw: unknown) { for (const x of Array.isArray(raw) ? raw : []) { const m = Number(x?.[1]) || 0; if (typeof x?.[0] === 'string' && m >= (b.cards.get(x[0])?.m ?? b.husks.get(x[0]) ?? 0)) bury(b, x[0], m); } }
+function fill(b: Book, raw: unknown) { for (const x of Array.isArray(raw) ? raw : []) { const c = clean(x) ?? cleanGone(x); if (c && (b.cards.get(c.id)?.m ?? b.husks.get(c.id) ?? -1) < (c.m ?? 0)) { b.cards.set(c.id, c); b.husks.delete(c.id); } } b.list = [...b.cards.values()].filter((x): x is Row => !isGone(x)); }
 function keep(id: string) {
   const b = open(id); b.list = [...b.cards.values()].filter((x): x is Row => !isGone(x));
-  if (b.cards.size) stow(MONEY_KEY + id, JSON.stringify({ n: b.n, cards: [...b.cards.values()], dirty: [...b.dirty] })); else ls.del(MONEY_KEY + id); subs.forEach(f => f());
+  if (b.cards.size || b.husks.size) stow(MONEY_KEY + id, JSON.stringify({ n: b.n, cards: [...b.cards.values()], dirty: [...b.dirty], gone: [...b.husks] })); else ls.del(MONEY_KEY + id); subs.forEach(f => f());
 }
 export const rowsOf = (id: string) => open(id).list;
 export const useBook = (id: string) => useSyncExternalStore(f => (subs.add(f), () => subs.delete(f)), () => open(id).list);
@@ -32,7 +36,7 @@ export function put(id: string, ...rows: (Row | Gone)[]) {
   if (!rows.length || !store.get(id)) return; const b = open(id), me = myId(id); // 行程不在了，晚到的匯率不用記
   if (!b.cards.has(me) && rows.some(r => !isGone(r) && (r.k === 'cost' || r.k === 'who'))) rows = [{ k: 'who', id: me, name: (me !== 'me' && self()?.name) || '我' }, ...rows];
   // 刪掉的留個空殼，另一個分頁、別台裝置才知道要拿掉
-  for (const r of rows) { const m = Math.max(Date.now(), (b.cards.get(r.id)?.m ?? 0) + 1); b.cards.set(r.id, { ...r, m }); b.dirty.add(r.id); }
+  for (const r of rows) { const m = Math.max(Date.now(), (b.cards.get(r.id)?.m ?? b.husks.get(r.id) ?? 0) + 1); b.cards.set(r.id, { ...r, m }); b.dirty.add(r.id); b.husks.delete(r.id); }
   keep(id); send(id);
 }
 /** 匯入「下載我的資料」拿到的檔：帳放進這一份，那時候的自己換成現在的自己 */
@@ -51,7 +55,7 @@ export function flush(id: string): Promise<void> {
     mend(id); while (b.dirty.size && inCloud(id)) {
       const rows = [...b.dirty].slice(0, 400).flatMap(i => b.cards.get(i) ?? []); if (!rows.length) { b.dirty.clear(); break; }
       const r = await api<Answer>(`trips/${id}/money`, 'POST', { cid, since: b.n, rows });
-      for (const x of rows) if (b.cards.get(x.id)?.m === x.m) { b.dirty.delete(x.id); if (isGone(x)) b.cards.delete(x.id); }
+      for (const x of rows) if (b.cards.get(x.id)?.m === x.m) { if (isGone(x)) bury(b, x.id, x.m); else b.dirty.delete(x.id); }
       take(b, r); keep(id);
     }
   })().catch(e => { if (hopeless(e)) { b.dirty.clear(); if (all.has(id)) keep(id); } else later(id, again(e)); }).finally(() => busy.delete(id));
@@ -61,17 +65,18 @@ interface Answer { n: number; rows: unknown[] }
 function take(b: Book, a: Answer) {
   for (const x of a.rows) {
     const c = clean(x) ?? cleanGone(x), had = c && b.cards.get(c.id); if (!c || (had && b.dirty.has(c.id) && (had.m ?? 0) > (c.m ?? 0))) continue;
-    if (isGone(c)) b.cards.delete(c.id); else b.cards.set(c.id, c); b.dirty.delete(c.id);
+    if (isGone(c)) { bury(b, c.id, c.m); continue; } const dead = b.husks.get(c.id); b.husks.delete(c.id);
+    if (dead !== undefined && dead >= (c.m ?? 0)) { b.cards.set(c.id, { id: c.id, gone: true, m: dead }); b.dirty.add(c.id); } /* 後來刪掉了，是主機忘了：再說一次 */ else { b.cards.set(c.id, c); b.dirty.delete(c.id); }
   }
   b.n = Math.max(b.n, a.n);
 }
 /** 拿這台裝置還沒看過的 */
-export async function pull(id: string) { if (!inCloud(id)) return; await flush(id); const b = open(id), since = b.n, a = await api<Answer>(`trips/${id}/money?since=${since}`).catch(() => null); if (!a || all.get(id) !== b) return; if (a.n < since) { redo(id); return flush(id); } take(b, a); keep(id); }
+export async function pull(id: string) { if (!inCloud(id)) return; await flush(id); const b = open(id), since = b.n, a = await api<Answer>(`trips/${id}/money?since=${since}`).catch(() => null); if (!a || all.get(id) !== b) return; if (a.n < since) { redo(id); return flush(id); } take(b, a); keep(id); if (b.dirty.size) send(id); }
 
-books.heard = (id, d) => { const b = open(id); if (d.was > b.n) void pull(id); else { take(b, d); keep(id); } };
+books.heard = (id, d) => { const b = open(id); if (d.was > b.n) void pull(id); else { take(b, d); keep(id); if (b.dirty.size) send(id); } };
 books.hello = (id, n) => { const b = open(id); if (b.dirty.size || n !== b.n) void pull(id); };
 /** 主機從備份還原過：這台有的全部再送一次，也從頭拿一次。每一張留改得晚的，所以多送沒關係。-1 是連刪掉的都要講 */
-function redo(id: string) { const b = open(id); b.n = -1; b.dirty = new Set(b.cards.keys()); keep(id); }
+function redo(id: string) { const b = open(id); b.n = -1; for (const [k, m] of b.husks) if (!b.cards.has(k)) b.cards.set(k, { id: k, gone: true, m }); b.husks.clear(); b.dirty = new Set(b.cards.keys()); keep(id); }
 books.redo = () => { for (const r of store.all()) if (r.rev && ls.get(MONEY_KEY + r.id)) redo(r.id); };
 books.created = async id => { const b = open(id), me = cloud.me; b.n = 0; if (!me || !b.cards.size) return; const mine = rename(b.list, 'me', me.id).map(r => (!isGone(r) && r.k === 'who' && r.id === me.id ? { ...r, name: me.name } : r)); b.dirty = new Set(b.cards.keys()); if (mine.length) put(id, ...mine); await flush(id); };
 books.owed = id => open(id).dirty.size > 0;
@@ -88,7 +93,7 @@ if (!__ARTIFACT__) addEventListener('storage', e => {
   const b = e.key?.startsWith(MONEY_KEY) && all.get(e.key.slice(MONEY_KEY.length)); if (!b) return; let raw: any = null; try { raw = JSON.parse(e.newValue ?? '{}'); } catch { return; }
   const list = (x: unknown): any[] => (Array.isArray(x) ? x : []), theirs = new Map<string, number>(list(raw?.cards).map(c => [c?.id, Number(c?.m) || 0])), owed = new Set(list(raw?.dirty)), n = e.newValue ? Number(raw?.n) || 0 : b.n;
   if (n >= b.n) { b.n = n; for (const k of [...b.cards.keys()]) if (!theirs.has(k) && !b.dirty.has(k)) b.cards.delete(k); }
-  for (const [k, m] of theirs) if (m >= (b.cards.get(k)?.m ?? 0)) { if (owed.has(k)) b.dirty.add(k); else b.dirty.delete(k); } fill(b, raw?.cards); subs.forEach(f => f());
+  for (const [k, m] of theirs) if (m >= (b.cards.get(k)?.m ?? 0)) { if (owed.has(k)) b.dirty.add(k); else b.dirty.delete(k); } fill(b, raw?.cards); dig(b, raw?.gone); subs.forEach(f => f());
 });
 hooks.shut = id => { all.delete(id); clearTimeout(timers.get(id)); };
 // artifact：帳本是另外一份文件。兩邊逐張比，留改得晚的；這台比較新的再寫回去

@@ -17,7 +17,7 @@ import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
 import { canSearch, config, hosted, isHome } from './config.ts';
 import { openDB, sick, type DB } from './db.ts';
-import { ALL, dry, heft, makeGate, makeLimit, netOf, refund, spend, tally } from './gate.ts';
+import { ALL, dry, makeGate, makeLimit, netOf, OVER, refund, spend, take, tally } from './gate.ts';
 import { privacyPage, termsPage } from './legal.ts';
 import { canMail, nobody, sendLogin, whyNot } from './mail.ts';
 import { counted, getModel, listModels, pickModel } from './model.ts';
@@ -130,7 +130,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
       // 剛寄過就不用再寄，信箱裡那封還能用。換一台裝置登入多半是這樣
       const wait = often('to:' + email, 1, 30); if (wait) return c.json({ wait });
       // 同一個地方來要的另外算：不認識的人拿他的信箱一直要，用掉的是自己的份，他本人還登得進來
-      const day = ['day:' + email, `day:${email} ${ipOf(c)}`]; if (often(day[1], 10, 86400) || often(day[0], 50, 86400)) return c.json({ error: '今天寄太多次了，明天再來' }, 429);
+      const day = ['day:' + email, `day:${email} ${ipOf(c)}`]; if (often(day[1], 10, 86400) || often(day[0], 50, 86400)) { often.undo('to:' + email); return c.json({ error: '今天寄太多次了，明天再來' }, 429); } // 這次沒寄，不能讓他本人接著來要的時候以為剛寄過
       // 拿一堆假信箱來灌，寄信的額度用光，老客人也收不到登入信。所以新的人另外算，不佔到他們的
       if (!had && config.dailySignups && often('new', config.dailySignups, 86400)) { often.undo('to:' + email); return c.json({ error: '今天新加入的人太多了，明天再來' }, 429); }
       const t = auth.tickets.give(email), at = linkable(c);
@@ -172,8 +172,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.post('/api/chat', bodyLimit({ maxSize: 1024 * 1024, onError: c => c.json({ error: '太長了，AI 讀不完。分幾次送。' }, 413) }), async c => {
     // 只收 JSON：瀏覽器跨站送 JSON 會先被擋，別的網站就不能偷用你的模型
     if (!c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: '只收 application/json' }, 415);
-    const ok = await allowed(c); if (!ok) return login(c); const by = tag(ok.me, c); if (often('ask:' + by, 60, 60, heft(c.req.raw.headers))) return c.json({ error: '送太快了，等一分鐘再送。' }, 429);
-    const b = (await c.req.json().catch(() => null)) as { messages?: Msg[]; trip?: Trip; model?: string; id?: string; run?: string; money?: unknown } | null;
+    const ok = await allowed(c); if (!ok) return login(c); const by = tag(ok.me, c), sent = await take(c.req, n => often('ask:' + by, 60, 60, n)); if (sent === OVER) return c.json({ error: '送太快了，等一分鐘再送。' }, 429);
+    const b = sent as { messages?: Msg[]; trip?: Trip; model?: string; id?: string; run?: string; money?: unknown } | null;
     if (!b || !Array.isArray(b.messages) || !b.messages.length || !b.messages.every(m => Array.isArray(m?.parts) && m.parts.every(p => typeof p?.type === 'string' && (p.type !== 'text' || typeof p.text === 'string')))) return c.json({ error: '格式不對' }, 400);
     // 手機沒收到回應會再送一次，同一個代號就接著收，不要寫兩份
     const mine = ok.me?.id ?? '', named = /^[\w-]{16,64}$/.test(b.run ?? ''), had = named && runs.get(b.run!, mine); if (had) return runs.listen(had);

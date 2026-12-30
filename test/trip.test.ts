@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { asChat, both, slim, textOf, type Msg } from '../shared/chat.ts';
+import { asChat, both, fold, slim, textOf, type Msg } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
@@ -133,6 +133,10 @@ test('一天的 JSON 壞了一角：把還完整的撿回來，不會多出怪�
 test('兩台的對話合在一起：那邊的在前，這邊多的接在後面，同一句用這邊的', () => {
   const m = (id: string, text = id): Msg => ({ id, role: 'user', parts: [{ type: 'text', text }] }), ids = (ms: Msg[]) => ms.map(x => x.id + ':' + textOf(x)).join();
   assert.equal(ids(both([m('a'), m('b')], [m('a', '改過'), m('c')])), 'a:改過,b:b,c:c'); assert.equal(ids(both([], [m('a')])), 'a:a'); assert.equal(ids(both([m('a')], [])), 'a:a');
+});
+test('照畫面上的對話存：這台存著、畫面還沒有的那幾句留著，按「再試一次」換掉的回答不留', () => {
+  const m = (id: string): Msg => ({ id, role: id[0] === 'q' ? 'user' : 'assistant', parts: [{ type: 'text', text: id }] }), all = (s: string) => s.split(' ').filter(Boolean).map(m), ids = (had: string, mine: string) => fold(all(had), all(mine)).map(x => x.id).join(' ');
+  for (const [had, mine, want] of [['q1 a1', 'q1 a1 q2 a2', 'q1 a1 q2 a2'], ['q1 a1 q2 a2', 'q1 a1 q3 a3', 'q1 a1 q2 a2 q3 a3'], ['q1 a1 q2 a2', 'q1 a1 q2 a9', 'q1 a1 q2 a9'], ['q1 a1 q2', 'q1 a1', 'q1 a1 q2'], ['', 'q1', 'q1'], ['q1 a1', '', 'q1 a1']]) assert.equal(ids(had, mine), want, `${had}｜${mine}`);
 });
 test('匯入的對話：認得的才收，檔案亂改也不會讓畫面壞掉', () => {
   const said = [{ id: 'x', role: 'user', parts: [{ type: 'text', text: '去台南' }] }, { role: 'assistant', parts: [{ type: 'text', text: '好了。' }, { type: 'data-did', data: '第 2 天' }, { type: 'data-ask', data: ['when', 'toString', 3] }, { type: 'data-doubt', data: ['甲店', 1] }, { type: 'source-url', url: 'https://a.b/c', title: '標題' }, { type: 'source-url', url: 'javascript:alert(1)' }, { type: 'tool-x' }] }];

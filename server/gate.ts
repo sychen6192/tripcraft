@@ -1,4 +1,5 @@
 // 自己架的模型多半一次只能服務一個人。後面的排隊，並且告訴他前面還有幾個；每人每天的次數上限也在這裡。
+import type { HonoRequest } from 'hono';
 import { todayISO } from '../shared/trip.ts';
 import type { DB } from './db.ts';
 
@@ -39,14 +40,21 @@ export function dry(db: DB, total: number, tokens: number, day = todayISO()): bo
 export function refund(db: DB, who: string, day: string) { for (const x of [who, ALL]) db.prepare('update used set n=n-1 where who=? and day=? and n>0').run(x, day); }
 /** 用掉多少 token。雲端模型照這個收錢 */
 export function tally(db: DB, who: string, day: string, read: number, wrote: number) { for (const x of [who, ALL]) db.prepare('update used set read=read+?, wrote=wrote+? where who=? and day=?').run(read, wrote, x, day); }
-/** 一戶的 IPv6 是一整段，換個尾巴又是一個新的，所以只看前半段；IPv4 照原樣 */
+/** 一戶的 IPv6 是一整段，常常有兩百多個 /64，換個尾巴、換一段又是一個新的，所以只看前 56 位；IPv4 照原樣 */
 export function netOf(ip: string): string {
   const v4 = /(?:^|:)(\d+(?:\.\d+){3})$/.exec(ip)?.[1]; if (v4 || !ip.includes(':')) return v4 ?? ip;
   const [a, b] = ip.split('%')[0].split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : [], gap = b === undefined ? 0 : 8 - head.length - tail.length;
-  return [...head, ...Array<string>(Math.max(0, gap)).fill('0'), ...tail].slice(0, 4).map(x => (parseInt(x, 16) || 0).toString(16)).join(':') + '::';
+  return [...head, ...Array<string>(Math.max(0, gap)).fill('0'), ...tail].slice(0, 4).map((x, i) => ((parseInt(x, 16) || 0) & (i === 3 ? 0xff00 : 0xffff)).toString(16)).join(':') + '::';
 }
-/** 送來的東西有多重：五萬個位元組算一次，分段送、看不出多大的當成最重的。拆開一份 1 MB 的垃圾要幾十毫秒，只數次數的話，幾個人一直送就能把主機佔滿 */
-export const heft = (h: Headers) => Math.max(1, Math.ceil(Number(h.get('content-length') ?? (h.has('transfer-encoding') ? 3e6 : 0)) / 50_000) || 1);
+/** 送來的東西有多重：五萬個字算一次。拆開一份 1 MB 的垃圾要幾十毫秒，只數次數的話，幾個人一直送就能把主機佔滿 */
+export const heft = (size: number) => Math.max(1, Math.ceil(size / 50_000) || 1);
+/** 送太多了 */
+export const OVER = Symbol('送太多了');
+/** 收下送來的 JSON，讀不成就是 null。count 記幾次，回大於 0 就是太多了。沒說多大的（有的反向代理會拿掉那一行）先算一次，收完再照真的補：一律當成最重的，用那種代理的人一分鐘只講得了一句話 */
+export async function take(r: HonoRequest, count: (n: number) => number): Promise<unknown> {
+  const said = r.header('content-length'); if (count(heft(Number(said)))) return OVER; const text = await r.text().catch(() => ''), rest = said === undefined ? heft(text.length) - 1 : 0;
+  if (rest && count(rest)) return OVER; try { return JSON.parse(text); } catch { return null; }
+}
 /** 一段時間（秒）內最多幾次。還可以就回 0 並記 n 次，超過就回還要等幾秒。記太多了就忘掉最久沒來的，不能整批忘掉 */
 export function makeLimit(room = 20_000) {
   const all = new Map<string, number[]>();

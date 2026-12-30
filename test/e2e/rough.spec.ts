@@ -164,6 +164,11 @@ test('這台存不下：匯入、記帳都講清楚，不會說存好了', async
   await put(p, trip); await expect(p.locator('.toast')).toHaveText('打開了，但這台裝置存不下'); await expect(p.locator('.banner')).toHaveText(full); await fresh(p); await expect(p.locator('.banner')).toHaveText(full); await p.evaluate(() => { (window as any).full = false; }); await list(p).first().click(); await tab(p, '記帳'); await spend(p, 100, '車票'); await expect(p.locator('.banner')).toHaveCount(0);
   await p.evaluate(() => { (window as any).full = true; }); await spend(p, 200, '午餐'); await expect(p.locator('.banner')).toHaveText(full); await c.close();
 });
+test('這台存不下的那份只在這一頁裡：開了第二個分頁也不會不見，有空間了連對話一起存好', async ({ browser }) => {
+  const { c, p } = await device(browser); await p.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if ((window as any).full !== false && /^tpw:trip:/.test(k)) throw new DOMException('滿了', 'QuotaExceededError'); set.call(this, k, v); }; }); await p.reload(); await plan(p); await idle(p); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9);
+  const q = await c.newPage(); await quiet(q); await q.goto(HOME); await expect(q.locator('.home')).toBeVisible(); await new Promise(ok => setTimeout(ok, 500)); await expect(cards(p)).toHaveCount(9); await expect(p.locator('.home')).toHaveCount(0);
+  await p.evaluate(() => { (window as any).full = false; }); await tab(p, '記帳'); await spend(p, 100, '車票'); await expect(p.locator('.banner')).toHaveCount(0); await q.reload(); await list(q).click(); await tab(q, '行程'); await expect(cards(q)).toHaveCount(9); await tab(q, '對話'); await expect(q.locator('.log .user').first()).toContainText('台南'); await c.close();
+});
 test('畫面整個壞掉：給一條路回來，代號跟主機記的是同一個；送出去的沒有行程內容', async ({ browser }) => {
   const { c, p } = await ready(browser); await p.evaluate(() => { const real = Array.prototype.filter; Array.prototype.filter = function (...a: any) { if (/\/assets\//.test(new Error().stack!)) throw new TypeError('壞在 "台南 3 天 2 夜"'); return real.apply(this, a) as any; }; });
   // 旁邊在跑的也會跟著壞、也會回報，所以照畫面上的代號去找是哪一筆

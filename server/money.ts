@@ -4,7 +4,7 @@ import { capId, clean, cleanGone, used, type Gone, type Row, type Who } from '..
 import { together, type DB } from './db.ts';
 
 interface Line { id: string; n: number; user: string; mine: number; shown: number; m: number; data: string | null }
-/** 一本帳最多幾筆。刪掉的只剩代號，另外算 */
+/** 一本帳大家的最多幾筆，每個人只給自己看的再各這麼多：混在一起算的話，旅伴記一堆自己的，別人看不到也刪不掉，就再也記不進去。刪掉的只剩代號，最多也留這麼多 */
 const MAX = 3000, SKEW = 60_000, OVER = new Error('滿了');
 
 const called = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 20) || '朋友';
@@ -12,7 +12,7 @@ const called = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 20) |
 export function makeMoney(db: DB) {
   const q = (sql: string) => db.prepare(sql);
   const s = {
-    n: q('select money from trip where id=?'), bump: q('update trip set money=? where id=?'), one: q('select * from money where trip=? and id=?'), since: q('select * from money where trip=? and n>? order by n'), many: q('select count(*) n from money where trip=? and n>?'), count: q('select count(*) n, count(data) live from money where trip=?'), bare: q('delete from money where trip=?1 and data is null and id not in (select id from money where trip=?1 and data is null order by n desc limit ?2)'),
+    n: q('select money from trip where id=?'), bump: q('update trip set money=? where id=?'), one: q('select * from money where trip=? and id=?'), since: q('select * from money where trip=? and n>? order by n'), many: q('select count(*) n from money where trip=? and n>?'), count: q('select count(*)-count(data) husks, count(data) filter (where mine=0) ours, count(data) filter (where mine=1 and user=?2) own from money where trip=?1'), bare: q('delete from money where trip=?1 and data is null and id not in (select id from money where trip=?1 and data is null order by n desc limit ?2)'),
     put: q('insert into money (trip, id, n, user, mine, shown, m, data) values (?,?,?,?,?,?,?,?) on conflict do update set n=excluded.n, user=excluded.user, mine=excluded.mine, shown=excluded.shown, m=excluded.m, data=excluded.data'),
   };
   const version = (trip: string) => Number(s.n.get(trip)?.money ?? 0), one = (trip: string, id: string) => s.one.get(trip, id) as unknown as Line | undefined;
@@ -21,30 +21,30 @@ export function makeMoney(db: DB) {
   const write = (trip: string, f: (put: (l: Omit<Line, 'n'>) => void) => void) => together(db, () => { const was = version(trip); let hit = false; f(l => { hit = true; s.put.run(trip, l.id, was + 1, l.user, l.mine, l.shown, l.m, l.data); }); if (hit) s.bump.run(was + 1, trip); return { was, n: was + (hit ? 1 : 0) }; });
   return {
     version,
-    /** 他手上是第 since 版，給他之後變過的。別人自己的帳一個字都不給；本來是大家的、後來改成自己的，就當作刪掉了 */
     /** 之後變過的有幾筆 */
     count: (trip: string, since: number) => Number(s.many.get(trip, since)!.n),
-    pull(trip: string, user: string, since = 0): { n: number; rows: (Row | Gone)[] } {
-      const rows = (s.since.all(trip, since) as unknown as Line[]).flatMap((l): (Row | Gone)[] => {
-        const see = !l.mine || l.user === user, gone = since && (see || l.shown) ? [{ id: l.id, gone: true as const, m: l.m }] : [];
+    /** 他手上是第 since 版，給他之後變過的。別人自己的帳一個字都不給；本來是大家的、後來改成自己的，就當作刪掉了 */
+    pull(trip: string, user: string, since = 0, /** 這幾張不管他看過沒有都要講 */ also: string[] = []): { n: number; rows: (Row | Gone)[] } {
+      const news = s.since.all(trip, since) as unknown as Line[], got = new Set(news.map(l => l.id)), late = new Set(also), rows = [...[...late].flatMap(id => (got.has(id) ? [] : one(trip, id) ?? [])), ...news].flatMap((l): (Row | Gone)[] => {
+        const see = !l.mine || l.user === user, gone = (since || late.has(l.id)) && (see || l.shown) ? [{ id: l.id, gone: true as const, m: l.m }] : [];
         return see && l.data ? [JSON.parse(l.data) as Row] : gone;
       });
       return { n: version(trip), rows };
     },
-    /** 收下送來的。放不下就整批不收，回 null：悄悄丟掉的話，他會以為記好了。name 是他帳號現在的名字：開著沒關的舊畫面送來的是改名之前的 */
-    push(trip: string, user: string, raw: unknown[], name = '') {
-      const live = () => Number(s.count.get(trip)!.live), had = live();
-      try { return write(trip, put => {
+    /** 收下送來的。late 是主機這張比較新、沒收的那幾張。放不下就整批不收，回 null：悄悄丟掉的話，他會以為記好了。room 是他還有沒有空間。name 是他帳號現在的名字：開著沒關的舊畫面送來的是改名之前的 */
+    push(trip: string, user: string, raw: unknown[], name = '', room = true) {
+      const live = () => s.count.get(trip, user) as { husks: number; ours: number; own: number }, had = live(), late: string[] = [];
+      try { return { late, ...write(trip, put => {
         for (const x of raw) {
           const sent = clean(x), row = name && sent?.k === 'who' && sent.id === user ? { ...sent, name: called(name) } : sent, gone = row ? null : cleanGone(x), id = (row ?? gone)?.id; if (!id) continue;
-          const old = one(trip, id), m = Math.min((row ?? gone)!.m ?? 0, Date.now() + SKEW); if (old ? old.m > m || (old.mine && old.user !== user) : gone) continue;
+          const old = one(trip, id), m = Math.min((row ?? gone)!.m ?? 0, Date.now() + SKEW); if (old && (old.m > m || (old.mine && old.user !== user))) { late.push(id); continue; } if (!old && gone && !room) continue; // 不認得的也記著刪掉了：主機還原過的話，是它忘了，別台還會再送來
           // 一張卡片一種東西，不能換；匯率、預算的代號是固定的，別種不能佔走，預算只能是自己的
           if (row && ((old?.data && (JSON.parse(old.data) as Row).k !== row.k) || (row.k === 'cap' ? id !== capId(user) : row.k !== 'rate' && /^(cap|rate):/.test(id)))) continue;
-          const mine = row ? Number('mine' in row && !!row.mine) : old!.mine;
+          const mine = row ? Number('mine' in row && !!row.mine) : old?.mine ?? 0;
           put({ id, user: mine ? user : old?.user ?? user, mine, shown: Number(!!old?.shown || !mine), m, data: row ? JSON.stringify({ ...row, m }) : null });
         }
-        const now = s.count.get(trip)!; if (Number(now.live) > Math.max(MAX, had)) throw OVER; if (Number(now.n) > 2 * MAX) s.bare.run(trip, MAX);
-      }); } catch (e) { if (e === OVER) return null; throw e; }
+        const now = live(); if (now.ours > Math.max(MAX, had.ours) || now.own > Math.max(MAX, had.own)) throw OVER; if (now.husks > MAX + 500) s.bare.run(trip, MAX);
+      }) }; } catch (e) { if (e === OVER) return null; throw e; }
     },
     /** 有帳號的人自動在分帳名單裡，不用一個個加 */
     seat(trip: string, who: { id: string; name: string }[], back = '') {

@@ -49,6 +49,16 @@ test('存進去就太大的，改小、刪掉還是可以', async () => {
   const me = await signUp('舊明'), t = applyOp(null, { reset: true, value: big(40, 60, 100) })!.trip; await call(me, 'PUT', '/api/trips/was-big', { trip: { days: [{ theme: 'a', slots: [] }] } }); db.prepare('update trip set data=? where id=?').run(JSON.stringify(t), 'was-big'); assert.ok(JSON.stringify(t).length > 300_000);
   assert.equal((await call(me, 'POST', '/api/trips/was-big/ops', { base: 1, ops: [{ remove: 'day', n: 1 }] })).status, 200); assert.equal((await call(me, 'POST', '/api/trips/was-big/ops', { base: 2, ops: [{ insert: 'day', n: 1, value: t.days[0] }, { insert: 'day', n: 1, value: t.days[0] }] })).status, 413);
 });
+test('以前存得下的大行程：復原、整份換掉、換回之前的樣子，都還做得到；再變大就不收', async () => {
+  const me = await signUp('舊明'), t = applyOp(null, { reset: true, value: big(40, 60, 100) })!.trip, put = async (op: object) => (await call(me, 'POST', '/api/trips/old-big/ops', { base: 1, ops: [op] })).status; await call(me, 'PUT', '/api/trips/old-big', { trip: { days: [{ theme: 'a', slots: [] }] } }); db.prepare('update trip set data=? where id=?').run(JSON.stringify(t), 'old-big'); assert.ok(JSON.stringify(t).length > 300_000);
+  assert.equal(await put({ reset: true, value: { ...t, title: 'b' }, on: sum(t) }), 200); assert.equal(await put({ reset: true, value: { ...t, title: 'c' } }), 200); assert.equal(await put({ reset: true, value: { ...t, title: 'c'.repeat(60) } }), 413); assert.equal((await call(me, 'GET', '/api/trips/old-big')).json.trip.title, 'c');
+});
+test('旅伴一站一站拿掉，每次都不到一半：他動手之前的那一份有留', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const { ming, mei, url } = await pair('slow-wash'), now = async () => (await call(ming, 'GET', url)).json as { rev: number; trip: Trip }, send = async (who: Me, i: number, f: (s: any[]) => any[]) => { const { rev, trip } = await now(), op = { set: 'day', n: i + 1, value: { ...trip.days[i], slots: f(trip.days[i].slots) } } as Op; act(trip, op); assert.equal((await call(who, 'POST', url + '/ops', { base: rev, ops: [op] })).status, 200); };
+  for (let i = 0; i < 6; i++) { await send(ming, i % 3, s => [...s, { name: '我查了很久的店' + i, period: 'evening', time: '20:00' }]); t.mock.timers.tick(60_000); }
+  for (let i = 0; i < 3; i++) while ((await now()).trip.days[i].slots.length) { await send(mei, i, s => s.slice(0, -1)); t.mock.timers.tick(5000); }
+  const { list } = (await call(ming, 'GET', url + '/past')).json, all = await Promise.all(list.map(async (x: any) => JSON.stringify((await call(ming, 'GET', `${url}/past/${x.at}`)).json.trip).split('我查了很久的店').length - 1)); assert.ok(all.includes(6), JSON.stringify([list, all]));
+});
 test('旅伴洗不掉：亂改幾十次、假裝是同一輪 AI、用復原清空，他動手之前的那一份都還在', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const { ming, mei, url } = await pair('wash-one'); let k = 0;
   const now = async () => (await call(ming, 'GET', url)).json as { rev: number; trip: Trip }, send = async (who: Me, op: object) => { const x = await call(who, 'POST', url + '/ops', { base: (await now()).rev, ops: [op] }); assert.equal(x.status, 200, x.text); t.mock.timers.tick(200); return x.json; };
@@ -75,6 +85,16 @@ test('帳本：刪掉的不佔位子；滿了講出來、整批都不收；卡�
   const mine = await rows(ming); assert.equal(mine.find(r => r.id === ming.id)?.k, 'who', '名字的卡片不能變成別的'); for (const id of ['rate:JPY', 'cap:x', 'cap:' + ming.id]) assert.ok(![...mine, ...(await rows(mei))].some(r => r.id === id), id);
   await push(ming, [{ k: 'cap', id: 'cap:' + ming.id, amt: 5000, mine: true, m: 1 }, { k: 'rate', id: 'rate:JPY', cur: 'JPY', rate: 0.2, date: '2027-01-01', m: 1 }]); assert.deepEqual((await rows(ming)).filter(r => /^(cap|rate):/.test(r.id)).map(r => r.k).sort(), ['cap', 'rate']);
 });
+test('旅伴只給自己看的帳記再多，也塞不滿大家那一本：別人看不到，也沒辦法幫他刪', async () => {
+  const { ming, mei, url } = await pair('book-two'), cost = (id: string, by: string, more = {}) => ({ k: 'cost', id, name: '晚餐', amt: 100, cur: 'TWD', date: '2027-01-01', by, to: [by], m: 1, ...more }), push = async (who: Me, rows: object[]) => (await call(who, 'POST', url + '/money', { rows })).status, add = db.prepare('insert into money (trip, id, n, user, mine, shown, m, data) values (?,?,1,?,1,0,1,?)');
+  for (let i = 0; i < 3000; i++) add.run('book-two', 'hers' + i, mei.id, JSON.stringify(cost('hers' + i, mei.id, { mine: true }))); assert.equal(await push(ming, [cost('coffee', ming.id)]), 200); assert.equal(await push(ming, [cost('secret', ming.id, { mine: true })]), 200);
+  assert.equal(await push(mei, [cost('hers-more', mei.id, { mine: true })]), 413, '她自己的滿了'); assert.equal(await push(mei, [cost('ours', mei.id)]), 200, '大家的還記得進去'); assert.equal(await push(mei, [cost('hers1', mei.id, { mine: true, amt: 5 })]), 200);
+});
+test('記了又刪、刪了又記：留下的空殼也算空間，不會越積越多，每次存檔都要數半天', async () => {
+  const { ming, url } = await pair('husk-one'), add = db.prepare('insert into money (trip, id, n, user, mine, shown, m, data) values (?,?,1,?,0,1,1,null)'), cost = (id: string) => ({ k: 'cost', id, name: '晚餐', amt: 100, cur: 'TWD', date: '2027-01-01', by: ming.id, to: [ming.id], m: 1 }), push = (rows: object[]) => call(ming, 'POST', url + '/money', { rows });
+  assert.equal((await push([cost('first')])).status, 200); db.exec('begin'); for (let i = 0; i < 53_000; i++) add.run('husk-one', 'husk' + i, ming.id); db.exec('commit'); const over = await push([cost('second')]); assert.equal(over.status, 413); assert.match(over.json.error, /存滿了/);
+  assert.equal((await push(Array.from({ length: 400 }, (_, i) => ({ id: 'none' + i, gone: true, m: 9 })))).status, 200); assert.equal(db.prepare("select count(*) n from money where id like 'none%'").get()!.n, 0, '滿了就不再幫忙記不認得的，不然空間還是會被塞爆'); assert.equal((await push([{ id: 'first', gone: true, m: 9 }])).status, 200, '滿了還是能刪'); assert.equal((await push([{ id: 'first', gone: true, m: 10 }])).status, 200);
+});
 test('開著不收的分頁：堆太多就斷掉；改很大的只講有新的，不把內容塞給每個人', async () => {
   const { ming, mei, url } = await pair('live-one', big(20, 20, 200)), open = async (who: Me) => { const r = await raw(who, 'GET', url + '/live?cid=x' + ++n); let text = '', over = false; const reader = r.body!.getReader(), go = (async () => { const d = new TextDecoder(); for (;;) { const x = await reader.read().catch(() => ({ done: true, value: undefined })); if (x.done) break; text += d.decode(x.value); } over = true; })(); return { get text() { return text; }, get over() { return over; }, stop: () => reader.cancel().then(() => go) }; };
   const a = await open(mei); await call(ming, 'POST', url + '/ops', { base: 1, ops: Array.from({ length: 10 }, (_, i) => ({ set: 'day', n: i + 1, value: { theme: '新的', slots: Array.from({ length: 50 }, (_, k) => slot(k, 200)) } })) }); await wait(50); const ops = /event: ops\ndata: (.*)/.exec(a.text)?.[1]; assert.equal(JSON.parse(ops!).ops, null); assert.ok(a.text.length < 5000); await a.stop();
@@ -97,6 +117,8 @@ test('一直讀很大的、同一個人開很多分頁：照大小算次數，�
   await call(me, 'PUT', url, { trip: big2 }); assert.equal((await call(me, 'PUT', url + '/chat', { messages: talk })).status, 200); const n = await times(me, url, 100); assert.ok(n > 5 && n < 40, String(n)); await call(you, 'PUT', '/api/trips/read-two', { trip: sample() }); assert.equal(await times(you, '/api/trips/read-two', 200), 200);
   const book = await signUp('帳明'), at2 = '/api/trips/read-book'; await call(book, 'PUT', at2, { trip: sample() }); const add = db.prepare('insert into money (trip, id, n, user, mine, shown, m, data) values (?,?,1,?,0,1,1,?)'); for (let i = 0; i < 2900; i++) add.run('read-book', 'old' + i, book.id, JSON.stringify({ id: 'old' + i, m: 1, k: 'cost', name: '晚餐', amt: 100, cur: 'TWD', date: '2027-01-01', by: book.id, to: [book.id] })); db.prepare("update trip set money=1 where id='read-book'").run();
   const all = await times(book, at2 + '/money', 100); assert.ok(all > 5 && all < 40, String(all));
+  // 對話合在一起也要整份讀、整份回，送來的再小都一樣
+  const chat = await signUp('合明'), at3 = '/api/trips/read-chat/chat'; await call(chat, 'PUT', '/api/trips/read-chat', { trip: sample() }); await call(chat, 'PUT', at3, { messages: talk }); let ok = 0; while (ok < 200 && (await call(chat, 'PUT', at3, { messages: [talk[0]], seen: 0 })).status === 200) ok++; assert.ok(ok > 5 && ok < 100, String(ok));
 });
 test('很多人共用一個位址（手機網路、活動現場）：一個接一個登入都進得來；一直要信又不登入的才擋', async () => {
   const at2 = '10.5.5.5', join = async (i: number) => { const email = `cafe${i}@example.com`; if ((await call(null, 'POST', '/api/login', { email }, at2)).status !== 200) return false; return (await raw(null, 'POST', '/api/auth/mail-in', { email, code: box.last(email)!.code }, at2)).status === 200; };
@@ -105,6 +127,8 @@ test('很多人共用一個位址（手機網路、活動現場）：一個接�
 test('不認識的人拿別人的信箱一直要登入信：用掉的是自己的份，他本人照樣收得到', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const me = await signUp('信明'), ask = (ip: string) => call(null, 'POST', '/api/login', { email: me.email }, ip); let ok = 0;
   for (let i = 0; i < 25; i++) { t.mock.timers.tick(31_000); if ((await ask('10.9.9.9')).status === 200) ok++; } assert.equal(ok, 10); t.mock.timers.tick(31_000); assert.equal((await ask('10.8.8.8')).status, 200, '本人在別的地方，還是收得到');
+  // 一戶人家的 IPv6 有兩百多段，換著用還是同一戶。被擋掉的那次沒寄信，不能讓本人以為剛寄過
+  for (let i = 0; i < 60; i++) { t.mock.timers.tick(31_000); await ask(`2001:b011:1:2${(i % 100) + 10}::5`); } t.mock.timers.tick(31_000); assert.equal((await ask('2001:b011:1:2ff::5')).status, 429); const had = box.all.length, mine = await ask('10.8.8.9'); assert.equal(mine.status, 200); assert.equal(box.all.length, had + 1, '真的寄了一封新的');
 });
 test('客人用不了，監控看得到：登入信連續三封寄不出去、AI 連續三次沒寫出東西、今天的額度用完；好了自己變回來', async () => {
   const { config } = await import('../server/config.ts'), all = async (path = '/healthz/all') => { const r = await raw(null, 'GET', path); return `${r.status} ${await r.text()}`; }, mail = (i: number) => call(null, 'POST', '/api/login', { email: `pulse${i}@example.com` }, '10.7.7.' + i), me = await signUp('小監');

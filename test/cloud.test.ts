@@ -80,6 +80,14 @@ test('對話：兩台同時都在聊就合在一起，不會蓋掉；送壞的�
   for (const bad of [{}, { messages: 'x' }, { messages: null, seen: c.at }]) assert.equal((await put(bad)).status, 400); assert.equal(await ids(), 'a:改過,b:b,c:c');
   assert.equal((await put({ messages: [say('z')] })).status, 200); assert.equal(await ids(), 'z:z', '改版前就開著的頁面不會說它看過哪一版，照舊換掉');
 });
+test('對話超過六十則以後，兩台都在聊：新講的接在後面，主機早就丟掉的舊話不會又跑回來，別台聊的也不會被擠掉', async () => {
+  const ming = await signUp('小明'), url = '/api/trips/long-talk', run = (who: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: who + (i + 1), role: 'user', parts: [{ type: 'text', text: who }] })), put = async (messages: object[], seen: number) => (await call(ming, 'PUT', url + '/chat', { messages: messages.slice(-60), seen })).json, ids = async () => (await call(ming, 'GET', url)).json.messages.map((m: any) => m.id) as string[]; await call(ming, 'PUT', url, { trip: sample() });
+  for (const [more, left] of [[10, 10], [60, 58]]) {
+    const old = run('舊', 60), { at } = await put(old, 9e15); await put([...old, ...run('手機', more)], at); const x = await put([...old, ...run('電腦', 2)], at), now = await ids();
+    assert.equal(now.length, 60); assert.deepEqual(now.slice(-left - 2), [...run('手機', more).slice(-left).map(m => m.id), '電腦1', '電腦2']); assert.deepEqual(x.messages.map((m: any) => m.id), now);
+  }
+  await put(run('這台', 4), 9e15); await put(run('那台', 4), 0); assert.deepEqual(await ids(), [...run('這台', 4), ...run('那台', 4)].map(m => m.id), '一開始就各聊各的，都留');
+});
 test('旁邊的分頁換人登入了，它還不知道：不能拿新的那個人的身分去改、去刪', async () => {
   const ming = await signUp('小明'), mei = await signUp('小美'), id = async (w: Who) => (await call(w, 'GET', '/api/me')).json.user.id as string, [m, e] = [await id(ming), await id(mei)]; await call(ming, 'PUT', '/api/trips/not-hers', { trip: sample() });
   for (const [how, path, body] of [['DELETE', '', undefined], ['POST', '/ops', { base: 1, ops: [{ set: 'title', value: '改' }] }], ['PUT', '/chat', { messages: [] }], ['GET', '/live?me=' + e, undefined]] as const) { const r = await call(ming, how, '/api/trips/not-hers' + path, body, path.includes('me=') ? {} : { 'x-me': e }); assert.equal(r.status, 401, how + path); }

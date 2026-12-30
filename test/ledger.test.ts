@@ -31,6 +31,15 @@ async function pair(trip: string) {
 }
 const names = (rows: Row[]) => rows.map(r => (r.k === 'cost' ? r.name : r.k === 'who' ? '@' + r.name : r.k)).sort();
 
+test('主機不認得的也記著刪掉了：從備份還原之後，還沒聽到的那台再送來也不會活過來', async () => {
+  const { ming, mei, url } = await pair('led-back'), t = Date.now(); await call(ming, 'POST', url, { rows: [{ id: 'later', gone: true, m: t }] }); await call(mei, 'POST', url, { rows: [cost('later', mei.id, [mei.id], { name: '備份之後才記的', m: t - 5 })] });
+  assert.deepEqual(names((await call(ming, 'GET', url)).json.rows).filter(x => x[0] !== '@'), []); await call(mei, 'POST', url, { rows: [cost('later', mei.id, [mei.id], { name: '又記一次', m: t + 5 })] }); assert.deepEqual(names((await call(ming, 'GET', url)).json.rows).filter(x => x[0] !== '@'), ['又記一次']);
+});
+test('送來的比主機這張舊、沒收：把主機這張一起回給他，不然他以為存好了，兩邊一直不一樣', async () => {
+  const { ming, mei, url } = await pair('led-old'), t = Date.now(), put = (me: Me, rows: unknown[], since = 0) => call(me, 'POST', url, { since, rows }).then(r => r.json as { n: number; rows: any[] });
+  await put(ming, [cost('a', ming.id, [ming.id, mei.id], { name: '晚餐', m: t }), cost('b', ming.id, [ming.id, mei.id], { name: '門票', m: t }), cost('p', ming.id, [ming.id], { name: '禮物', mine: true, m: t })]); await put(ming, [{ id: 'a', gone: true, m: t + 9 }, cost('b', ming.id, [ming.id, mei.id], { name: '門票改過', m: t + 9 })]);
+  const { n } = (await call(mei, 'GET', url)).json, r = await put(mei, [cost('a', ming.id, [ming.id, mei.id], { name: '晚餐', m: t }), cost('b', ming.id, [ming.id, mei.id], { name: '門票', m: t }), cost('p', mei.id, [mei.id], { name: '亂猜的代號', m: t + 99 })], n); assert.deepEqual(r.rows.map(x => x.name ?? [x.id, x.gone]), [['a', true], '門票改過']); assert.equal(r.n, n);
+});
 test('帳本：共編的人自動在名單裡；自己的帳別人看不到，也改不到；分享頁沒有帳', async () => {
   const { ming, mei, url } = await pair('led-one'); assert.deepEqual(names((await call(ming, 'GET', url)).json.rows), ['@小明', '@小美']);
   const w = (await call(ming, 'POST', url, { since: 0, rows: [cost('c1', ming.id, [ming.id, mei.id], { name: '燒肉' }), cost('c2', ming.id, [ming.id], { name: '秘密禮物', mine: true }), { k: 'cap', id: 'cap:' + ming.id, amt: 23456, mine: true, m: 1 }, { junk: 1 }] })).json; assert.deepEqual(names(w.rows), ['@小明', '@小美', 'cap', '燒肉', '秘密禮物']);

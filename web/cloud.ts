@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { both, type Msg } from '../shared/chat.ts';
 import { flat } from '../shared/merge.ts';
-import { applyOp, type Edit, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, sum, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { hooks, ls, MONEY_KEY, newId, newKey, PAGE_KEY, store, stow, type Rec } from './store.ts';
 
 export interface Person { id: string; name: string; image?: string | null; role?: 'owner' | 'edit' }
@@ -78,8 +78,12 @@ export const whose = async (token: string) => (await api<{ email: string }>('who
 /** 用信裡的連結或數字登入。本來登入的是另一個人的話，先把他還沒存的送出去、從這台收走，兩個人的行程才不會混在一起 */
 export async function enter(o: { token: string } | { email: string; code: string }) { if (state.me) { await owing(); await leave(); } await api('auth/mail-in', 'POST', o); turn++; ls.del(BYE); sent.clear(); await hello(state.conf); }
 export async function rename(name: string) { await api('me', 'POST', { name }); await hello(state.conf); }
-// 在別的分頁按了登入信的連結、或換了帳號，這一頁也跟著換；在那邊登出，這邊的行程也收掉。過期的不收，那是還要接著用的
-addEventListener('storage', e => { if (e.key !== ME) return; turn++; const now = e.newValue ? kept() : null, late = !!saved(WAS); if (state.conf && (now ? now.id !== state.me?.id : state.me && late)) { if (now) shift(state.me ?? state.was, now); void hello(state.conf); } else if (!e.newValue && state.me && !late) out(); });
+// 在別的分頁按了登入信的連結、或換了帳號，這一頁也跟著換；在那邊登出，這邊的行程也收掉。過期的不收，那是還要接著用的。
+// 要看現在存的是誰，不能看事件帶來的：睡著的分頁醒來才收到「登出了」，那時候可能已經換人登入，照著做會把新的人登出、東西清掉。換好就馬上記著是誰，不然 hello 會以為上一個人還在，再收一次，收到的是新的人的
+addEventListener('storage', e => {
+  if (e.key !== ME) return; turn++; const now = kept(), late = !!saved(WAS); if (!now && state.me && !late) return out(); if (!state.conf || (now ? now.id === state.me?.id : !state.me)) return;
+  if (now) { shift(state.me ?? state.was, now); set({ me: now, was: null, lapsed: false }); } void hello(state.conf);
+});
 export async function social(provider: 'google' | 'line', invite: string) { if (ls.get(BYE)) await bye(); if (invite) code(invite); const q = new URLSearchParams(location.search); q.delete('error'); q.delete('error_description'); const back = location.pathname + (q.size ? '?' + q : ''), r = await api<{ url: string }>('auth/sign-in/social', 'POST', { provider, callbackURL: back, errorCallbackURL: back }); ls.del(BYE); location.href = r.url; }
 /** 刪帳號。主機那邊刪完，這台裝置上的也一起收掉 */
 export async function erase() { await api('me', 'DELETE'); store.sweep(); dead().forEach(id => undead(id)); await leave(); }
@@ -119,9 +123,9 @@ const behind = () => !!state.me && (dead().length > 0 || store.all().some(r => !
 const nudge = () => { clearTimeout(retry); if (navigator.onLine && behind()) retry = window.setTimeout(() => { if (behind()) void pull().catch(() => {}); }, state.full ? 60_000 : 20_000); };
 /** 回傳這次新傳上去幾份。換人了要重新對，不能等前一個人的 */
 export function pull(): Promise<number> { const who = state.me?.id ?? ''; if (pulling?.who === who) return pulling.run; const now: typeof pulling = (pulling = { who, run: sync().finally(() => { if (pulling === now) pulling = null; nudge(); }) }); return now.run; }
-/** 很多份的話，主機分幾次給。got 是前面幾次拿到的：這台沒有收下的也算，不然會一直拿到同一批 */
-async function sync(got: Record<string, readonly [number, number]> = {}, turns = 25): Promise<number> {
-  const me = state.me?.id; if (!me) return 0; const mine = store.all(), open = Live.open;
+/** 很多份的話，主機分幾次給。got 是前面幾次拿到的：這台沒有收下的也算，不然會一直拿到同一批。moved 是主機換過資料庫（從備份還原），這次對雲端才發現的 */
+async function sync(got: Record<string, readonly [number, number]> = {}, turns = 25, moved = false): Promise<number> {
+  const me = state.me?.id; if (!me) return 0; const mine = store.all();
   /** 等主機的時候登出、換人了：晚到的回應不能再寫進這台 */
   const on = <T,>(x: Promise<T>) => x.finally(() => { if (state.me?.id !== me) throw new Failed('', 0); }), /** 這次的先放著，做下一件。沒連上就都不用試了 */ skip = (e: Failed) => { if (e.status === 0) throw e; };
   // 還沒刪成的先刪。同一個代號後來又存了新的，就不能再刪
@@ -133,31 +137,33 @@ async function sync(got: Record<string, readonly [number, number]> = {}, turns =
   }
   const known = Object.fromEntries(store.all().filter(r => r.rev).map(r => [r.id, [r.rev!, r.chatAt ?? 0] as const])), was = new Set(store.all().map(r => r.id)), last = ls.get(ERA);
   const { list, recs, lost, back, era, more } = await on(api<{ list: { id: string; role: 'owner' | 'edit'; by: string; others: number; /** 帳本第幾版。舊版的主機不會給 */ money?: number }[]; recs: Full[]; /** 主機忘了的 */ lost?: string[]; /** 這台的比主機新 */ back?: string[]; era?: number; /** 還有沒給完的 */ more?: boolean }>('trips/sync', 'POST', { known: { ...known, ...got } }));
-  const have = new Map(list.map(x => [x.id, x])), dying = new Set(dead()), fresh = new Map(recs.map(x => [x.id, x])); let up = 0;
+  if (last && era && String(era) !== last) moved = true; const have = new Map(list.map(x => [x.id, x])), dying = new Set(dead()), fresh = new Map(recs.map(x => [x.id, x])); let up = 0;
   // 主機沒有的：它忘了的留著，不然就是在別的裝置刪掉了、或被移出共編
   for (const r of store.all()) if (r.rev && known[r.id] && !have.has(r.id)) { if (last && lost?.includes(r.id)) revive(r); else store.drop(r.id); }
-  for (const r of store.all()) if (!r.rev && r.trip?.days.length && !r.run && r.id !== open?.id) await on(create(r)).then(() => up++, e => { skip(e); if (hopeless(e)) refused.add(r.id); });
+  for (const r of store.all()) if (!r.rev && r.trip?.days.length && !r.run && r.id !== Live.open?.id) await on(create(r)).then(() => { up++; fresh.delete(r.id); /* 剛才拿到的那份是傳之前的，不要再換回去 */ }, e => { skip(e); if (hopeless(e)) refused.add(r.id); });
   // 問的時候還在、現在不在了：等回應的時候刪掉的，不要又放回來
   for (const m of list) if (!dying.has(m.id) && (store.get(m.id) || !was.has(m.id))) {
-    const f = fresh.get(m.id), old = store.get(m.id), late = !!old?.trip && back?.includes(m.id), /** 對話也是這台的比較新 */ quiet = !!f && !!old && f.chatAt < (known[m.id]?.[1] ?? 0), who = { role: m.role, by: m.by, others: m.others, ...((quiet || old?.owe) && { owe: true }) };
+    const f = fresh.get(m.id), old = store.get(m.id), late = !!old?.trip && back?.includes(m.id), at = known[m.id]?.[1] ?? 0, /** 對話也是這台的比較新。還原過的話，主機那份就算比較新也不一定有這台的：同一個人的別台可能先聊了，合在一起才不會少 */ quiet = !!f && !!old && (f.chatAt < at || (f.chatAt > at && (late || moved) && old.messages.length > 0)), who = { role: m.role, by: m.by, others: m.others, ...((quiet || old?.owe) && { owe: true }) };
     if (f && !late && !held(m.id) && f.rev >= (old?.rev ?? 0)) store.put({ ...full(f), ...who, ...(old?.run && { run: old.run }), ...(old && (old.run || who.owe) && { messages: old.messages, chips: old.chips, chatAt: old.chatAt }), ...(old?.pending?.length && left(f, old.pending)) }); else if (old) store.put({ ...old, ...who });
     // 開著的由 Live 自己補，正在寫的由收的那個分頁補
     if (late && !old!.run && !held(m.id)) { const now = { ...old!, ...who, pending: mend(old!) }; store.put(now); await on(send(now)).catch(skip); }
     if (quiet) await on(talk(m.id)).catch(skip);
   }
-  if (open) {
+  const open = Live.open; if (open) { // 現在開著的：重新整理的時候，這一輪出發得比打開那一頁還早
     const f = fresh.get(open.id), r = store.get(open.id);
-    if (f && r && !r.owe && f.chatAt > (r.chatAt ?? 0) && open.talked(f.messages, f.chips)) store.put({ ...r, chatAt: f.chatAt, messages: f.messages, chips: f.chips });
+    if (f && r?.rev && !r.owe && f.chatAt > (r.chatAt ?? 0) && open.talked(f.messages, f.chips)) store.put({ ...r, chatAt: f.chatAt, messages: f.messages, chips: f.chips });
     if (open.rev && !r) open.end(); else if (r?.rev && !open.rev) await open.join(r); else if (f && open.rev) await open.refresh(); else if (r && !open.rev && !r.run) { await open.saved(r); if (open.rev) up++; }
     open.back();
   }
   if (era && String(era) !== last) { if (last) books.redo(); ls.set(ERA, String(era)); }
-  if (more && turns) return up + (await sync({ ...got, ...Object.fromEntries(recs.map(x => [x.id, [x.rev, x.chatAt] as const])) }, turns - 1)); await books.sync(new Map(list.map(x => [x.id, x.money ?? 0]))); return up;
+  if (more && turns) return up + (await sync({ ...got, ...Object.fromEntries(recs.map(x => [x.id, [x.rev, x.chatAt] as const])) }, turns - 1, moved)); await books.sync(new Map(list.map(x => [x.id, x.money ?? 0]))); return up;
 }
+/** 另外留一份變成自己的，還沒上過雲端。also 是跟著這一份分開存的那幾樣，要不要一起 */
+function twin(r: Rec, also: string[]) { const { rev, chatAt, role, by, others, pending, took, owe, seen, gave, ...own } = r, id = newId(); for (const k of also) { const v = ls.get(k + r.id); if (v) stow(k + id, v); } store.put({ ...own, id }); }
 /** 主機忘了的那一份，當作還沒傳過：自己的重新傳。別人的不知道他還有沒有，留一份變成自己的 */
 function revive(r: Rec) {
   const { rev, chatAt, role, by, others, pending, took, ...own } = r, open = [...Live.on].find(l => l.id === r.id); if (role !== 'edit') { store.put({ ...own, seen: rev }); open?.blank(true); return; }
-  const id = newId(); for (const k of [PAGE_KEY, MONEY_KEY]) { const v = ls.get(k + r.id); if (v) stow(k + id, v); } store.put({ ...own, id }); if (open) open.end('主機上找不到這份了，幫你留了一份'); else store.drop(r.id);
+  twin(r, [PAGE_KEY, MONEY_KEY]); if (open) open.end('主機上找不到這份了，幫你留了一份'); else store.drop(r.id);
 }
 const talking = new Map<string, Promise<void>>();
 /** 把還沒存的對話存上去。seen 是這台看過的那一版：別台後來也聊了，主機會合在一起還回來 */
@@ -194,7 +200,7 @@ async function send(r: Rec) {
     const pending = x.back ? mend(now) : less(now.pending, ops); store.put(now = { ...now, pending, ...(!x.back && x.rev >= now.rev! && { rev: x.rev, took: recent([...(x.took ?? now.took ?? []), ...ops.map(o => o.k)]), ...(x.trip && left(x as Whole, pending)) }) });
   }
 }
-/** 傳上去的是哪一份：版號、行程。other 是旁邊的分頁先傳好了 */
+/** 傳上去的是哪一份：版號、行程。other 是接著用別的那份：旁邊的分頁先傳好了，或別台已經接著改過 */
 interface Up { rev: number; trip: Trip | null; other?: boolean }
 const making = new Map<string, Promise<Up>>();
 /** 開著行程的時候登入，「對一次雲端」和開著的那份會同時想上傳：只傳一次，兩邊拿同一個結果。正在寫的不要傳：由收的那個分頁寫完再傳，不然半成品會先上去 */
@@ -203,17 +209,19 @@ function create(r: Rec): Promise<Up> { const now = making.get(r.id) ?? upload(r)
 const alone = <T,>(id: string, f: () => Promise<T>): Promise<T> => (navigator.locks ? (navigator.locks.request('tpw-up-' + id, { signal: AbortSignal.timeout?.(15_000) }, f) as Promise<T>).catch(e => { if (e instanceof DOMException) return f(); throw e; }) : f());
 const upload = (r: Rec): Promise<Up> => alone(r.id, async () => {
   const me = state.me?.id; await erasing.get(r.id); if (dead().includes(r.id)) await wipe(r.id); // 上次刪的還沒刪成：先刪完。之後才補刪的話，刪到的是這一份
-  const had = store.up(r.id); if (had) return { rev: had.rev!, trip: had.trip, other: true }; const seen = store.get(r.id)?.seen;
+  const had = store.up(r.id); if (had) return { rev: had.rev!, trip: had.trip, other: true }; const was = store.get(r.id), seen = was?.seen, gave = was?.gave, is = sum(r.trip!); let theirs: Full | null = null; if (was) store.put({ ...was, gave: gave && gave !== is ? '-' : is });
   const { rev } = await api<{ rev: number }>('trips/' + r.id, 'PUT', { trip: r.trip, seen }).catch(async e => {
     // 主機忘了的那份，別台已經補回去了：當作沒被忘過，下次對的時候再比誰新
     if (e.status !== 409) throw e; if (seen) return { rev: seen };
-    // 上次其實傳成功了，只是回應掉在路上：接著用那一份，把這台現在的樣子蓋上去
-    const f = await api<Full>('trips/' + r.id); if (r.trip && flat(f.trip) === flat(r.trip)) return { rev: f.rev }; return api<{ rev: number }>(`trips/${r.id}/ops`, 'POST', { base: f.rev, cid, ops: [edit({ reset: true, value: r.trip })] });
-  }); const old = store.get(r.id), up = { rev, trip: r.trip }; if (state.me?.id !== me) return up; if (!old) { void wipe(r.id).catch(() => {}); return up; } // 傳到一半登出了，或被刪掉了
-  store.put({ ...old, rev, seen: undefined, chatAt: 0, owe: old.messages.length > 0 || undefined, role: 'owner', by: '', others: 0, pending: old.trip === r.trip ? undefined : [edit({ reset: true, value: old.trip })] }); /* 傳的時候又改了，記著整份再送一次；開著的話 Live 會換成自己記的那幾個 */ await talk(r.id).catch(() => {}); await books.created(r.id).catch(() => {}); return up;
+    // 上次其實傳成功了，只是回應掉在路上：接著用那一份，把這台現在的樣子蓋上去。別台已經接著改過的不能蓋：這台傳完沒再動，就用那邊的；兩邊都動過，分不出先後，這台的另外留一份
+    const f = await api<Full>('trips/' + r.id), now = store.get(r.id) ?? r; if (flat(f.trip) === flat(r.trip!)) return { rev: f.rev };
+    if (f.took?.length) { if (now.run) throw new Failed('', 0); /* AI 剛好在寫：寫完再說 */ theirs = f; const open = [...Live.on].find(l => l.id === r.id); if (gave === sum(now.trip!)) open?.swap(f); else { twin(now, [PAGE_KEY]); open?.end('別台也改過這份，這台改的另外留了一份', true); } return f; }
+    return api<{ rev: number }>(`trips/${r.id}/ops`, 'POST', { base: f.rev, cid, ops: [edit({ reset: true, value: r.trip })] });
+  }) as { rev: number }, f = theirs as Full | null, old = store.get(r.id), up: Up = { rev, trip: f?.trip ?? r.trip, other: !!f }; if (state.me?.id !== me) return up; if (!old) { void wipe(r.id).catch(() => {}); return up; } // 傳到一半登出了，或被刪掉了
+  store.put({ ...old, rev, seen: undefined, gave: undefined, chatAt: 0, owe: old.messages.length > 0 || undefined, role: 'owner', by: '', others: 0, ...(f ? { trip: f.trip, took: recent(f.took), pending: undefined } : { pending: old.trip === r.trip ? undefined : [edit({ reset: true, value: old.trip })] }) }); /* 傳的時候又改了，記著整份再送一次；開著的話 Live 會換成自己記的那幾個 */ await talk(r.id).catch(() => {}); await books.created(r.id).catch(() => {}); return up;
 });
 
-export interface Hear { /** 行程換了樣子：別人改的，或旁邊的分頁改的。知道是誰才有 by */ trip(t: Trip, by: string): void; /** 自己在別台裝置上聊的。AI 還在寫，畫面換不了就回 false */ chat(m: Msg[], chips: string[]): boolean; people(p: Person[]): void; busy(name: string): void; gone(why?: string): void; /** 別人記了帳 */ money(by: string, rows: unknown[]): void }
+export interface Hear { /** 行程換了樣子：別人改的，或旁邊的分頁改的。知道是誰才有 by */ trip(t: Trip, by: string): void; /** 自己在別台裝置上聊的。AI 還在寫，畫面換不了就回 false */ chat(m: Msg[], chips: string[]): boolean; people(p: Person[]): void; busy(name: string): void; /** 不能再開著了。stay：存在這台的那份留著，不是刪掉 */ gone(why?: string, stay?: boolean): void; /** 別人記了帳 */ money(by: string, rows: unknown[]): void }
 /** 主機廣播的一版。ops 是空的：只知道有新的，內容要去拿 */
 interface News { rev: number; ops: Edit[] | null; by: string }
 /** 開著的那一份：自己的修改馬上生效、背景送出；別人的修改進來就疊在底下，再把還沒送出的重套一次 */
@@ -245,15 +253,17 @@ export class Live {
   talked(m: Msg[], chips: string[]) { return !this.over && this.on.chat(m, chips); }
   /** 復原到「還沒有行程」：雲端那份也刪了，之後再排就是新的一份。again 是主機忘了這一份，行程留著，要重新傳 */
   blank(again = false) { this.base = again ? this.now : null; this.rev = 0; this.baked = 0; this.pending = []; this.es?.close(); this.es = null; }
-  /** 這一頁不能再開著了 */
-  end(why?: string) { if (!this.over) this.on.gone(why); }
+  /** 第一次上傳其實成功了，別台又接著改過：當場換成那一份。等對話、帳本都存好才換的話，這中間改的會跟兩邊都對不上 */
+  swap(f: Full) { const was = flat(this.now); this.rev = f.rev; this.base = f.trip; this.pending = []; this.baked = 0; this.known = new Set(f.took); this.show(was); }
+  /** 這一頁不能再開著了。stay：這個代號接著給別的那份用，手上沒送的都不要送 */
+  end(why?: string, stay = false) { if (this.over) return; if (stay) this.pending = []; this.on.gone(why, stay); }
   /** 一輪結束存檔。第一次就在雲端開一份；對話是各人自己的，另外存 */
   async saved(rec: Rec): Promise<void> {
     if (!state.me || !rec.trip?.days.length) return;
     try {
       if (!this.rev) {
         if (this.making) return; this.making = true; this.base = rec.trip; this.pending = []; /* 上次沒傳成時記的，都在 rec.trip 裡了。再套一次的話，加的那天會變成兩天 */ let up: Up; try { up = await create(rec); } finally { this.making = false; }
-        const now = store.get(this.id); if (up.other) { const more = this.pending; if (now) await this.join(now); return this.adopt(more); }
+        const now = store.get(this.id); if (this.rev) return this.listen(); if (up.other) { const more = this.pending, was = flat(this.now); if (now) await this.join(now); this.show(was); return this.adopt(more); }
         this.rev = up.rev; if (now?.trip && up.trip !== rec.trip) this.pending = [edit({ reset: true, value: now.trip })]; // 傳上去的是更早的那份，整份蓋過去
         if (!this.over) this.keep(); this.listen(); void this.flush();
       }
