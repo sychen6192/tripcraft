@@ -136,7 +136,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
       const t = auth.tickets.give(email), at = linkable(c);
       // 不說的話，管理的人只會覺得信壞了
       if (!at) console.warn(`[mail] 這封登入信只有數字，沒有連結：不能確定 ${new URL(seenAt(c)).host} 是不是你的網址。在 .env 填 PUBLIC_URL=https://你的網址，再重新啟動`);
-      try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); beat('mail', true); } catch (e) { ['to:' + email, ...day].forEach(often.undo); if (!had) often.undo('new'); if (nobody(e)) return c.json({ error: '這個信箱收不到信，看一下有沒有打錯' }, 400); beat('mail', false); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
+      try { await sendLogin(email, t.code, at && `${at}/${guest ? `?join=${join}` : ''}#in=${t.token}`); beat('mail', true); } catch (e) { ['to:' + email, ...day].forEach(often.undo); if (!had) often.undo('new'); if (nobody(e)) { console.warn('[mail] 對方說沒有這個信箱：' + whyNot(e)); return c.json({ error: '這個信箱收不到信，看一下有沒有打錯' }, 400); } beat('mail', false); console.error('[mail]', whyNot(e)); return c.json({ error: '信寄不出去，等一下再試' }, 502); }
       return c.json({ wait: 30 });
     });
     // 登入連結是誰的，畫面問過再登入。不問的話，有人把「他自己的」登入連結傳給你，按下去就變成他的帳號，之後排的行程都存到他那邊

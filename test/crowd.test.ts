@@ -42,7 +42,9 @@ test('很大的行程：一次改兩百個還算得完，一直改就請他等�
   assert.equal((await call(me, 'PUT', url, { trip: big(40, 60, 200) })).status, 413, '太大的不收'); assert.equal((await call(me, 'PUT', url, { trip: big(40, 45) })).status, 200);
   assert.ok((await ms(() => call(me, 'POST', url + '/ops', { base: 1, ops }))) < 4000); assert.equal((await call(me, 'POST', url + '/ops', { base: 1, ops })).status, 429, '大的一個算好幾個');
   const you = await signUp('小小'), at2 = '/api/trips/tiny-one'; await call(you, 'PUT', at2, { trip: small }); const stale = Array.from({ length: 199 }, () => ({ reset: true, value: small, on: 'x' }));
-  for (const [what, body] of [['先塞超大的再復原兩百次', { base: 1, ops: [{ reset: true, value: big(40, 60, 1000) }, ...stale] }], ['超長的欄位名', { base: 1, ops: [{ set: 'day', n: 1, value: { slots: [{ ['k'.repeat(900_000)]: 1 }] } }] }]] as const) assert.ok((await ms(() => call(you, 'POST', at2 + '/ops', body))) < 1000, what);
+  for (const [what, body] of [['先塞超大的再復原兩百次', { base: 1, ops: [{ reset: true, value: big(40, 60, 1000) }, ...stale] }], ['每塞一天就夾一個對不上的復原', { base: 1, ops: big(36, 70, 900).days.flatMap(value => [{ insert: 'day', n: 1, value }, stale[0]]) }], ['超長的欄位名', { base: 1, ops: [{ set: 'day', n: 1, value: { slots: [{ ['k'.repeat(900_000)]: 1 }] } }] }]] as const) assert.ok((await ms(() => call(you, 'POST', at2 + '/ops', body))) < 1000, what);
+  // 存著的很小，送來的很大：中間套的都是大的，要照大的算次數
+  const he = await signUp('小大'), at3 = '/api/trips/tiny-two', swell = { base: 1, ops: [{ reset: true, value: big(40, 45) }, ...ops.slice(0, 198), { reset: true, value: small }] }; await call(he, 'PUT', at3, { trip: small }); assert.equal((await call(he, 'POST', at3 + '/ops', swell)).status, 200); assert.equal((await call(he, 'POST', at3 + '/ops', swell)).status, 429);
   for (let i = 0; i < 3; i++) assert.equal((await call(await signUp('路人' + i), 'POST', '/api/trips/sync', { known: {} })).status, 200);
 });
 test('存進去就太大的，改小、刪掉還是可以', async () => {
@@ -58,6 +60,12 @@ test('旅伴一站一站拿掉，每次都不到一半：他動手之前的那�
   for (let i = 0; i < 6; i++) { await send(ming, i % 3, s => [...s, { name: '我查了很久的店' + i, period: 'evening', time: '20:00' }]); t.mock.timers.tick(60_000); }
   for (let i = 0; i < 3; i++) while ((await now()).trip.days[i].slots.length) { await send(mei, i, s => s.slice(0, -1)); t.mock.timers.tick(5000); }
   const { list } = (await call(ming, 'GET', url + '/past')).json, all = await Promise.all(list.map(async (x: any) => JSON.stringify((await call(ming, 'GET', `${url}/past/${x.at}`)).json.trip).split('我查了很久的店').length - 1)); assert.ok(all.includes(6), JSON.stringify([list, all]));
+});
+test('兩個人輪流改，十分鐘內旅伴又一站一站拿掉：換他動手之前的那一份有留；自己接著自己改的不用每次都留', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const { ming, mei, url } = await pair('turn-wash'), now = async () => (await call(ming, 'GET', url)).json as { rev: number; trip: Trip }, mine = '我查了很久的店', send = async (who: Me, i: number, f: (s: any[]) => any[]) => { const { rev, trip } = await now(), op = { set: 'day', n: i + 1, value: { ...trip.days[i], slots: f(trip.days[i].slots) } } as Op; act(trip, op); assert.equal((await call(who, 'POST', url + '/ops', { base: rev, ops: [op] })).status, 200); t.mock.timers.tick(20_000); };
+  const add = (name: string) => (s: any[]) => [...s, { name, period: 'evening', time: '20:00' }], count = (t: Trip) => JSON.stringify(t).split(mine).length - 1; await send(ming, 0, s => s.slice(0, -1)); await send(mei, 1, add('她隨手加的')); for (let i = 0; i < 5; i++) await send(ming, i % 3, add(mine + i)); assert.equal(count((await now()).trip), 5);
+  for (let i = 0; i < 3; i++) while ((await now()).trip.days[i].slots.some(s => s.name!.startsWith(mine))) await send(mei, i, s => s.toSpliced(s.findLastIndex(y => y.name.startsWith(mine)), 1));
+  const { list } = (await call(ming, 'GET', url + '/past')).json, all = await Promise.all(list.map(async (x: any) => count((await call(ming, 'GET', `${url}/past/${x.at}`)).json.trip))); assert.ok(all.includes(5), JSON.stringify([list, all])); assert.equal(all.length, 3, '他動手之前一份、她第一次動手之前一份、她第二次動手之前一份');
 });
 test('旅伴洗不掉：亂改幾十次、假裝是同一輪 AI、用復原清空，他動手之前的那一份都還在', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); const { ming, mei, url } = await pair('wash-one'); let k = 0;
@@ -132,9 +140,11 @@ test('不認識的人拿別人的信箱一直要登入信：用掉的是自己�
 });
 test('客人用不了，監控看得到：登入信連續三封寄不出去、AI 連續三次沒寫出東西、今天的額度用完；好了自己變回來', async () => {
   const { config } = await import('../server/config.ts'), all = async (path = '/healthz/all') => { const r = await raw(null, 'GET', path); return `${r.status} ${await r.text()}`; }, mail = (i: number) => call(null, 'POST', '/api/login', { email: `pulse${i}@example.com` }, '10.7.7.' + i), me = await signUp('小監');
-  const ask = (script: Step[] = []) => { llm.script = script; return call(me, 'POST', '/api/chat', { messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() }); }, quiet = async (f: () => Promise<void>) => { const { error } = console; console.error = () => {}; try { await f(); } finally { console.error = error; } };
+  const ask = (script: Step[] = []) => { llm.script = script; return call(me, 'POST', '/api/chat', { messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '嗨' }] }], trip: sample() }); }, said: string[] = [], quiet = async (f: () => Promise<void>) => { const { error, warn } = console; console.error = () => {}; console.warn = (...x) => { if (!/只有數字/.test(x[0])) said.push(x.join(' ')); }; try { await f(); } finally { Object.assign(console, { error, warn }); } };
   await quiet(async () => {
     assert.equal(await all(), '200 ok'); box.nobody = true; for (const i of [1, 2, 3]) { const r = await mail(i); assert.equal(r.status, 400); assert.match(r.json.error, /看一下有沒有打錯/); } box.nobody = false; assert.equal(await all(), '200 ok', '他的信箱打錯，不是我們壞了');
+    assert.equal(said.length, 3); for (const x of said) { assert.match(x, /5\.1\.1/, '還是記一行：每個人都這樣的話，就不是他們打錯'); assert.doesNotMatch(x, /pulse/); }
+    box.say = '450 4.1.8 <trip@example.com>: Sender address rejected: Domain not found'; for (const i of [11, 12, 13]) { assert.equal(await all(), '200 ok'); assert.equal((await mail(i)).status, 502, '寄信的網域壞了，不能說是他打錯'); } box.say = ''; assert.equal(await all(), '503 bad: mail'); assert.equal((await mail(14)).status, 200); assert.equal(await all(), '200 ok');
     box.locked = true; for (const i of [4, 5, 6]) { assert.equal(await all(), '200 ok'); assert.equal((await mail(i)).status, 502); } box.locked = false; assert.equal(await all(), '503 bad: mail'); assert.equal(await all('/healthz'), '200 ok', '重開救不了它'); assert.equal((await mail(7)).status, 200); assert.equal(await all(), '200 ok');
     for (let i = 0; i < 3; i++) { assert.equal(await all(), '200 ok'); await ask([{ status: 401, text: 'Invalid API key' }]); } assert.equal(await all(), '503 bad: ai'); await ask(); assert.equal(await all(), '200 ok');
     config.dailyTotal = 1; assert.equal(await all(), '503 bad: quota'); config.dailyTotal = 0; assert.equal(await all(), '200 ok');

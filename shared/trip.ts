@@ -17,7 +17,7 @@ export type Op =
   | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was }
   | { insert: 'day'; n: number; value: unknown }
   | { remove: 'day'; n: number; was?: Was }
-  | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown; /** 復原才有：按下去那一刻的行程（sum）。別人又改過就不算數，不然會把他改的一起退掉 */ on?: string; /** 主機從備份還原過，這台看過更新的第幾版 */ seen?: number; /** 裡面已經有哪幾個修改 */ has?: string[] }
+  | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown; /** 復原才有：按下去那一刻的行程（sum）。別人又改過就不算數，不然會把他改的一起退掉 */ on?: string; /** 主機從備份還原過，這台看過更新的第幾版 */ seen?: number; /** 裡面已經有哪幾個修改 */ has?: string[]; /** 還沒送的也算在裡面了，是哪幾個。它們會跟在後面送來 */ with?: string[] }
   | { chips: string[] }
   | { /** 不是改行程：使用者在講帳，把原話轉給 money-talk.ts */ ledger: string };
 /** 要送上雲端的修改。k 是它的代號：回應掉在路上再送一次、兩個分頁都送，主機照代號認，同一個只套一次 */

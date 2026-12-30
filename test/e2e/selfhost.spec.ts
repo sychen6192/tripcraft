@@ -28,6 +28,11 @@ test('行程頁：頁內連結、勾選、打卡、地圖篩選都能用，重�
   await again(page); await page.locator('.home .open', { hasText: '台南 3 天 2 夜' }).first().click(); await tab(page, '行程');
   await expect(page.locator('#todo input').first()).toBeChecked(); await expect(page.locator('#day-2 .day__progress')).toHaveText('已打卡 1／3'); expect(errors).toEqual([]);
 });
+test('兩個分頁開著同一份，各自打勾：後勾的不會把先勾的蓋掉', async ({ page }) => {
+  await plan(page); await idle(page); await tab(page, '行程'); const q = await page.context().newPage(), errors = await quiet(q), box = (p: Page, n: number) => p.locator('#todo input').nth(n); await q.goto(page.url()); await tab(q, '行程'); await expect(box(q, 0)).not.toBeChecked();
+  await box(page, 0).check(); await page.locator('#day-2 .done-btn').first().click(); await box(q, 1).check(); await q.locator('#day-1 .done-btn').first().click(); await box(page, 0).uncheck(); await box(page, 2).check();
+  for (const p of [page, q]) { await p.reload(); await tab(p, '行程'); for (const [n, on] of [false, true, true].entries()) await expect(box(p, n)).toBeChecked({ checked: on }); for (const d of [1, 2]) await expect(p.locator(`#day-${d} .day__progress`)).toHaveText('已打卡 1／3'); } expect(errors).toEqual([]); await q.close();
+});
 test('指定某一站、復原、停止', async ({ page }) => {
   await plan(page); await idle(page); await tab(page, '行程');
   await page.locator('.stop').getByRole('button', { name: '請 AI 改' }).nth(3).click(); await expect(page.locator('.pick')).toContainText('第 2 天的「安平古堡」');

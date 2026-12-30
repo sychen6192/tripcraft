@@ -59,7 +59,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   const [behind, setBehind] = useState<(Open & { id: string })[]>([]);
   const [draft, setDraft] = useState(open ? '' : resume.draft ?? ''), [focusKey, setFocus] = useState(0), [acct, setAcct] = useState(false), [wide, setWide] = useState(media.matches), [small, setSmall] = useState(phone.matches), [toast, setToast] = useState<{ n: number; text: string; undo?: () => void } | null>(null);
   const [conf, setConf] = useState<Conf | null>(null), [down, setDown] = useState(false), [model, setModel] = useState(ls.get('tpw:model') ?? ''), [canWeb, setCanWeb] = useState(false), [web, setWeb] = useState(ls.get('tpw:web') !== '0'), [canSave, setCanSave] = useState(false);
-  const { me, ready, conf: met, lapsed, full, was, aside } = useCloud(), { cloud: synced, loaded, stuck } = useStore(), [ask, setAsk] = useState<{ why?: string; invite?: string; bad?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
+  const { me, ready, conf: met, lapsed, full, was, aside, missed } = useCloud(), { cloud: synced, loaded, stuck } = useStore(), [ask, setAsk] = useState<{ why?: string; invite?: string; bad?: string } | null>(null), [offline, setOffline] = useState(!__ARTIFACT__ && !navigator.onLine), [away, setAway] = useState(false);
   const session = useRef<Session | null>(null), file = useRef<HTMLInputElement>(null), snap = useRef<Spot>({ draft: '' }), /** 最近一張還沒答完的問答卡，按上一頁離開了，按下一頁還回得來 */ card = useRef<Spot | null>(null), stay = (s: Spot) => { snap.current = s; spot.set(s); if (s.ask) card.current = s; else if (s.id && s.id === card.current?.id) card.current = null; };
 
   /** 跟主機打招呼：有哪些模型、我是誰。連不到（多半是 Tailscale 沒開）就先用這台裝置上有的 */
@@ -110,8 +110,8 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   }, [ready, me, met, again, knock]);
   useEffect(() => { if (!open) stay({ draft }); }, [open, draft]);
   const renew = () => setAsk(a => a ?? { why: '登入過期了，再登入一次，新的修改才存得上去。' }); useEffect(() => { if (lapsed) renew(); }, [lapsed]);
-  // 登出了：打到一半的、問到一半的也是他的，不留給下一個人看
-  const who = useRef(me); useEffect(() => { const gone = who.current && !me && !was; who.current = me; if (gone) { card.current = null; setDraft(''); } }, [me]);
+  // 登出、換人了：打到一半的、問到一半的也是他的，不留給下一個人看
+  const who = useRef((cloud.likely ?? was)?.id); useEffect(() => { const id = (me ?? cloud.likely ?? was)?.id, gone = who.current && who.current !== id; who.current = id; if (gone) { card.current = null; setDraft(''); } }, [me, was]);
 
   /** 正開著的那一份。剛離開的那份收掉之前可能又登記一次，所以要對代號，不然點回同一份會以為已經開著 */
   const now = useRef(open); now.current = open; const here = () => (now.current && session.current?.key === now.current.key ? session.current : null), at = () => here()?.id ?? now.current?.rec.id ?? '';
@@ -129,10 +129,10 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
   useEffect(() => { if (open) { seek.current = ''; where.open(open.rec.id); } else if (!seek.current) where.home(); }, [open]);
   /** 網址上寫的那份這台沒有：等雲端對過再找一次，還沒登入的先請他登入 */
   async function look() {
-    const id = seek.current; if (!id || !ready || arrive.join || arrive.copy) return; if (!find(id) && cloud.me) await pull().catch(() => {}); if (seek.current !== id) return;
-    const r = find(id); if (r) return show(r); if (cloud.conf && !cloud.me) return setAsk(a => a ?? { why: '登入才看得到這份行程。' }); seek.current = ''; where.home(); say('找不到這份行程，可能已經刪掉了');
+    const id = seek.current; if (!id || !ready || arrive.join || arrive.copy) return; let bad = ''; if (!find(id) && cloud.me) await pull().catch(e => { bad = e.message; }); if (seek.current !== id) return;
+    const r = find(id); if (r) return show(r); if (cloud.conf && !cloud.me) return setAsk(a => a ?? { why: '登入才看得到這份行程。' }); if (bad) return say(bad); /* 沒問到，不知道還在不在：問到了會再找一次 */ seek.current = ''; where.home(); say('找不到這份行程，可能已經刪掉了');
   }
-  useEffect(() => { void look(); }, [ready, me, met]);
+  useEffect(() => { void look(); }, [ready, me, met, missed]);
   // 換頁之後原本按的那顆已經不在了，焦點移到新的這一頁；電腦上剛送出第一句的話，留在輸入框可以接著打
   useEffect(() => { if (first.current) { first.current = false; return; } if (document.activeElement && document.activeElement !== document.body) return; document.querySelector<HTMLElement>(open?.first && matchMedia('(pointer:fine)').matches ? '#msg' : 'h1')?.focus({ preventScroll: true }); }, [open?.key]);
   /** 加入別人邀的那份講過話了。登入那邊晚一步才好的話，「已登入」不要蓋掉它 */
@@ -173,7 +173,7 @@ export function App({ resume: hot }: { /** artifact 換新版時帶過來的 */ 
         <main className="app" data-mode="home"><section className="chat" aria-label="開始排行程">
           {offline || away ? <div className="banner">{offline ? '沒有網路' : `連不到主機${tailnet ? '，看一下 Tailscale 有沒有連上' : ''}`}。行程照樣能看、能改。</div> : down && <div className="banner">AI 連不上，行程照樣能看、能改。{!conf?.hosted && '在主機上跑 npm run doctor 看得到原因。'}</div>}
           {warn}
-          <Home reach={conf?.reach} onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || was || synced ? '' : `${conf?.login ? '還沒登入，' : ''}行程只存在這台${fades ? '，一個禮拜沒打開可能會被瀏覽器清掉' : ''}`} composer={wide ? composer : undefined} />
+          <Home reach={conf?.reach} missed={!!me && missed} onAsk={t => slide('push', () => start(t))} onOpen={r => slide('push', () => show(r))} onDrop={toss} onImport={pick} onPaste={() => { setDraft(PASTE); setFocus(k => k + 1); say('貼在後面再送出'); }} note={(__ARTIFACT__ ? !loaded : !ready) || me || was || synced ? '' : `${conf?.login ? '還沒登入，' : ''}行程只存在這台${fades ? '，一個禮拜沒打開可能會被瀏覽器清掉' : ''}`} composer={wide ? composer : undefined} />
           {!wide && composer}
         </section></main></>}
     {acct && me && <Sheet title="帳號" corner onClose={() => setAcct(false)}><Account me={me} toast={say} onOut={() => setAcct(false)} /></Sheet>}

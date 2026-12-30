@@ -23,7 +23,7 @@ export function Login(p: { conf?: LoginConf | null; why?: string; invite?: strin
     <form className="form" ref={form} onSubmit={e => e.preventDefault()}>
       <p className="lead">信寄到 {to} 了，{link ? '按裡面的連結就登入' : '裡面有一組 6 位數'}。</p>
       <div><h3><label htmlFor="lg-digits">{link && '或'}輸入信裡的 6 位數</label></h3><div className="rows"><input id="lg-digits" data-first className="digits" value={digits} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" {...wrong('lg-code', bad)} /></div><Bad id="lg-code" say={bad} /></div>
-      <div className="rows"><button className="open do" type="button" disabled={busy || left > 0} onClick={() => void send(to)}><span className="t">{left ? `重寄（${left}）` : '重寄'}</span></button><button className="open do" type="button" onClick={() => { sent.clear(); setTo(''); setBad(''); }}><span className="t">換信箱</span></button></div>
+      <div><div className="rows"><button className="open do" type="button" disabled={busy || left > 0} onClick={() => void send(to)}><span className="t">{left ? `重寄（${left}）` : '重寄'}</span></button><button className="open do" type="button" onClick={() => { sent.clear(); setTo(''); setBad(''); }}><span className="t">換信箱</span></button></div><p className="hint">沒看到的話，找一下垃圾郵件。</p></div>
     </form>
   </Sheet>;
   const at = need && f.email ? 'code' : 'email';

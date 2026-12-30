@@ -69,6 +69,9 @@ export async function frail() {
     async back() { await h.stop(); for (const x of ['-wal', '-shm']) rmSync(at('tripcraft.db' + x), { force: true }); copyFileSync(at('backup/tripcraft-2026-12-01.db'), at('tripcraft.db')); h = await host(dir, port); },
   };
 }
+/** 手機會把背景的分頁凍住，別的分頁的通知先扣著，醒來才一次收到。打開頁面之前先裝 */
+export const dozy = (p: Page) => p.addInitScript(() => { const held: StorageEvent[] = []; let on = false; addEventListener('storage', e => { if (on) { e.stopImmediatePropagation(); held.push(e); } }, true); Object.assign(window, { sleep() { on = true; }, wake() { on = false; for (const { key, oldValue, newValue } of held.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); } }); });
+export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep()), wake = (p: Page) => p.evaluate(() => (window as any).wake());
 /** 各有各的位址：同一個位址一分鐘內只能登入幾次。整套跑完會用到好幾百個，只在最後一格數會變成不合法的，大家就又共用一個 */
 const spot = () => `10.${7 + (process.pid % 200)}.${++n >> 8}.${n & 255}`;
 /** LAG=300 npm run test:e2e：假裝網路慢，送出去的最多晚這麼多毫秒，回來的再晚 60 到 560，順序就會跟平常不一樣。真的沒網路的時候照樣斷 */
@@ -86,7 +89,7 @@ export async function signIn(p: Page, email: string, name = '') {
   const r = await post(p, 'auth/mail-in', { email, code: (await mail(email)).code }); if (!r.ok) throw new Error('登入不了：' + (await r.text())); const [key, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); if (name) await post(p, 'me', { name }, `${key}=${value}`);
   await p.context().addCookies([{ name: key, value, url: HOME }]); await p.reload(); await expect.poll(() => p.evaluate(() => !!localStorage['tpw:me'])).toBe(true); // 主機說了他是誰，才算登入好
 }
-export async function signUp(p: Page, name: string) { const email = `u${Date.now()}${++n}@example.com`; await post(p, 'login', { email }); await signIn(p, email, name); return email; }
+export async function signUp(p: Page, name: string) { const email = `u${Date.now()}-${process.pid}-${++n}@example.com`; /* 好幾個程序一起跑，同一毫秒開始的會撞在一起 */ await post(p, 'login', { email }); await signIn(p, email, name); return email; }
 /** 登入了、排好一份、也存上雲端了，正在看行程 */
 export const ready = async (b: Browser, at?: { width: number; height: number }) => { const a = await device(b, HOME, at), email = await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await tab(a.p, '行程'); await stored(a.p); return { ...a, email }; };
 /** 自己排：第一天拿掉這幾站 */

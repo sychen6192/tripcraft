@@ -227,6 +227,15 @@ test('主機從備份還原過：比較新的那台整份補回來，還原之�
   // 號碼亂來的灌不爆
   const h = await send(1, { reset: true, value: name('亂來的'), seen: 1e300 }); assert.ok(h.rev <= (Date.now() / 1000 + 1) * T); assert.equal((await call(ming, 'GET', url + '/past')).json.list.length, 8, '整份換掉七次，換掉前的都留著，加上第 99 版那份');
 });
+test('主機從備份還原過：兩個分頁都把同一個還沒送的「加一天」算進去、各自補一整份，還是只多一天', async () => {
+  const ming = await signUp('雙明'), url = '/api/trips/mend-two', T = 2 ** 20, name = (t: Trip, title: string): Trip => ({ ...structuredClone(t), title }), day = { insert: 'day', n: 4, value: { theme: '多一天', slots: [{ start: '09:00', name: '海邊' }] }, k: 'd1' }, more = applyOp(sample(), day as Op)!.trip;
+  const send = async (base: number, ...ops: object[]) => { const { trip } = (await call(ming, 'POST', url + '/ops', { base, cid: 'a', ops })).json; return [trip.title, trip.days.length, trip.days.filter((d: any) => d.theme === '多一天').length]; };
+  await call(ming, 'PUT', url, { trip: sample() }); db.prepare("update trip set back=rev, redo='', rev=? where id='mend-two'").run(Math.floor(Date.now() / 1000) * T); assert.deepEqual(await send(8, { reset: true, value: name(more, '第 8 版'), seen: 8, k: 'w8', with: ['d1'] }, { ...day, in: 'w8' }), ['第 8 版', 4, 1]);
+  // 旁邊的分頁看過更新的一版，手上也有同一個。整份很大的話，跟在後面的會分開送
+  assert.deepEqual(await send(12, { reset: true, value: name(more, '第 12 版'), seen: 12, k: 'w12', with: ['d1'] }), ['第 12 版', 4, 1]); assert.deepEqual(await send(12, { ...day, in: 'w12' }), ['第 12 版', 4, 1]);
+  // 又一台更新的，它沒有那一天：要疊上去，也只有一次
+  assert.deepEqual(await send(20, { reset: true, value: name(sample(), '第 20 版'), seen: 20, k: 'w20' }), ['第 20 版', 4, 1]);
+});
 test('備份：一天一份、只留最近的；資料庫重開還在；整份換掉和中途失敗', async () => {
   const { backup, era, openDB, together } = await import('../server/db.ts'), dir = mkdtempSync(join(tmpdir(), 'tc-')), d = openDB(dir), first = era(d);
   for (let i = 1; i <= 16; i++) await backup(d, dir, { day: `2026-12-${String(i).padStart(2, '0')}` }); await backup(d, dir, { day: '2026-12-16' }); const files = readdirSync(join(dir, 'backup')); assert.equal(files.length, 14); assert.equal(files.sort()[0], 'tripcraft-2026-12-03.db'); assert.match(readFileSync(join(dir, 'backup', files[0])).subarray(0, 15).toString(), /SQLite/);

@@ -129,13 +129,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     if (theirs.current === run) return; theirs.current = run; setApart(true); const { signal } = shut.current;
     void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
   };
-  const same = useRef((_talk: boolean, _theirs: Edit[]) => {}); same.current = (talk, theirs) => {
+  const same = useRef((_talk: boolean, _theirs: Edit[], _took: string[]) => {}); same.current = (talk, theirs, took) => {
     if (away.current) return; const r = store.get(id.current); if (!r) return p.onGone('這份行程在另一個分頁刪掉了'); if (run.current) return; if (r.run) wait(r.run.id);
-    const l = link.current; if (r.rev && l?.rev) { l.adopt(theirs); return void (talk && swap(r.messages, r.chips)); } if (r.rev) void l?.join(r);
+    const l = link.current; if (r.rev && l?.rev) { l.adopt(theirs, took); return void (talk && swap(r.messages, r.chips)); } if (r.rev) void l?.join(r);
     swap(r.messages, r.chips); unbook.current.clear(); setCut(false); if (JSON.stringify(r.trip) === JSON.stringify(live.current)) return; // 只是多聊了幾句，復原留著
     setTrip(r.trip); undo.current.clear(); past.current = []; setSteps(0); setDot(true);
   };
-  useEffect(() => { const off = __ARTIFACT__ ? undefined : heed((x, talk, theirs) => { if (x === id.current) same.current(talk, theirs); }); return () => { off?.(); shut.current.abort(); }; }, []);
+  useEffect(() => { const off = __ARTIFACT__ ? undefined : heed((x, talk, theirs, took) => { if (x === id.current) same.current(talk, theirs, took); }); return () => { off?.(); shut.current.abort(); }; }, []);
   const undoBook = (mid: string) => {
     const u = unbook.current.get(mid); if (!u) return; unbook.current.delete(mid);
     // 後來又有人改過的不動，不然會把他改的蓋掉
@@ -176,7 +176,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   useEffect(() => {
     if (started.current) return; const r = run.current; if (p.first) { started.current = true; send(p.first); }
     else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
-    else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; wait(r.id); return same.current(true, []); } free.current = f; void chat.resumeStream(); }); }
+    else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; wait(r.id); return same.current(true, [], []); } free.current = f; void chat.resumeStream(); }); }
     else if (last?.role === 'user') setCut(true); // 上次最後一句沒寫成
   }, []);
   const leave = () => { if (away.current) return; away.current = !__ARTIFACT__; free.current?.(); void chat.stop(); };

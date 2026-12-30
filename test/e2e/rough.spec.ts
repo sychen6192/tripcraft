@@ -1,6 +1,6 @@
 // 不順的時候：匯入壞掉的檔案、開兩個分頁、登入過期、主機剛好壞掉、沒有網路、次數用完、這台存不下
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { again, ask, cards, cloud, device, done, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, stored, tab, trip } from './helpers.ts';
+import { again, ask, cards, cloud, device, done, dozy, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, sleep, stored, tab, trip } from './helpers.ts';
 
 const put = (p: Page, x: unknown) => p.locator('#file').setInputFiles({ name: 'trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) });
 const list = (p: Page) => p.locator('#list .open'), sums = (p: Page) => p.locator('.sums'), note = (p: Page) => p.locator('.sheet .lead'), shut = (p: Page) => p.getByRole('button', { name: '取消' }).click();
@@ -22,6 +22,35 @@ test('離線時改的，連上的那一刻主機剛好壞掉：過一會兒自�
   const { c, p } = await ready(browser); await p.clock.install(); await c.setOffline(true); await edit(p, '赤崁樓'); await fresh(p); let bad = 0; await p.route('**/api/**', r => { bad++; return r.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }); });
   await c.setOffline(false); await expect.poll(() => bad).toBeGreaterThan(0); await p.unroute('**/api/**'); // 撥快三十秒，還在路上的會當成等太久。所以隔一下再撥，讓回應先回來
   const owed = () => p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:trip:') && JSON.parse(localStorage[k]).pending?.length)); await expect.poll(async () => { await p.clock.fastForward(30_000); return [(await cloud(p)).days[0].slots.length, await owed()]; }, { intervals: [2000], timeout: 30_000 }).toEqual([2, false]); await c.close();
+});
+test('換一台登入，跟雲端拿行程那一次剛好沒拿到：講一聲、過一會兒自己再拿；從連結打開的那份不能說成刪掉了', async ({ browser }) => {
+  const a = await ready(browser), url = a.p.url(), b = await device(browser), note = b.p.getByText('雲端的還沒拿到，等一下會再試。'), WHY = '查太快了，等一分鐘再來'; let bad = true; await b.c.route('**/api/trips/sync', r => (bad ? r.fulfill({ status: 429, json: { error: WHY } }) : r.fallback()));
+  await signIn(b.p, a.email); await expect(note).toBeVisible(); await expect(list(b.p)).toHaveCount(0); const q = await b.c.newPage(); await quiet(q); await q.clock.install(); await q.goto(url); await expect(q.locator('.toast')).toHaveText(WHY); await expect(q.locator('.home')).toBeVisible(); expect(q.url()).toBe(url);
+  bad = false; await expect.poll(async () => { await q.clock.fastForward(21_000); return cards(q).count(); }, { intervals: [1500], timeout: 30_000 }).toBe(9); expect(q.url()).toBe(url); await expect(list(b.p)).toHaveCount(1); await expect(note).toHaveCount(0); await a.c.close(); await b.c.close();
+});
+test('這一頁改了、聊了、記了，還沒送出去就被關掉；旁邊的分頁還沒聽到，剛好也存了一次：三樣都不能被它蓋掉', async ({ browser }) => {
+  const { c, p, email } = await ready(browser), b = await device(browser), names = async (x: Page) => (await cloud(x)).days[0].slots.map(s => s.name); await signIn(b.p, email); await list(b.p).click(); const q = await c.newPage(); await quiet(q); await dozy(q); await q.goto(p.url()); await tab(q, '行程'); await expect(cards(q)).toHaveCount(9); await tab(q, '記帳');
+  // 這一頁：修改、對話、帳都送不出去
+  await sleep(q); for (const x of ['ops', 'chat', 'money']) await p.route(`**/api/trips/*/${x}`, r => (r.request().method() === 'GET' ? r.fallback() : r.abort())); await tab(p, '對話'); await ask(p, '早餐吃什麼'); await idle(p); await tab(p, '行程'); await edit(p, '赤崁樓'); await tab(p, '記帳'); await spend(p, 60, '這頁記的');
+  // 另一台也改、也記、也聊。睡著的那頁從主機聽到，跟著存
+  await tab(b.p, '記帳'); await spend(b.p, 70, '別台記的'); await tab(b.p, '對話'); await ask(b.p, '晚餐吃什麼'); await idle(b.p); await tab(b.p, '行程'); await edit(b.p, '林百貨'); await stored(b.p); await sent(b.p);
+  await expect(q.locator('.day-c button', { hasText: '別台記的' })).toBeVisible(); await tab(q, '行程'); await expect(q.locator('.stop__name', { hasText: '林百貨' })).toHaveCount(0); await q.evaluate(() => dispatchEvent(new Event('online'))); await expect.poll(() => q.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:chat:') && localStorage[k].includes('晚餐吃什麼')))).toBe(true); await p.close();
+  // 都關掉再打開：三樣都在，也都送上去了
+  await q.close(); const r = await c.newPage(); await quiet(r); await r.goto(b.p.url()); await stored(r); await sent(r); await expect.poll(() => names(r)).toEqual(['大東夜市']); await tab(r, '記帳'); for (const x of ['這頁記的', '別台記的']) await expect(r.locator('.day-c button', { hasText: x })).toHaveCount(1); await tab(r, '對話'); for (const x of ['早餐吃什麼', '晚餐吃什麼']) await expect(r.locator('.log .user', { hasText: x })).toHaveCount(1); await c.close(); await b.c.close();
+});
+test('兩個分頁同一刻存，後寫的蓋掉先寫的：回到首頁的那一頁也會自己補回去，登出會先問，連上就送得出去', async ({ browser }) => {
+  const { c, p } = await ready(browser), q = await c.newPage(); await quiet(q); await q.goto(HOME); await expect(list(q)).toHaveCount(1); await tab(p, '記帳'); await spend(p, 50, '車票'); await sent(p); await stored(p);
+  const old = await p.evaluate(() => Object.entries(localStorage).filter(([k]) => /^tpw:(trip|chat|money):/.test(k))); expect(old).toHaveLength(3); for (const x of ['ops', 'chat', 'money']) await c.route(`**/api/trips/*/${x}`, r => (r.request().method() === 'GET' ? r.fallback() : r.abort()));
+  await spend(p, 60, '這頁記的'); await tab(p, '對話'); await ask(p, '早餐吃什麼'); await idle(p); await tab(p, '行程'); await edit(p, '赤崁樓'); await fresh(p); await q.evaluate(x => { for (const [k, v] of x) localStorage.setItem(k, v); }, old);
+  const kept = () => q.evaluate(() => { const at = (x: string) => JSON.parse(localStorage[Object.keys(localStorage).find(k => k.startsWith(x))!]), t = at('tpw:trip:'), m = at('tpw:money:'); return { 站: t.trip.days[0].slots.map((s: any) => s.name).join(), 還沒送: t.pending?.length ?? 0, 聊了: JSON.stringify(at('tpw:chat:').messages).includes('早餐吃什麼'), 帳: m.cards.filter((x: any) => x.k === 'cost').map((x: any) => x.name).sort().join(), 帳沒送: m.dirty.length }; }); await expect.poll(kept).toEqual({ 站: '林百貨,大東夜市', 還沒送: 1, 聊了: true, 帳: '車票,這頁記的', 帳沒送: 1 });
+  await p.getByRole('button', { name: /^帳號/ }).click(); await p.getByRole('button', { name: '登出', exact: true }).click(); const sure = p.getByRole('alertdialog', { name: '登出？' }); await expect(sure).toContainText('有修改還沒存上雲端，登出就不見了。'); await sure.getByRole('button', { name: '取消' }).click();
+  for (const x of ['ops', 'chat', 'money']) await c.unroute(`**/api/trips/*/${x}`); await p.evaluate(() => dispatchEvent(new Event('online'))); await stored(p); await sent(p); expect((await cloud(p)).days[0].slots).toHaveLength(2); await c.close();
+});
+test('兩個分頁手上的差很多、都還沒送，帳本裡又有壞掉的一筆：換成同一份就停，不會一直互相改寫', async ({ browser }) => {
+  const { c, p } = await ready(browser), q = await c.newPage(); await quiet(q); await c.route('**/api/trips/**', r => r.abort()); await q.goto(p.url()); await tab(q, '記帳'); await tab(p, '記帳'); await spend(p, 50, '車票'); await expect(q.locator('.day-c button', { hasText: '車票' })).toBeVisible();
+  // 兩邊各自聊滿六十則、一句都不一樣；帳上標著有一筆沒送，可是沒有那一筆
+  const write = (x: Page, who: string) => x.evaluate(who => { const at = (k: string) => Object.keys(localStorage).find(x => x.startsWith(k))!, chat = JSON.parse(localStorage[at('tpw:chat:')]), book = JSON.parse(localStorage[at('tpw:money:')]); localStorage.setItem(at('tpw:chat:'), JSON.stringify({ ...chat, owe: true, messages: Array.from({ length: 60 }, (_, i) => ({ id: who + i, role: i % 2 ? 'assistant' : 'user', parts: [{ type: 'text', text: who + i }] })) })); localStorage.setItem(at('tpw:money:'), JSON.stringify({ ...book, dirty: [...new Set([...book.dirty, 'c_lost'])] })); }, who); await write(q, '甲'); await expect(p.locator('.log .user', { hasText: '甲58' })).toHaveCount(1); await write(p, '乙'); await expect(q.locator('.log .user', { hasText: '乙58' })).toHaveCount(1);
+  const count = (x: Page) => x.evaluate(async () => { let n = 0; const f = (e: StorageEvent) => { if (/^tpw:(trip|chat|money):/.test(e.key ?? '')) n++; }; addEventListener('storage', f); await new Promise(ok => setTimeout(ok, 1500)); removeEventListener('storage', f); return n; }); expect(Math.max(...(await Promise.all([count(p), count(q)])))).toBeLessThan(5); await c.close();
 });
 test('登入過期，隔天打開繼續記帳、改行程：再登入就補上去，帳上還是一個人，不會欠自己錢', async ({ browser }) => {
   const { c, p, email } = await ready(browser), code = (await mail(email)).code; await tab(p, '記帳'); await spend(p, 100, '車票'); await sent(p);

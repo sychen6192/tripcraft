@@ -11,7 +11,7 @@ import { applyOp, isObj, MOST, sum, tidy, type Edit, type Op, type Trip } from '
 import type { User } from './auth.ts';
 import { OVER, take } from './gate.ts';
 import { era, together, type DB } from './db.ts';
-import { mending, newer, turn, type At } from './mend.ts';
+import { mending, newer, paged, turn, type At } from './mend.ts';
 import { makeMoney } from './money.ts';
 
 export type Role = 'owner' | 'edit';
@@ -29,7 +29,7 @@ const MAX_TRIP = 300_000;
 const MAX_ROOM = 50 * MAX_BYTES;
 /** 一個人最多開著幾個分頁、一分鐘最多存幾次、總共幾個修改、對幾次、拿幾次 */
 const SEATS = 30, SAVES = 300, EDITS = 1000, SYNCS = 30, READS = 600;
-/** 改一次要花的時間跟行程多大有關，每這麼多字算一個修改 */
+/** 改一次要花的時間跟行程多大有關，每這麼多字算一個修改。這批送來的比存著的大，就照這批的算：套到一半的時候就是那麼大 */
 const HEFT = 50_000;
 /** 這麼多字以上的修改不廣播內容，叫大家自己來拿；一個分頁堆著這麼多還沒收，就是沒在收了 */
 const LOUD = 100_000, STUCK = 1_000_000;
@@ -66,11 +66,14 @@ export function makeTrips(db: DB) {
 
   /** 再放這麼多還放得下嗎。變小的一定可以，不然滿了連刪都刪不掉。放不下就先丟他那些行程之前的樣子。旅伴在改的時候不能丟：那是他的 */
   const spare = (user: string, more: number) => Number(s.room.get(user)!.n) + more <= MAX_ROOM, fits = (user: string, more: number, by = user) => more <= 0 || spare(user, more) || (by === user && s.thin.run(user).changes > 0 && spare(user, more));
-  /** 動手之前先留一份，改壞了換得回來。請 AI 改的一輪一份；自己改的隔一陣子一份，AI 剛寫好的也先留；建立的人改完、換旅伴動手的時候也留，不然他一站一站拿掉，每次都不到一半，就沒有一份是完整的；整份換掉、一次少掉一半以上的一定留。一模一樣的只留新的，最上面那份永遠是剛剛被改掉的 */
+  /** 上一次是誰改的。主機重開就忘了，那就當作換過人，多留一份 */
+  const hands = new Map<string, string>();
+  /** 動手之前先留一份，改壞了換得回來。請 AI 改的一輪一份；自己改的隔一陣子一份，AI 剛寫好的也先留；換旅伴動手的時候也留，不然他一站一站拿掉，每次都不到一半，就沒有一份是完整的；整份換掉、一次少掉一半以上的一定留。一模一樣的只留新的，最上面那份永遠是剛剛被改掉的 */
   function keep(r: Row, old: Trip, ops: (Op & { k?: string })[], user: string, now: Trip) {
     const last = s.past.get(r.id) as { at: number; ai: number; user: string | null } | undefined, ago = Date.now() - (last?.at ?? 0), round = (op: { k?: string }) => ROUND.exec(op.k ?? '')?.[1], big = ops.filter(op => !('set' in op && ['brief', 'doubt', 'theme'].includes(op.set)));
     const ai = ops.some(op => { const x = round(op); return x && !` ${r.took}`.includes(` ${x}:`); }), whole = ops.some(op => 'reset' in op && !op.on) || stops(now) * 2 < stops(old), hand = big.some(op => !round(op));
-    if (old.days.length && (ai || whole || (hand && (!last || last.ai)) || (last && big.length > 0 && (ago > GAP || (user !== r.owner && last.user === r.owner))))) stash(r, r.data, old, user, ai);
+    if (old.days.length && (ai || whole || (hand && (!last || last.ai)) || (last && big.length > 0 && (ago > GAP || (user !== r.owner && hands.get(r.id) !== user))))) stash(r, r.data, old, user, ai);
+    if (big.length) hands.set(r.id, user);
   }
   /** 收一份到「之前的樣子」。user 是誰造成的 */
   function stash(r: Row, raw: string, t: Trip, user: string, ai = false) {
@@ -92,7 +95,7 @@ export function makeTrips(db: DB) {
   const here = (id: string) => [...new Map([...(rooms.get(id) ?? [])].map(x => [x.user.id, { id: x.user.id, name: x.user.name, image: x.user.image ?? null }])).values()];
   const drop = (id: string, user?: string) => rooms.get(id)?.forEach(x => { if (!user || x.user.id === user) { rooms.get(id)!.delete(x); x.close(); } });
   /** 整份刪掉。一起編的人也各記一筆：同一個代號之後又有新的，他們才不會以為是主機忘了 */
-  const wipe = (id: string) => { drop(id); s.mourn.run(id, Date.now()); s.del.run(id); s.bury.run(id, '', Date.now()); };
+  const wipe = (id: string) => { drop(id); hands.delete(id); s.mourn.run(id, Date.now()); s.del.run(id); s.bury.run(id, '', Date.now()); };
   /** 退出共編，或被移除 */
   const out = (id: string, user: string) => { drop(id, user); if (s.leave.run(id, user).changes) s.bury.run(id, user, Date.now()); tell(id, 'people', here(id)); told(id, money.leave(id, user)); };
 
@@ -129,17 +132,17 @@ export function makeTrips(db: DB) {
         if (newer(r, base) && !ops.some(op => isObj(op) && 'seen' in op)) return { rev: r.rev, trip, was: base, took: [], back: true };
         for (const [i, op] of ops.entries()) {
           if (!isObj(op)) continue; const k = mark(op.k) || mark(key && `${key}:${i}`), size = JSON.stringify(op).length; heavy += size;
-          // 存不下的就不用套了：先塞一份超大的、後面再跟兩百個修改，整台主機的人都要等他。most 是套完最多會有多大，超過才真的量一次
-          most = 'reset' in op ? size : most + size; if (most > room && (most = JSON.stringify(trip).length + size) > room) return BIG;
+          // 存不下的就不用套了：先塞一份超大的、後面再跟兩百個修改，整台主機的人都要等他。most 是現在最多有多大，超過才真的量一次。整份換掉的，真的換了才照新的算
+          const swap = 'reset' in op; if (!swap && (most += size) > room) most = JSON.stringify(trip).length + size; if ((swap ? size : most) > room) return BIG;
           // 回應在路上掉了，手機會再送一次；開兩個分頁，兩邊都會送。「插入一天」套兩次就多一天，舊的「第 1 天」再套一次會蓋掉新的
           if (k && took.has(k)) { was = -1; continue; }
           if ('reset' in op && op.seen !== undefined) { // 還原之前送到、回應掉在路上的，別人補回來的那份可能已經有了，所以他有哪些也要記著
-            was = -1; if (sent) continue; sent = true; const has = (Array.isArray(op.has) ? op.has.slice(0, TOOK).map(mark) : []).filter(Boolean), x = at.take(op.value, int(op.seen), has); if (!x) continue;
+            was = -1; if (sent) continue; sent = true; const ids = (x: unknown) => (Array.isArray(x) ? x.slice(0, TOOK).map(mark) : []).filter(Boolean), has = ids(op.has), x = at.take(op.value, int(op.seen), new Set([...has, ...ids(op.with)])); if (!x) continue;
             if (x.shut) { if (x.trip.days.length && sum(x.trip) !== sum(trip)) stash(r, JSON.stringify(x.trip), x.trip, by.id); continue; }
-            trip = x.trip; whole = true; good.push(op); for (const y of [...has, k]) if (y) took.add(y); continue;
+            trip = x.trip; most = JSON.stringify(trip).length; whole = true; good.push(op); for (const y of [...has, k]) if (y) took.add(y); continue;
           }
           if (k) took.add(k); if (op.in && took.has(op.in)) { was = -1; if (!('reset' in op && op.on)) at.note(trip, op, trip); continue; } // 他送回來的整份已經算進去了，記著就好
-          const x = applyOp(trip, op); if (!x) { was = -1; continue; } at.note(trip, op, x.trip); trip = x.trip; good.push(op); // 套不上的，手機那邊已經套了，給它整份才會一樣
+          const x = applyOp(trip, op); if (!x) { was = -1; continue; } if (swap) most = size; at.note(trip, op, x.trip); trip = x.trip; good.push(op); // 套不上的，手機那邊已經套了，給它整份才會一樣
         }
         const last = [...took].slice(-TOOK), { rev, back, redo } = at.now; if (!good.length) { if (redo !== r.redo || back !== r.back) s.put.run(rev, back, redo, r.data, r.at, last.join(' '), id); return { rev, trip, was, took: last }; }
         const data = JSON.stringify(trip); if (data.length > Math.max(MAX_TRIP, r.data.length)) return BIG; if (!fits(r.owner, Buffer.byteLength(data) + Buffer.byteLength(redo) - Buffer.byteLength(r.data) - Buffer.byteLength(r.redo), by.id)) return by.id === r.owner ? FULL : THEIRS;
@@ -173,7 +176,7 @@ export function makeTrips(db: DB) {
       for (const t of all) if (known[t.id]?.[0] !== t.rev || (known[t.id]?.[1] ?? 0) !== (t.chatAt ?? 0)) { if (recs.length && size + t.size > 3 * MAX_BYTES) { more = true; break; } size += t.size; recs.push(full(get(t.id)!, me)); }
       return c.json({
         era: era(db), back: all.filter(t => newer(t, int(known[t.id]?.[0]))).map(t => t.id), lost: Object.keys(known).slice(0, 2 * MAX_TRIPS).filter(id => !has.has(id) && forgot(id, me)),
-        list: all.map(t => ({ id: t.id, role: t.owner === me ? 'owner' : 'edit', by: t.owner === me ? '' : t.ownerName, others: t.others, money: t.money ?? 0 })),
+        list: all.map(t => ({ id: t.id, role: t.owner === me ? 'owner' : 'edit', by: t.owner === me ? '' : t.ownerName, others: t.others, money: paged(t.money ?? 0, t.rev) })),
         recs, ...(more && { more }),
       });
     });
@@ -190,7 +193,7 @@ export function makeTrips(db: DB) {
     });
     app.post('/:id/ops', c => {
       const m = mine(c), b = c.get('body'); if (!m) return lost(c);
-      if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400); if (often('edit:' + c.get('me').id, EDITS, 60, b.ops.length * Math.ceil(m.r.data.length / HEFT))) return c.json({ error: '改太快了，等一下再試' }, 429);
+      if (!Array.isArray(b.ops) || !b.ops.length || b.ops.length > 200) return c.json({ error: '格式不對' }, 400); if (often('edit:' + c.get('me').id, EDITS, 60, b.ops.length * Math.ceil(Math.max(m.r.data.length, JSON.stringify(b.ops).length) / HEFT))) return c.json({ error: '改太快了，等一下再試' }, 429);
       const w = api.write(m.r.id, b.ops, word(b.cid), c.get('me'), word(b.key), int(b.base)); if (!w) return lost(c); if (typeof w === 'string') return c.json({ error: w }, 413);
       // 中間有別人改過，整份給回去讓他對齊
       return c.json({ rev: w.rev, ...(w.was !== b.base && { trip: w.trip, took: w.took }), ...(w.back && { back: true }) });
@@ -238,7 +241,7 @@ export function makeTrips(db: DB) {
     app.get('/:id/money', c => { const m = mine(c), since = Number(c.req.query('since')) || 0; if (!m) return lost(c); const no = book(c, m.r.id, since); if (no) return no; seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, since)); });
     app.post('/:id/money', c => {
       const m = mine(c), b = c.get('body'); if (!m) return lost(c); if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 500) return c.json({ error: '格式不對' }, 400); const room = fits(c.get('me').id, 1); if (!room && b.rows.some(x => isObj(x) && !x.gone)) return c.json({ error: FULL }, 413);
-      const no = book(c, m.r.id, int(b.since)); if (no) return no; const got = money.push(m.r.id, c.get('me').id, b.rows, c.get('me').name, room); if (!got) return c.json({ error: '這本帳太多筆了，雲端存不下，新記的只留在這台裝置上。' }, 413); const { late, ...w } = got; told(m.r.id, w, c.get('me').name, word(b.cid)); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, int(b.since), late));
+      const no = book(c, m.r.id, int(b.since)); if (no) return no; const got = money.push(m.r.id, c.get('me').id, b.rows, c.get('me').name, room, new Set((s.people.all(m.r.id) as { id: string }[]).map(x => x.id))); if (!got) return c.json({ error: '這本帳太多筆了，雲端存不下，新記的只留在這台裝置上。' }, 413); const { late, ...w } = got; told(m.r.id, w, c.get('me').name, word(b.cid)); seats(m.r.id); return c.json(money.pull(m.r.id, c.get('me').id, int(b.since), late));
     });
 
     const share = (id: string) => ({ links: Object.fromEntries((s.links.all(id) as { role: string; token: string; seen: number }[]).map(l => [l.role, { token: l.token, seen: l.seen }])), people: s.people.all(id) });

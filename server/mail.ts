@@ -12,16 +12,16 @@ ${link ? `<p style="margin:0 0 24px"><a href="${link}" style="display:inline-blo
 <p style="margin:0;font-size:13px;color:#6c6c70">15 分鐘內有效。不是你要登入的話，不用理它。</p>
 </div>`;
 /** link 是空的就只寄數字 */
-export const sendLogin = (to: string, code: string, link: string) => post!.sendMail({ from: m!.from, to, subject: `登入 TripCraft：${code}`, text: TEXT(code, link), html: HTML(code, link) });
+export const sendLogin = (to: string, code: string, link: string) => post!.sendMail({ from: m!.from, to, subject: `登入 TripCraft：${code}`, text: TEXT(code, link), html: HTML(code, link), headers: { 'Auto-Submitted': 'auto-generated' } }); // 程式寄的：收信的人設了休假回覆，才不會每次都回一封給你
 
 /** 寄不出去的原因，講給管理的人聽 */
 export function whyNot(e: unknown): string {
   const { code = '', message = '' } = e as { code?: string; message?: string };
   if (code === 'EAUTH') return `信箱或密碼不對。${/gmail/.test(m!.host) ? 'Gmail 要用應用程式密碼，不是平常登入的那組' : `看一下 ${m!.host} 的寄信密碼是哪一組`}`;
   if (/^(ECONN|ETIMEDOUT|ESOCKET|EDNS|ENOTFOUND|ETLS)/.test(code)) return `連不到 ${m!.host}:${m!.port}`;
-  return message || String(e);
+  return (message || String(e)).replace(/[^\s<>]+@[^\s<>:;,]+/g, '…'); // 對方的主機常把收件人也寫進來，紀錄裡用不到
 }
-/** 是他的信箱不存在，不是我們寄不出去 */
-export const nobody = (e: unknown) => { const { command, response = '' } = e as { command?: string; response?: string }; return command === 'RCPT TO' && /\b[45]\.1\.\d/.test(response); };
+/** 是他的信箱不存在，不是我們寄不出去。5.1.7、5.1.8 說的是寄件的那一邊，5.1.0 什麼都有可能，都當作我們的事 */
+export const nobody = (e: unknown) => { const { command, response = '' } = e as { command?: string; response?: string }; return command === 'RCPT TO' && /\b[45]\.1\.([12346]|10)\b/.test(response); };
 /** 登得進信箱就回空的，登不進去回原因。不會真的寄信 */
 export const tryMail = () => post!.verify().then(() => '', whyNot);

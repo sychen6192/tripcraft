@@ -10,7 +10,7 @@ function read(to: string, raw: string): Mail {
   return { to, subject: word(/^Subject: ([\s\S]*?)\r\n(?!\s)/m.exec(raw)?.[1] ?? ''), text, html: part('html'), link, token: link.split('#in=')[1] ?? '', code: /輸入 (\d{6})/.exec(text)?.[1] ?? '' };
 }
 export async function mailbox(port = 0) {
-  const all: Mail[] = [], o = { /** 密碼不對，信寄不出去 */ locked: false, /** 沒有這個收件人 */ nobody: false };
+  const all: Mail[] = [], o = { /** 密碼不對，信寄不出去 */ locked: false, /** 沒有這個收件人 */ nobody: false, /** 收件人那一步回這個 */ say: '' };
   const srv = createServer(s => {
     let buf = '', data = false, to = ''; const say = (x: string) => s.write(x + '\r\n'); say('220 test ESMTP'); s.on('error', () => {});
     s.on('data', d => {
@@ -20,7 +20,7 @@ export async function mailbox(port = 0) {
         if (data) { all.push(read(to, x + '\r\n--')); data = false; say('250 ok'); }
         else if (/^(EHLO|HELO)/i.test(x)) say('250-test\r\n250 AUTH PLAIN LOGIN');
         else if (/^AUTH/i.test(x)) say(o.locked ? '535 5.7.8 Username and Password not accepted' : '235 ok');
-        else if (/^RCPT/i.test(x)) { to = /<(.+?)>/.exec(x)![1]; say(o.nobody ? '550 5.1.1 The email account that you tried to reach does not exist' : '250 ok'); }
+        else if (/^RCPT/i.test(x)) { to = /<(.+?)>/.exec(x)![1]; say(o.say || o.nobody ? o.say || '550 5.1.1 The email account that you tried to reach does not exist' : '250 ok'); }
         else if (/^DATA/i.test(x)) { data = true; say('354 go'); }
         else if (/^QUIT/i.test(x)) { say('221 bye'); s.end(); } else say('250 ok');
       }

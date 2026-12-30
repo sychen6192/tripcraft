@@ -206,6 +206,8 @@ npm run ready      # Docker 是 docker compose exec app node server/ready.ts
 
 這幾個只擋得住從網站進來的。模型廠商的後台也要設每月上限，金鑰外流才不會燒光。
 
+**登入信要進得了信箱**。客人只能靠這封信登入，進了垃圾郵件就等於進不來，主機這邊看到的卻是寄成功了。人多就換成寄信服務，用自己的網域寄，照它的說明把 SPF、DKIM、DMARC 設到網域上，[Gmail 規定要有](https://support.google.com/mail/answer/81126)。設好之後，寄一封到 Gmail、Yahoo、Outlook 各看一次。
+
 **有人亂來要擋得掉**。分享頁最下面有「檢舉這一頁」，會連到你的 `SITE_CONTACT`。
 
 ```bash
