@@ -39,7 +39,7 @@ const FEW = 4;
 /** 從行程回來的時候，要回到剛才那個位置 */
 let was = { top: 0, all: false };
 /** composer：電腦上輸入框直接接在標題下面。note：清單底下要講的一句話 */
-export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec): void; onDrop(r: Rec): void; onImport(): void; note?: string; composer?: ReactNode }) {
+export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec): void; onDrop(r: Rec): void; onImport(): void; note?: string; composer?: ReactNode; /** 有問題找誰 */ reach?: string; /** 登入了，雲端的還沒拿到 */ missed?: boolean }) {
   const list = sorted(useStore().list), [edit, setEdit] = useState(false), [all, setAll] = useState(was.all), box = useRef<HTMLDivElement>(null), swipe = useSwipe<HTMLUListElement>();
   useLayoutEffect(() => { const b = box.current!; b.scrollTop = was.top; return () => { was.top = b.scrollTop; }; }, []); was.all = all;
   return <div className="home scroll-y" ref={box}><div className="page">
@@ -50,12 +50,13 @@ export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec
         <ul className="rows" id="list" ref={swipe}>{(all || edit ? list : list.slice(0, FEW)).map(r => <li key={r.id}>{edit ? <><button className="icon minus" type="button" aria-label={`${r.by ? '退出' : '刪除'}「${nameOf(r)}」`} title={r.by ? '退出' : '刪除'} onClick={() => p.onDrop(r)}><Dot n="minus" /></button><span className="open"><Row rec={r} /></span></> : <><div className="slide"><Open rec={r} onOpen={p.onOpen} /></div><button className="wipe" type="button" tabIndex={-1} aria-hidden="true" onClick={() => p.onDrop(r)}>{r.by ? '退出' : '刪除'}</button></>}</li>)}
           {list.length > FEW && !all && !edit && <li><button className="open do" type="button" onClick={() => setAll(true)}><span className="t">全部 {list.length} 份</span></button></li>}</ul>
         {p.note && <p className="where">{p.note}</p>}</section>}
+      {!list.length && p.missed && <section><h2>我的行程</h2><p className="where" role="status">雲端的還沒拿到，等一下會再試。</p></section>}
       <section><h2>可以這樣說</h2><ul className="rows asks">
         {ASKS.map(t => <li key={t}><button className="open" type="button" onClick={() => p.onAsk(t)}><span className="t">{t}</span><Icon n="send" /></button></li>)}
       </ul>
         <ul className="rows"><li><button className="open do" type="button" onClick={p.onPaste}><span className="t">貼上現成的行程</span><Icon n="write" /></button></li><li><button className="open do" type="button" onClick={p.onImport}><span className="t">匯入行程檔</span><Icon n="file" /></button></li></ul></section>
       <section><h2>範例</h2><ul className="rows">{examples.map((r, i) => <li key={r.id}><button className="open" type="button" onClick={() => p.onOpen(r)}><span className="t"><b>{r.trip!.title}</b><small>{samples[i].note}</small></span><Icon n="next" /></button></li>)}</ul></section>
     </div>
-    {!__ARTIFACT__ && <p className="fine"><a className="link" href="./privacy">隱私權</a><a className="link" href="./terms">使用條款</a></p>}
+    {!__ARTIFACT__ && <p className="fine"><a className="link" href="./privacy">隱私權</a><a className="link" href="./terms">使用條款</a>{p.reach && <a className="link" href={p.reach}>聯絡</a>}</p>}
   </div></div>;
 }

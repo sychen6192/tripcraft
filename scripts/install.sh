@@ -26,7 +26,8 @@ step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
 note() { printf '  ! %s\n' "$*"; }
 die() { printf '\n✗ %s\n' "$*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }
-up() { curl -fs -m 2 "$1/healthz" >/dev/null 2>&1; }
+# 有回應就算起來了。硬碟快滿時 /healthz 會回 503，那是另一件事，最後的 doctor 會講
+up() { curl -s -m 2 "$1/healthz" >/dev/null 2>&1; }
 wait_up() { for _ in $(seq "$2"); do up "$1" && return; sleep 1; done; return 1; }
 get_env() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -1; }
 set_env() { if grep -q "^$1=" "$DIR/.env"; then sed -i "s|^$1=.*|$1=$2|" "$DIR/.env"; else printf '%s=%s\n' "$1" "$2" >>"$DIR/.env"; fi; }
@@ -141,7 +142,9 @@ main() {
 
   step '安裝套件、建置'
   npm ci --include=dev --no-audit --no-fund --loglevel=error || die '套件裝不起來，原因在上面。'
-  npm run --silent build >/dev/null || die '建置失敗，原因在上面。'
+  # 先做在旁邊再換過去，更新的時候網站照樣打得開
+  npm run --silent build -- --outDir ../dist-next >/dev/null || die '建置失敗，原因在上面。'
+  rm -rf dist && mv dist-next dist
 
   step '設定'
   if [ -f .env ]; then echo '  沿用原本的 .env'
@@ -170,12 +173,15 @@ ExecStart="$(command -v node)" server/index.ts
 Environment=NODE_ENV=production
 Restart=on-failure
 RestartSec=3
+# 關掉前會等正在寫的行程寫完，最多兩分鐘（server/index.ts 的 WAIT），這裡要比它久
+TimeoutStopSec=150
 
 [Install]
 WantedBy=default.target
 UNIT
   systemctl --user daemon-reload
   systemctl --user enable --quiet tripcraft
+  if systemctl --user is-active --quiet tripcraft; then echo '  重新啟動。有人正在請 AI 排的話，等他寫完，最多兩分鐘'; fi
   systemctl --user restart tripcraft
   if ! running "$port"; then
     journalctl --user -u tripcraft -n 15 --no-pager || true

@@ -1,25 +1,35 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { extractReasoningMiddleware, streamText, wrapLanguageModel, type LanguageModel } from 'ai';
+import { extractReasoningMiddleware, streamText, wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware } from 'ai';
 import { Agent, fetch as undici } from 'undici';
 import { unthink, type Plain } from '../shared/chat.ts';
 import { config } from './config.ts';
 
-// Node 內建的 fetch 等五分鐘沒收到第一個位元組就斷線。模型大、機器慢的時候，光讀完 prompt 就可能超過，
-// 所以這裡不設時限；要停就按停止，那會真的切斷連線
-const patient = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
-const slowFetch = ((url: string, init?: RequestInit) => undici(url, { ...(init as object), dispatcher: patient })) as unknown as typeof fetch;
+// Node 內建的 fetch 等五分鐘沒收到第一個位元組就斷線。模型大、機器慢的時候，光讀完 prompt 就可能超過，所以等久一點。
+// 但也不能一直等：一個卡住，後面排隊的全都輪不到。要停就按停止，那會真的切斷連線
+const patient = new Agent({ headersTimeout: config.timeout, bodyTimeout: config.timeout });
+const slowFetch = (async (url: string, init?: RequestInit) => {
+  try { return await undici(url, { ...(init as object), dispatcher: patient }); }
+  // SDK 會把這個當成斷線，自己再試兩次，又多等兩輪。換成一般的錯誤它就不試了
+  catch (e) { if ((e as { cause?: { code?: string } }).cause?.code === 'UND_ERR_HEADERS_TIMEOUT') throw new Error('model timed out'); throw e; }
+}) as unknown as typeof fetch;
+/** 這個端點看不懂 stream_options，之後就不送。那就數不到 token */
+let uncounted = false;
 
 // 只要會講 OpenAI Chat Completions 就能接：Ollama、vLLM、llama.cpp、LiteLLM、公司 gateway、OpenRouter…
 const provider = createOpenAICompatible({
-  name: 'local', baseURL: config.baseURL, apiKey: config.apiKey, fetch: slowFetch,
-  transformRequestBody: body => ({ ...body, ...config.extraBody }),
+  name: 'local', baseURL: config.baseURL, apiKey: config.apiKey, fetch: slowFetch, includeUsage: true,
+  transformRequestBody: body => ({ ...body, ...(uncounted && { stream_options: undefined }), ...config.extraBody }),
 });
 
-/** 錯誤的完整說法。有些伺服器（舊版 vLLM）的格式 SDK 認不得，只給「Bad Request」，真正的原因在 responseBody */
+/** 錯誤的完整說法。有些伺服器（舊版 vLLM）的格式 SDK 認不得，只給「Bad Request」，真正的原因在 responseBody；寫到一半斷線的，原因包在 cause 裡 */
 export function reason(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e), body = (e as { responseBody?: string } | null)?.responseBody;
-  return body && !body.includes(m) ? `${m} ${body}` : m;
+  const says: string[] = []; for (let x = e as { message?: string; responseBody?: string; cause?: unknown } | null, n = 0; x && n < 4; x = x.cause as typeof x, n++) for (const s of [x instanceof Error ? x.message : typeof x === 'string' ? x : '', x.responseBody]) if (s && !says.some(y => y.includes(s) || s.includes(y))) says.push(s);
+  return says.join(' ') || String(e);
 }
+/** 包一層，數這一輪用了多少 token。端點沒報、或中途按了停止，就數不到 */
+export const counted = (model: LanguageModel, add: (read: number, wrote: number) => void) => wrapLanguageModel({ model: model as Parameters<typeof wrapLanguageModel>[0]['model'], middleware: { wrapStream: async ({ doStream }) => {
+  const r = await doStream(); return { ...r, stream: r.stream.pipeThrough(new TransformStream({ transform(p, c) { if (p.type === 'finish') add(p.usage.inputTokens.total ?? 0, p.usage.outputTokens.total ?? 0); c.enqueue(p); } })) };
+} } satisfies LanguageModelMiddleware });
 
 let cache: { at: number; ids: string[] } | undefined;
 /** 可選的模型：有設 LLM_MODELS 就照設定，沒設就問端點的 /models */
@@ -52,6 +62,7 @@ export function getModel(id: string) {
       const doStream = async () => {
         try { return await o.doStream(); } catch (e) {
           const why = reason(e), { temperature, maxOutputTokens } = o.params;
+          if (!uncounted && /stream_options/i.test(why)) { uncounted = true; return o.doStream(); }
           if (temperature !== undefined && /temperature/i.test(why)) return o.model.doStream({ ...o.params, temperature: undefined }); // 有些雲端的思考模型不給調
           if (!maxOutputTokens || !/max_(completion_)?tokens|context|maximum.*tokens/i.test(why)) throw e;
           return o.model.doStream({ ...o.params, maxOutputTokens: undefined });

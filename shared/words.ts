@@ -77,13 +77,15 @@ export const empty = (s: string): string[] => [...new Set(EMPTY.flatMap(r => s.m
 // —— 潤稿 ——
 /** 行程裡寫給人看的欄位。名字、時間、價格、營業時間不在這裡 */
 const PROSE = new Set(['review', 'theme', 'summary', 'note', 'tips', 'reason', 'alerts', 'entry', 'payment', 'ticketTip', 'seasonal', 'packing', 'item', 'label', 'apps']);
+/** 一兩個詞的，照樣換成台灣的說法。「打車」不換的話，地圖也認不得是開車 */
+const WORDS = new Set(['mode']);
 /** 必填的，太空也不能整格拿掉 */
 const KEEP = new Set(['theme', 'item', 'label']);
 const RAW = new Set(['url', 'photo', 'photoCredit', 'code', 'phone', 'kind', 'period', 'date', 'timezone']);
 /** 模型寫的一塊行程：句子照上面的規則整理，名字和營業時間只換簡體字 */
 export function neat(v: unknown, key = ''): unknown {
   // 車票的「台北—台南」是起訖，不是破折號
-  if (typeof v === 'string') return RAW.has(key) ? v : PROSE.has(key) && !(key === 'label' && /^[^—]+—[^—]+$/.test(v)) ? tw(v) : trad(v).replace(/周(?=[一二三四五六日末])/g, '週');
+  if (typeof v === 'string') return RAW.has(key) ? v : WORDS.has(key) || (PROSE.has(key) && !(key === 'label' && /^[^—]+—[^—]+$/.test(v))) ? tw(v) : trad(v).replace(/周(?=[一二三四五六日末])/g, '週');
   if (Array.isArray(v)) return v.map(x => neat(x, key));
   return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, neat(x, k)])) : v;
 }

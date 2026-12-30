@@ -37,6 +37,11 @@ test('排行程：截斷會續寫、來源只留 http、不用外部地圖', asy
   await expect(page.locator('.src a')).toHaveCount(1); await expect(page.locator('.log')).not.toContainText('trip-ops');
   await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.leaflet-container')).toHaveCount(0); await expect(page.locator('.map-sketch')).toBeVisible(); await expect(page.locator('.map-note')).not.toContainText('可縮放');
 });
+test('要換成別的地方，結果一天都沒寫出來：原本的行程還在，重新打開也在', async ({ page }) => {
+  await page.locator('#list .open').first().click(); await tab(page, '對話'); await script(page, { text: '換成京都。\n' + ops({ reset: true }, { set: 'title', value: '京都 2 天' }) }); await ask(page, '換成去京都'); await idle(page);
+  await expect(page.locator('.log')).toContainText('AI 沒有寫出新的行程，原本的還在。再試一次。'); await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.hero__title')).toHaveText(trip.title);
+  await again(page); await expect(page.locator('#list .open')).toHaveCount(1); await page.locator('#list .open').first().click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(9);
+});
 test('改行程：衝突自動修，畫面捲到改過的那天', async ({ page }) => {
   await page.locator('.home .open').first().click(); await expect(page.locator('.log')).toContainText('（針對第 2 天）舊的對話'); await tab(page, '對話'); // 第一版的存檔格式也要讀得進來
   const bad = structuredClone(days[1]); bad.slots[0].closedDays = '週六休';

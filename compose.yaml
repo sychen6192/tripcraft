@@ -1,17 +1,21 @@
 # cp .env.example .env，改好 LLM_BASE_URL 之後：docker compose up -d --build
 # 要一起跑搜尋：.env 設 SEARXNG_URL=http://searxng:8080，然後 docker compose --profile search up -d --build
+x-log: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } } # 紀錄最多留 50 MB。不設的話會一直長，最後把硬碟塞滿
 services:
   app:
     build: .
+    logging: *log
     env_file: .env
     environment: { HOST: 0.0.0.0, PORT: "8787", DATA_DIR: /data }
-    volumes: ["data:/data"] # 帳號和行程都在這裡，每天會在 /data/backup 留一份
+    volumes: ["data:/data"] # 帳號和行程都在這裡，每天會在 /data/backup 留一份。.env 有設 BACKUP_DIR 的話，那個資料夾也要掛進來，例如 "/mnt/backup:/mnt/backup"
     ports: ["${APP_PORT:-8787}:8787"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     restart: unless-stopped
+    stop_grace_period: 150s # 關掉前會等正在寫的行程寫完，最多兩分鐘
   searxng:
     profiles: [search]
     image: searxng/searxng:latest
+    logging: *log
     environment: { SEARXNG_SECRET: "${SEARXNG_SECRET:-change-me}" }
     volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]
     restart: unless-stopped

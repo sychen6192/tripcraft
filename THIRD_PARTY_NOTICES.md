@@ -1,6 +1,6 @@
 # 用到別人的東西
 
-套件的授權在各自的 `node_modules` 裡，`skill/` 的在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。這裡列的是直接寫進程式碼的。
+這裡列的是直接寫進程式碼的。`skill/` 的在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)，套件的在各自的 `node_modules` 裡。打包的時候會把三邊併成一份 `licenses.txt`，網站的使用條款有連結。
 
 ## speak-human-tw（說人話）
 
@@ -18,4 +18,4 @@
 
 ## OpenCC
 
-`shared/words.ts` 的簡繁對照表，從 [OpenCC](https://github.com/BYVoid/OpenCC) 的 `STCharacters.txt` 挑出常用、一對一的八百多個字，部分改成台灣慣用的寫法。Apache License 2.0，Copyright 2010-2024 Carbo Kuo and contributors。
+`shared/words.ts` 的簡繁對照表，從 [OpenCC](https://github.com/BYVoid/OpenCC) 的 `STCharacters.txt` 挑出常用、一對一的八百多個字，部分改成台灣慣用的寫法。Apache License 2.0，全文在 [docs/apache-2.0.txt](docs/apache-2.0.txt)，Copyright 2010-2024 Carbo Kuo and contributors。

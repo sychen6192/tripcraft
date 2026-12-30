@@ -33,8 +33,12 @@ small, .fine { font-size: 14px; }
 .sec { margin-top: 44px; }
 .sec__title { margin-bottom: 12px; font-size: 22px; font-weight: 700; line-height: 1.3; }
 
+/* 金額、時間平常不從中間換行。字調大到一行放不下 14 個字，才准從中間換，不然右邊會被切掉 */
+.sec { container-type: inline-size; }
+@container (max-width: 14em) { .nb, .plain .btn { white-space: normal; } .price { min-width: 0; } }
+
 /* 按鈕：灰底加主色的字，不描邊 */
-.btn { min-height: 44px; border: 0; background: var(--fill); color: var(--accent); font-weight: 600; }
+.btn { max-width: 100%; min-height: 44px; border: 0; background: var(--fill); color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
 .btn--hero { margin-top: 20px; background: var(--bg-card); color: var(--accent); }
 @media (hover: hover) { .btn:hover { filter: brightness(.94); } }
 .badge, .pill { border-radius: 8px; font-weight: 600; }
@@ -120,6 +124,9 @@ small, .fine { font-size: 14px; }
 .stop__review { margin-top: 6px; font-size: 16px; }
 .facts { color: var(--text-dim); }
 .done-btn { border: 1.5px solid var(--rail); }
+/* 去過的：變淡會看不清楚，改成換顏色 */
+.is-done .card { opacity: 1; }
+.is-done :is(.stop__time b, .stop__name, .stop__review, .facts) { color: var(--text-dim); }
 .done-btn[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--day-ink); }
 .is-now .card { outline: 2px solid var(--accent); outline-offset: 0; }
 .is-now .stop__time::after { background: var(--accent); color: var(--accent-ink); font-weight: 600; }

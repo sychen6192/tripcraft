@@ -64,7 +64,7 @@ export function clean(x: unknown): Row | null {
   switch (x.k) {
     case 'who': { const name = str(x.name, 20); return name ? { ...card, k: 'who', name, ...(x.out === true && { out: true as const }) } : null; }
     case 'cost': {
-      const to = [...new Set(Array.isArray(x.to) ? x.to.filter(i => typeof i === 'string' && ID.test(i)) : [])].slice(0, 40) as string[], by = typeof x.by === 'string' && ID.test(x.by) ? x.by : '';
+      const to = [...new Set(Array.isArray(x.to) ? x.to.slice(0, 200).filter(i => typeof i === 'string' && ID.test(i)) : [])].slice(0, 40) as string[], by = typeof x.by === 'string' && ID.test(x.by) ? x.by : '';
       const v = amt && cur ? round(amt, dec(cur)) : 0; if (!v || !cur || !date || !by || !to.length) return null;
       const cat = (typeof x.cat === 'string' && Object.hasOwn(CATS, x.cat) ? x.cat : 'other') as Cat, own = x.mine === true;
       const parts = !own && isObj(x.parts) ? Object.fromEntries(to.map(i => [i, typeof x.parts[i] === 'number' && x.parts[i] >= 0 && isFinite(x.parts[i]) ? round(x.parts[i], dec(cur)) : 0])) : null;

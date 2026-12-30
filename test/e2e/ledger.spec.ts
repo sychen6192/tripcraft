@@ -1,13 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { again, ask, device, done, HOME, idle, mail, plan, quiet, signIn, signUp, stored, tab } from './helpers.ts';
+import { again, ask, device, done, HOME, idle, mail, plan, quiet, sent, signIn, signUp, stored, tab } from './helpers.ts';
 
 // 沖繩第 2 天，剛吃完午餐。匯率是假的：1 日圓 0.21 元
 const NOON = '2027-03-05T14:20:00+08:00', OKINAWA = 'skill/samples/okinawa-4d3n.trip.json', PHONE = { width: 390, height: 780 };
 const open = async (p: Page) => { await p.locator('#file').setInputFiles(OKINAWA); await tab(p, '記帳'); };
 const add = (p: Page) => p.getByRole('button', { name: '記一筆' }).click(), save = done, rows = (p: Page) => p.locator('.day-c li'), row = (p: Page, s: string) => p.locator('.day-c button', { hasText: s });
 const sums = (p: Page) => p.locator('.sums'), amount = (p: Page, n: number) => p.getByLabel('金額').fill(String(n)), item = (p: Page, s: string) => p.getByLabel('項目').fill(s);
-/** 帳真的送上雲端了 */
-const sent = (p: Page) => expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:money:')).every(k => { const b = JSON.parse(localStorage[k]); return b.n > 0 && !b.dirty.length; }))).toBe(true);
 
 test('手動記：只要打金額，其他照行程先帶好；分帳、結清、預算、改和刪', async ({ browser }) => {
   const { p, c, errors } = await device(browser, HOME, PHONE, NOON); await open(p); await expect(p.locator('.none')).toBeVisible(); await add(p); await expect(p.getByLabel('項目')).toHaveValue('岸本食堂 本店'); await expect(p.getByLabel('幣別')).toHaveValue('JPY'); await expect(p.getByLabel('分類')).toHaveValue('food');

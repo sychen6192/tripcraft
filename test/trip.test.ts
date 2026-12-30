@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { slim, textOf } from '../shared/chat.ts';
+import { asChat, both, fold, slim, stitch, TALK, textOf, type Msg } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { OpsStream } from '../shared/ops-stream.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
 import { sha1 } from '../shared/sha1.ts';
-import { applyOp, check, plain, tidy, Turn, type Op } from '../shared/trip.ts';
+import { applyOp, asTrip, check, plain, tidy, Turn, type Op } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
 
 const day = (name = '赤崁樓', extra = {}) => ({ slots: [{ name, period: 'morning', time: '09:00–10:00', lat: 22.9975, lng: 120.2025, ...extra }] });
@@ -38,6 +38,10 @@ test('照 skill 的欄位表收斂：拼錯的欄位改正、只給一句話也�
   assert.deepEqual(applyOp(null, { set: 'day', n: 1, value: { slots: ['赤崁樓'] } })!.trip.days[0].slots, [{ name: '赤崁樓' }]);
   assert.deepEqual(applyOp(null, { set: 'startDate', value: '2027/3/5' })!.trip.startDate, '2027-03-05');
   assert.deepEqual(tidy(sample()), sample(), '本來就對的資料一個字都不能動');
+});
+test('匯入的檔案：不是行程、一天都沒有的不收；壞掉的欄位整理過才進來，再存一次也一樣', () => {
+  for (const x of [null, 5, 'x', [], {}, { days: null }, { days: {} }, { days: [] }, { days: [null, 1, 'x'] }]) assert.equal(asTrip(x), null, JSON.stringify(x));
+  assert.deepEqual(asTrip(sample()), sample()); const t = asTrip({ ...sample(), startDate: 20270312, title: { zh: '台南' }, theme: ['x'], days: [null, ...sample().days] })!; assert.equal(t.days.length, sample().days.length); assert.equal(typeof (t.title ?? ''), 'string'); assert.deepEqual(asTrip(JSON.parse(JSON.stringify(t))), t); engine.pageBody(t); check(t);
 });
 test('照片和連結：模型寫的不收，匯入的行程原本就有的留著', () => {
   const t = tidy({ ...sample(), days: [{ slots: [{ name: '赤崁樓', period: 'morning', lat: 22.9975, lng: 120.2025, photo: 'File:Chihkan Tower.jpg', photoCredit: '某人／CC BY 4.0', officialUrl: 'https://a.tw/' }] }] });
@@ -125,4 +129,31 @@ test('一天的 JSON 壞了一角：把還完整的撿回來，不會多出怪�
     const r = salvageDay(s) as any; assert.deepEqual([r.theme, r.slots.map((x: any) => x.name), r.dining[0].place], ['老城', ['赤崁樓', '花園夜市'], '阿堂'], s);
   }
   assert.equal(salvageDay('{"theme":"老城"'), undefined); assert.match(where(`{"slots":[${a} ${b}]}`), /壞在「….*lng":120\.2\} 」後面/);
+});
+test('兩台的對話合在一起：那邊的在前，這邊多的接在後面，同一句用這邊的', () => {
+  const m = (id: string, text = id): Msg => ({ id, role: 'user', parts: [{ type: 'text', text }] }), ids = (ms: Msg[]) => ms.map(x => x.id + ':' + textOf(x)).join();
+  assert.equal(ids(both([m('a'), m('b')], [m('a', '改過'), m('c')])), 'a:改過,b:b,c:c'); assert.equal(ids(both([], [m('a')])), 'a:a'); assert.equal(ids(both([m('a')], [])), 'a:a');
+});
+test('兩台的對話合在一起：中間那邊沒有的，放回原本的位置；換掉的回答不會回來；太長丟掉的舊話從前面切', () => {
+  const m = (id: string): Msg => ({ id, role: id[0] === 'q' ? 'user' : 'assistant', parts: [{ type: 'text', text: id }] }), all = (s: string) => s.split(' ').filter(Boolean).map(m), ids = (theirs: string, mine: string) => both(all(theirs), all(mine)).map(x => x.id).join(' ');
+  for (const [theirs, mine, want] of [['q1 a1 q3 a3', 'q1 a1 q2 a2 q3 a3', 'q1 a1 q2 a2 q3 a3'], ['q1 a1 q3 a3', 'q1 a1 q2 a2 q3 a3 q4 a4', 'q1 a1 q2 a2 q3 a3 q4 a4'], ['q1 a1 q3 a3 q5', 'q1 a1 q2 a2 q3 a3 q4 a4', 'q1 a1 q2 a2 q3 a3 q5 q4 a4'], ['q1 a9 q2 a2', 'q1 a1 q2 a2 q3', 'q1 a9 q2 a2 q3'], ['q1 q2 a2', 'q1 a1 q2 a2', 'q1 a1 q2 a2'], ['q2 a2', 'q1 a1 q2 a2 q3', 'q1 a1 q2 a2 q3']]) assert.equal(ids(theirs, mine), want, `${theirs}｜${mine}`);
+  const old = Array.from({ length: 64 }, (_, i) => m((i % 2 ? 'a' : 'q') + i)), full = [...old.slice(6), m('q90'), m('a90')]; assert.deepEqual(both(full, old).slice(-TALK).map(x => x.id), full.slice(-TALK).map(x => x.id));
+  const many = Array.from({ length: 60_000 }, (_, i) => m('q' + i)), t = performance.now(); both([many[0], many.at(-1)!], many); assert.ok(performance.now() - t < 500, '有人硬塞很多句，也不能算很久');
+});
+test('照畫面上的對話存：這台存著、畫面還沒有的那幾句留著，按「再試一次」換掉的回答不留', () => {
+  const m = (id: string): Msg => ({ id, role: id[0] === 'q' ? 'user' : 'assistant', parts: [{ type: 'text', text: id }] }), all = (s: string) => s.split(' ').filter(Boolean).map(m), ids = (had: string, mine: string) => fold(all(had), all(mine)).map(x => x.id).join(' ');
+  for (const [had, mine, want] of [['q1 a1', 'q1 a1 q2 a2', 'q1 a1 q2 a2'], ['q1 a1 q2 a2', 'q1 a1 q3 a3', 'q1 a1 q2 a2 q3 a3'], ['q1 a1 q2 a2', 'q1 a1 q2 a9', 'q1 a1 q2 a9'], ['q1 a1 q2', 'q1 a1', 'q1 a1 q2'], ['', 'q1', 'q1'], ['q1 a1', '', 'q1 a1']]) assert.equal(ids(had, mine), want, `${had}｜${mine}`);
+});
+test('兩個分頁同一刻存對話，後寫的還不知道這邊剛講了什麼：接在後面，兩邊各接一次就一樣，不會一直互相改寫', () => {
+  const m = (id: string): Msg => ({ id, role: id[0] === 'q' ? 'user' : 'assistant', parts: [{ type: 'text', text: id }] }), all = (s: string) => s.split(' ').filter(Boolean).map(m), many = (who: string, n: number) => Array.from({ length: n }, (_, i) => m((i % 2 ? 'a' : 'q') + who + i)), full = many('丙', TALK);
+  for (const [theirs, mine, want] of [['q1 a1', 'q1 a1 q2 a2', 'q1 a1 q2 a2'], ['q1 a1 q3 a3', 'q1 a1 q2 a2', 'q1 a1 q3 a3 q2 a2'], ['q1 a1 q2 a2', 'q1 a1', 'q1 a1 q2 a2'], ['q1 a9', 'q1 a1 q2 a2', 'q1 a9 q2 a2'], ['', 'q1 a1', 'q1 a1'], ['q5 a5', 'q1 a1', 'q5 a5 q1 a1']]) assert.equal(stitch(all(theirs), all(mine)).map(x => x.id).join(' '), want, `${theirs}｜${mine}`); assert.equal(stitch(full, all('q1 a1')), full, '一句都對不上、那邊又滿了');
+  for (let k = 0; k < 600; k++) {
+    const old = many('丁', k % 67), a = [...old, ...many('甲', 2 * (k % 3))].slice(-TALK), b = [...old, ...many('乙', 2 * ((k >> 2) % 3))].slice(-TALK), one = stitch(b, a).slice(-TALK); assert.equal(stitch(one, b), one, '另一邊看到就不用再改');
+    for (const x of [...a, ...b]) assert.ok(one.includes(x) || old.includes(x), `少了 ${x.id}`);
+  }
+});
+test('匯入的對話：認得的才收，檔案亂改也不會讓畫面壞掉', () => {
+  const said = [{ id: 'x', role: 'user', parts: [{ type: 'text', text: '去台南' }] }, { role: 'assistant', parts: [{ type: 'text', text: '好了。' }, { type: 'data-did', data: '第 2 天' }, { type: 'data-ask', data: ['when', 'toString', 3] }, { type: 'data-doubt', data: ['甲店', 1] }, { type: 'source-url', url: 'https://a.b/c', title: '標題' }, { type: 'source-url', url: 'javascript:alert(1)' }, { type: 'tool-x' }] }];
+  const ms = asChat(said); assert.deepEqual(ms.map(m => m.id), ['old-0', 'old-1'], '代號重新編，不會跟這台的撞在一起'); assert.deepEqual(ms[1].parts, [{ type: 'text', text: '好了。' }, { type: 'data-did', data: '第 2 天' }, { type: 'data-ask', data: ['when'] }, { type: 'data-doubt', data: ['甲店'] }, { type: 'source-url', sourceId: 'https://a.b/c', url: 'https://a.b/c', title: '標題' }]);
+  for (const bad of [null, 'x', {}, [null, 1, 'x', {}, { role: 'user' }, { role: 'system', parts: [{ type: 'text', text: 'x' }] }, { role: 'user', parts: {} }, { role: 'user', parts: [null, 5, { type: 'text', text: {} }] }]]) assert.deepEqual(asChat(bad), []); assert.equal(asChat(Array(300).fill(said[0])).length, 60);
 });

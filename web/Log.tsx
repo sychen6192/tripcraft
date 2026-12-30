@@ -43,7 +43,7 @@ export function Log(p: { messages: Msg[]; busy: boolean; status: string; /** 連
   // 卡片比較高：從題目開頭看，不要一出來就捲到最底下
   useEffect(() => { if (!asks) return; const b = box.current!, top = b.querySelector('.quiz')!.closest('li')!.previousElementSibling ?? b; b.scrollTop += top.getBoundingClientRect().top - b.getBoundingClientRect().top - 14; if (matchMedia('(pointer:coarse)').matches) (document.activeElement as HTMLElement | null)?.blur(); }, [asks, n]);
   useEffect(down); useEffect(() => { const o = new ResizeObserver(down); o.observe(box.current!); return () => o.disconnect(); }, []);
-  const last = p.messages.at(-1), label = p.lost ? '連線斷了，正在接回來' : doing(last, p.status);
+  const last = p.messages.at(-1), label = p.lost ? (navigator.onLine ? '連線斷了，正在接回來' : '沒有網路，連上就接著寫') : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
   const gone = (m: Msg) => doubtOf(m).filter(x => p.doubt.includes(x)), warn = (a: string[]) => a.length > 0 && `查不到${a.map(x => `「${x}」`).join('')}。可能是小店沒登記，也可能是 AI 記錯，去之前先確認。`;
   const loud = p.busy ? label : last?.role === 'assistant' ? aloud([textOf(last), tell(didOf(last)), costOf(last), warn(gone(last))]) : '';

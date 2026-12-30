@@ -16,12 +16,14 @@ export function makeTickets(db: DB) {
       const t: Ticket = old && old.tries < TRIES ? { ...old, until: Math.max(old.until, until) } : { email, token: randomBytes(24).toString('base64url'), code: String(randomInt(1e6)).padStart(6, '0'), until, tries: 0, used: 0 };
       db.prepare('insert or replace into login (email, token, code, until, tries, used) values (?,?,?,?,?,?)').run(t.email, t.token, t.code, t.until, t.tries, t.used); return t;
     },
+    /** 這張連結是誰的，只看不用。過期了回空的 */
+    whose: (token: string) => by('token', token)?.email ?? '',
     /** 用連結登入。回信箱，過期了回空的 */
     byLink(token: string) { const t = by('token', token); return t ? use(t) : ''; },
     /** 用數字登入。猜錯太多次，這一組就作廢 */
     byCode(email: string, code: string): { email: string } | { bad: 'CODE_OLD' | 'CODE_BAD' } {
       const t = by('email', email); if (!t || t.tries >= TRIES) return { bad: 'CODE_OLD' };
-      if (code.length === t.code.length && timingSafeEqual(Buffer.from(code), Buffer.from(t.code))) return { email: use(t) };
+      const a = Buffer.from(code), b = Buffer.from(t.code); if (a.length === b.length && timingSafeEqual(a, b)) return { email: use(t) }; // 比的是位元組：全形的數字也是六個字，長度不一樣會丟錯
       db.prepare('update login set tries=tries+1 where email=?').run(email); return { bad: 'CODE_BAD' };
     },
   };

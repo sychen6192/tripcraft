@@ -3,6 +3,7 @@
 // 不用 tool calling，也不帶行程和排行程的規則，所以小模型也做得來、回得快。自架和 artifact 共用。
 import type { Plain } from './chat.ts';
 import { balances, BASE, capOf, cash, CATS, costs, CUR, curName, curOf, guess, howSplit, nameOf, nowAt, people, rateRow, settle, sumUp, whenText, type Cat, type Cost, type Paid, type Row, type Who } from './money.ts';
+import { int, word } from './fit.ts';
 import { closing } from './salvage.ts';
 import { addDays, isObj, todayISO, validISO, type Trip } from './trip.ts';
 
@@ -79,7 +80,7 @@ const OWN = /自己的|自己(?:買|花|付|吃|喝|用)|我個人/;
 const asking = (s: string): Ask['what'] | null => (/預算|剩|超支|夠不夠/.test(s) ? 'budget' : /誰.{0,4}誰|結清|結帳|欠|怎麼分|[還給].{1,4}多少/.test(s) ? 'settle' : null);
 function draft(x: Record<string, any>, raw: string, /** 這句話只講了一筆 */ solo: boolean): Draft {
   const text = raw.normalize('NFKC'), said = named(raw), wrote = toCur(x.currency), cur = wrote && said.includes(wrote) ? wrote : solo && said.length === 1 ? said[0] : undefined;
-  const s = x.split, cat = CATEGORY.get(String(x.category ?? '').trim()), amount = toNumber(x.amount), unit = UNIT.test(text), str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+  const s = x.split, cat = CATEGORY.get(word(x.category).trim()), amount = toNumber(x.amount), unit = UNIT.test(text), str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
   const split = s === '自己' || s === 'own' ? 'own' as const : typeof s === 'string' && s.trim() ? s.split(/[、,，\s]+/).filter(Boolean) : Array.isArray(s) ? s.filter((v): v is string => typeof v === 'string' && !!v.trim()).map(v => v.trim()) : isObj(s) ? Object.fromEntries(Object.entries(s).flatMap(([k, v]) => { const n = toNumber(v); return n ? [[k.trim(), n]] : []; })) : undefined;
   // 說的是單價，模型卻自己乘好了：數字對得回去就收，不再乘一次
   const ok = !!amount && heard(amount, text), done = !!amount && !ok && unit && [...text.replace(/,/g, '').matchAll(/\d+(?:\.\d+)?/g)].some(m => { const k = amount / Number(m[0]); return Number.isInteger(k) && k > 1 && k <= 40; });
@@ -87,7 +88,8 @@ function draft(x: Record<string, any>, raw: string, /** 這句話只講了一筆
   const mine = solo && OWN.test(text) && /^(?:我|自己|本人)?$/.test(payer), has = split && (split === 'own' || (Array.isArray(split) ? split.length : Object.keys(split).length));
   return { ...(str(x.name, 40) && { name: str(x.name, 40) }), ...((ok || done) && { amount }), ...(many > 1 ? { times: many } : each && !many && { each: true as const }), ...(cur && { cur }), ...(payer && { payer }), ...(mine ? { split: 'own' as const } : has && { split }), ...(cat && { cat }), ...(validISO(x.date) && { date: x.date }) };
 }
-/** 從回覆裡找出 JSON。前後有廢話、包在程式碼區塊、多一個逗號都沒關係；一筆一個、add 寫了兩次、第二筆忘了左括號，也接得起來 */
+/** 從回覆裡找出 JSON。前後有廢話、包在程式碼區塊、多一個逗號都沒關係；一筆一個、add 寫了兩次、第二筆忘了左括號，也接得起來。
+    模型有時會卡在同一個字一直寫，左括號找五百個就夠了 */
 function pieces(raw: string): Record<string, any>[] {
   const s = raw.replace(/^[\s\S]*<\/think>/, '');
   const parse = (t: string): Record<string, any> | null => {
@@ -95,7 +97,7 @@ function pieces(raw: string): Record<string, any>[] {
     for (const v of [u, u.replace(/,\s*([}\]])/g, '$1').replace(/[\n\r\t]+/g, ' ')]) try { const o = JSON.parse(v); if (isObj(o)) return o; } catch { /* 換下一種 */ }
     return null;
   };
-  const scan = (t: string, ok: (o: Record<string, any>) => boolean) => { const out: Record<string, any>[] = []; for (let i = t.indexOf('{'); i >= 0;) { const e = closing(t, i), o = e < 0 ? null : parse(t.slice(i, e)), hit = !!o && ok(o); if (hit) out.push(o!); i = t.indexOf('{', hit ? e : i + 1); } return out; };
+  const scan = (t: string, ok: (o: Record<string, any>) => boolean) => { const out: Record<string, any>[] = []; for (let i = t.indexOf('{'), left = 100; i >= 0 && left--;) { const e = closing(t, i), o = e < 0 ? null : parse(t.slice(i, e)), hit = !!o && ok(o); if (hit) out.push(o!); i = t.indexOf('{', hit ? e : i + 1); } return out; };
   const whole = (o: object) => ['add', 'edit', 'remove', 'ask', 'other'].some(k => k in o), mend = s.replace(/\}\s*,\s*(?="(?:name|amount|i)"\s*:)/g, '},{');
   for (const [t, ok] of [[s, whole], [mend, whole], [s, (o: object) => 'amount' in o]] as const) { const out = scan(t, ok); if (out.length) return out; }
   return s.includes('{') ? scan(s, () => true).slice(0, 1) : [];
@@ -105,14 +107,14 @@ export function readTalk(raw: string, text: string): Talk | null {
   const all = (key: string) => found.flatMap(o => Object.entries(o).flatMap(([k, v]): unknown[] => (k.replace(/\d+$/, '') !== key ? [] : Array.isArray(v) ? v : [v]))), bare = found.filter(o => 'amount' in o); // 少包一層 add 也認得
   const adds = [...all('add').filter(isObj), ...bare.filter(o => !index(o.i))], edits = [...all('edit').filter(isObj), ...bare].filter(index), solo = adds.length + edits.length === 1;
   const add = adds.map(x => draft(x, text, solo)), edit = edits.map(x => ({ ...draft(x, text, solo), i: index(x) })), drop = all('remove').map(index).filter(Boolean);
-  const q = all('ask').find(x => isObj(x) || typeof x === 'string'), a: Record<string, any> | null = isObj(q) ? q : q ? { what: q } : null, cat = CATEGORY.get(String(a?.category ?? '').trim());
+  const q = all('ask').find(x => isObj(x) || typeof x === 'string'), a: Record<string, any> | null = isObj(q) ? q : q ? { what: q } : null, cat = CATEGORY.get(word(a?.category).trim());
   const ask: Ask | null = a && { what: asking(text) ?? (['total', 'settle', 'budget'].includes(a.what) ? a.what : 'total'), ...(cat && { cat }), ...(validISO(a.date) && { date: a.date }), ...(typeof a.who === 'string' && a.who.trim() && { who: a.who.trim() }) };
   return { add, edit, drop, ask, other: !(add.length + edit.length + drop.length) && !ask };
 }
 /** 瀏覽器送來的現況，檢查過才用 */
 export function readScene(x: unknown): Scene | undefined {
-  if (!isObj(x) || !validISO(x.today) || !Array.isArray(x.names) || !Array.isArray(x.recent)) return; const s = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').slice(0, n);
-  return { today: x.today, when: s(x.when, 20), now: s(x.now, 40), cur: toCur(x.cur) ?? BASE, names: x.names.slice(0, 40).map(v => s(v, 20)), recent: x.recent.filter(isObj).slice(-12).map((r, k) => ({ i: Number(r.i) || k + 1, line: s(r.line, 160) })) };
+  if (!isObj(x) || !validISO(x.today) || !Array.isArray(x.names) || !Array.isArray(x.recent)) return; const s = (v: unknown, n: number) => word(v).replace(/\s+/g, ' ').slice(0, n);
+  return { today: x.today, when: s(x.when, 20), now: s(x.now, 40), cur: toCur(x.cur) ?? BASE, names: x.names.slice(0, 40).map(v => s(v, 20)), recent: x.recent.filter(isObj).slice(-12).map((r, k) => ({ i: int(r.i) || k + 1, line: s(r.line, 160) })) };
 }
 export type Speak = (messages: Plain[]) => Promise<string>;
 /** 問一次模型。聽不懂回 null */

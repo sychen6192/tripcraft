@@ -83,6 +83,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - 步行和開車要多久，是問 OpenStreetMap 的路線服務，AI 猜得太離譜就換掉。大眾運輸查不到，維持 AI 寫的。
 - 簡體字、中國用語、半形標點、表情符號，寫進行程前都會換掉。「必訪」「充滿⋯⋯氣息」這種空話會請模型重寫一次，不想多花那幾秒就設 `LLM_POLISH=off`。
 - 每一天、每一站都有「請 AI 改」，按了再說要改什麼，它就只動那裡。改錯可以復原。
+- 隔天才發現改壞了也救得回來：登入之後，每次請 AI 改之前、自己或旅伴改了一陣子、一次拿掉一大半，都會留一份，最多二十份。按「改日期、人數、步調」，最下面有「換回之前的樣子」。
 - 不想用講的，就按「自己排」拖拉順序、改時間、搬到別天、加減景點，後面的時間會跟著挪。
 - 可以貼上現成行程，或匯入之前的檔案接著改。
 - 行程頁跟 travel-plan-tw 做出來的是同一套：每日時間軸、地圖、待辦倒數、打卡，旅途中會顯示現在和下一站。
@@ -97,7 +98,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - 思考內容或工具呼叫漏進對話：自動清掉。
 - 參數的 JSON 壞了一角：把完整的部分撿回來，不用整天重寫。一直寫壞就改用文字格式接著寫，查到的座標會帶過去。
 - 地點查詢連不上：不會一查再查，先用模型知道的位置寫完。
-- 讀 prompt 很慢的大模型：不設時限，按停止會真的切斷推論。
+- 讀 prompt 很慢的大模型：半小時完全沒動靜才放棄（`LLM_TIMEOUT`），按停止會真的切斷推論。
 - 停不下來、一直重複：每一步有輸出上限（`LLM_MAX_OUTPUT_TOKENS`），切掉後會接著寫；同樣的東西也不會一查再查。
 
 ## 記帳
@@ -106,7 +107,7 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 
 ![手機版：在對話裡說一句就記好、記帳分頁、記一筆](docs/ledger.png)
 
-- 按「記一筆」只要打金額，日期、幣別、項目照行程先帶好，沒網路也能記。
+- 按「記一筆」只要打金額，日期、幣別、項目照行程先帶好。沒網路也看得到，也能記。
 - 也可以用講的，像「晚餐 12600 我付，三個人分」「剛剛那筆改成 800」「阿美還我 500」「花了多少」。記了什麼會秀出來，聽錯就按「復原」。AI 只負責聽懂，加總、換匯、分帳都是程式算的。
 - 要分帳就加上名字，對方不用有帳號；一起編輯的人會自動在名單裡，也看得到、記得了。最後算出誰要給誰，轉帳次數最少。
 - 標成「自己的」，別人看不到，也不算進分帳。
@@ -123,7 +124,8 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 
 - 手機、電腦看到的是同一批行程。
 - 要給別人看就傳一個連結，不用登入，打開就是最新的；不想給看了就收回。
-- 朋友點邀請連結就能一起編輯，誰在看、誰改了什麼、誰記了一筆，馬上看得到。跟 AI 的對話是各人自己的。
+- 朋友點邀請連結就能一起編輯，誰在看、誰改了什麼、誰記了一筆，馬上看得到。兩個人同時改同一天，兩邊改的都會留著。跟 AI 的對話是各人自己的。
+- 邀請連結貼到 LINE，預覽會寫是誰邀的、哪一份。點下去會用手機平常的瀏覽器打開，因為 Google 不讓人在 LINE 裡面登入。
 - 按右上角的頭像，可以下載全部的行程、對話和帳，也可以刪帳號。下載的檔案之後匯得回來。
 
 | 怎麼登入 | 要設什麼 |
@@ -151,14 +153,15 @@ MAIL_PASS=xxxx xxxx xxxx xxxx
 LOGIN=required            # 登入才能請 AI 排
 SIGNUP_CODE=自己想一個     # 第一次登入要填，拿邀請連結來的人不用
 DAILY_LIMIT=30            # 每人每天請 AI 幾次
+DAILY_TOTAL=300           # 整個網站一天加起來幾次
 PUBLIC_URL=https://你的網址 # 沒填的話登入信裡沒有連結，首頁和邀請連結貼到 LINE 也沒有圖
 # MAIL_USER、MAIL_PASS 也要填，朋友才收得到登入信
 # 用 Docker 跑的話再加 TRUST_PROXY=1，不然每個人的次數會算在一起
 ```
 
-同一時間只寫一份，後面的會看到前面還有幾份在排。模型撐得住就調高 `LLM_CONCURRENCY`。一個人最多同時排三份，在畫面上查地點、匯率、路線一分鐘最多 30 次，免得一個人把大家卡住。
+同一時間只寫一份，後面的會看到前面還有幾份在排。模型撐得住就調高 `LLM_CONCURRENCY`。免得一個人把大家卡住，一個人最多同時排三份、存 500 份行程（總共 50 MB），一份行程最多 40 天、30 萬個字，一本帳最多 3000 筆（自己的帳每個人另外算 3000 筆），在畫面上查地點、匯率、路線一分鐘最多 30 次。
 
-**資料都在 `data/`**（Docker 是名叫 `data` 的 volume），一個 SQLite 檔，每天自動備份、留 14 份。要還原：
+**資料都在 `data/`**（Docker 是名叫 `data` 的 volume），一個 SQLite 檔，每天自動備份、留 14 份。硬碟壞了會連備份一起不見，要放心就設 `BACKUP_DIR`，在另一顆硬碟或掛進來的網路硬碟多留一份。要還原：
 
 ```bash
 systemctl --user stop tripcraft && cd ~/tripcraft/data
@@ -166,9 +169,62 @@ rm -f tripcraft.db-wal tripcraft.db-shm && cp backup/tripcraft-日期.db tripcra
 systemctl --user start tripcraft
 ```
 
+用 Docker 的話：
+
+```bash
+docker compose stop app
+docker compose run --rm app sh -c 'rm -f /data/tripcraft.db-wal /data/tripcraft.db-shm && cp /data/backup/tripcraft-日期.db /data/tripcraft.db'
+docker compose start app
+```
+
+還原之後，備份那天以後改的行程、對話和帳，大家的手機、電腦上都還有，他們打開就會自己補回去，兩個人都改過的也會合在一起。剩下要人處理的：
+
+- 備份之後才登入的，要再登入一次。
+- 備份之後才加入共編的，要重新邀請。他手上那份會變成他自己的。
+- 備份之後刪掉的行程會跑回來，再刪一次就好。
+- 備份之後刪掉、停用的帳號會跑回來，用 `npm run user` 再刪、再停用一次。
+- 備份之後移除的旅伴、收回的分享連結也會跑回來，請建立行程的人再移除、再收回一次。
+
 ## 給外人用、要收費之前
 
-自己和朋友用，上面設好就夠了。要開放給不認識的人，還有兩件事。
+自己和朋友用，上面設好就夠了。要開放給不認識的人，先跑這個：
+
+```bash
+npm run ready      # Docker 是 docker compose exec app node server/ready.ts
+```
+
+它看你的設定和這台主機，幾秒就講完還差什麼：✗ 一定要處理，！自己看過一次。下面是每一項在講什麼。
+
+**帳單要有上限**。`DAILY_LIMIT` 只管一個人，可是帳號能一直開，所以整個網站也要設：
+
+| 設定 | 管什麼 |
+| :-- | :-- |
+| `DAILY_TOTAL` | 整個網站一天請 AI 幾次 |
+| `DAILY_TOKENS` | 整個網站一天用掉幾個 token。接照量收費的雲端模型，用這個比較準 |
+| `LLM_TIMEOUT` | 模型幾秒完全沒動靜就放棄，換下一個人。預設 1800 |
+| `DAILY_SIGNUPS` | 一天寄幾封登入信給還沒有帳號的人。有人拿假信箱來灌的時候，寄信的額度才會留給老客人 |
+
+這幾個只擋得住從網站進來的。模型廠商的後台也要設每月上限，金鑰外流才不會燒光。
+
+**登入信要進得了信箱**。客人只能靠這封信登入，進了垃圾郵件就等於進不來，主機這邊看到的卻是寄成功了。人多就換成寄信服務，用自己的網域寄，照它的說明把 SPF、DKIM、DMARC 設到網域上，[Gmail 規定要有](https://support.google.com/mail/answer/81126)。設好之後，寄一封到 Gmail、Yahoo、Outlook 各看一次。
+
+**有人亂來要擋得掉**。分享頁最下面有「檢舉這一頁」，會連到你的 `SITE_CONTACT`。
+
+```bash
+npm run user                          # 有誰、請了幾次 AI、用掉多少 token、佔多少空間
+npm run user -- unlink 分享連結        # 收回那一頁，順便告訴你是誰的
+npm run user -- block 信箱             # 停用：馬上登出，分享的連結都打不開，也不能再開帳號
+npm run user -- unblock 信箱           # 恢復，行程都還在
+npm run user -- email 舊信箱 新信箱     # 客人換了信箱
+```
+
+**出事要有人知道**。找個監控服務每分鐘看一次 `/healthz/all`，平常回 200，客人用不了就回 503：資料庫讀不到、硬碟快滿、登入信連續三封寄不出去（後面會寫 `mail`）、AI 連續三次沒寫出東西（`ai`）、當天整個網站的額度用完（`quota`）。修好之後，寄成一封、寫成一次就會變回來。`/healthz` 只看資料庫和硬碟，給會自己把主機重開的平台用。
+
+AI 出錯時，客人看到的是一句話和四碼的代號，真正的原因在紀錄裡，用代號找：`journalctl --user -u tripcraft | grep 代號`（Docker 是 `docker compose logs app`）。
+
+客人的畫面壞掉也會記一行，開頭是 `[page]`，後面是代號、錯在哪幾行、用什麼瀏覽器，沒有行程內容。那個位置是打包過的檔案，把那行貼在 `npm run where --` 後面，會講是原始碼的哪一行。
+
+更新、重開之前會先等正在寫的行程寫完，最多兩分鐘。當機的話，AI 寫到一半的那一份會不見，存好的不會。
 
 **填上你是誰**。`/privacy`（隱私權）和 `/terms`（使用條款）會照你實際接的服務自動寫好，首頁和登入畫面都有連結。Google 登入送審也要填隱私權的網址。
 
@@ -176,8 +232,6 @@ systemctl --user start tripcraft
 SITE_OWNER=你或公司的名字
 SITE_CONTACT=聯絡信箱或網址
 ```
-
-這兩頁是底稿，不是律師寫的。要收費的話，付款、退費、發票和消費者保護法要求的內容得自己補，補在 `server/legal.ts`。
 
 **把免費的公用服務換掉**。預設接的都是別人免費提供的，自己用沒問題，拿來營業有的不允許、有的會被擋：
 
@@ -189,6 +243,13 @@ SITE_CONTACT=聯絡信箱或網址
 | 台日以外的地圖圖片 | OpenStreetMap | [用量大會被擋，不會先通知](https://operations.osmfoundation.org/policies/tiles/) | `TILES_URL`、`TILES_CREDIT` 填別家的 |
 
 換好跑 `npm run doctor`，天氣、地點、路線會各查一次給你看。
+
+**程式幫不了、要你決定的**：
+
+- **怎麼收錢**。這裡沒有付款、訂閱、開發票的功能，要另外接。
+- **怎麼退費**。網路上賣的東西，客人原則上有七天可以反悔。線上服務能不能排除要看個案，而且要[事先講清楚](https://www.ey.gov.tw/Page/24C4B877E850ED4E/36663b43-67df-4bdb-b8f7-d6a649b95223)，不是寫在條款裡就算數。
+- **條款給律師看過**。那兩頁是底稿，不是律師寫的。要補的寫在 `server/legal.ts`。
+- **個資外洩怎麼通知客人**。這是[個資法第 12 條](https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=I0050021&flno=12)要求的，先想好誰來做、信怎麼寫。
 
 ## 部署成 artifact
 
@@ -214,7 +275,7 @@ SITE_CONTACT=聯絡信箱或網址
 
 模型呼叫工具、模型吐出文字格式、你在畫面上拖拉，全部變成同一種 `Op`，走同一個 `applyOp`（`shared/trip.ts`），改的都是同一份行程。所以 AI 看到的和你看到的永遠一樣，兩種部署也能共用同一套畫面。
 
-同步和一起編輯也走 `Op`：瀏覽器先套用再送上去，伺服器照收到的順序套在最新那份、版號加一，再廣播給其他開著的人（`web/cloud.ts`、`server/trips.ts`）。
+同步和一起編輯也走 `Op`：瀏覽器先套用再送上去，伺服器照收到的順序套在最新那份、版號加一，再廣播給其他開著的人（`web/cloud.ts`、`server/trips.ts`）。同一天兩邊都改過的，照各自動了什麼合在一起（`shared/merge.ts`）。
 
 一輪對話開始後就由主機寫完，跟手機的連線無關。寫出來的東西先記在主機（`server/runs.ts`），手機斷線、重新整理，都從收到的那一段接著拿（`web/follow.ts`）。主機重開就沒了，畫面會請你再試一次。
 
@@ -223,7 +284,7 @@ SITE_CONTACT=聯絡信箱或網址
 | 目錄 | 內容 |
 | :-- | :-- |
 | `shared/` | 行程狀態、檢核、記帳的算法、給模型的規則、文字協定。純函式，前後端共用。工具參數的格式從 skill 的欄位表產生，不另外列 |
-| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），寄登入信，還有 `doctor`、`try`、`hear`、`user` |
+| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），寄登入信，還有 `doctor`、`ready`、`try`、`hear`、`user` |
 | `web/` | React 前端。兩種部署的差別在 `transport.ts`、`platform.ts`，還有只給自架版的 `follow.ts`、`cloud.ts` |
 | `skill/` | [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔：版面、頁面腳本、檢核、行事曆、資料契約。用 `npm run sync:skill` 更新，不要手改 |
 
@@ -246,6 +307,7 @@ SITE_CONTACT=聯絡信箱或網址
 - 記帳不能拍收據，也不接信用卡和電子發票。
 - 地點和路線都用公用的免費服務，整台主機每秒只能查一次。很多人一起用請自架，設 `NOMINATIM_URL`、`OSRM_URL`，就沒有這個限制。
 - 沒有收費、訂閱，也沒有管理後台。帳號用 `npm run user` 管。
+- 只能跑在一台主機上。資料是一個 SQLite 檔，寫到一半的行程記在記憶體裡，不能開好幾台分流。
 - 地圖上沒登記的小店，跟 AI 編出來的店分不出來，都會說查不到。
 
 ## 開發
@@ -260,4 +322,4 @@ npm run test:e2e      # 開瀏覽器把兩種部署各走一遍（先 build 和 
 
 ## 授權
 
-MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。行程頁的圖示是 Lucide（ISC），授權全文在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。用字的規矩來自 speak-human-tw（MIT），簡繁對照來自 OpenCC（Apache-2.0），見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。畫面的顏色、字級和元件寫在 [DESIGN.md](DESIGN.md)。
+MIT。引擎來自 travel-plan-tw，改作自 [travel-plan-viz](https://github.com/zexuanw958-svg/travel-plan-viz)。行程頁的圖示是 Lucide（ISC），授權全文在 [skill/THIRD_PARTY_NOTICES.md](skill/THIRD_PARTY_NOTICES.md)。用字的規矩來自 speak-human-tw（MIT），簡繁對照來自 OpenCC（Apache-2.0），見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。打包進網頁的套件，授權都列在網站的 `/licenses.txt`。畫面的顏色、字級和元件寫在 [DESIGN.md](DESIGN.md)。

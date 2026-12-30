@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { short } from '../shared/ask.ts';
 import { engine } from '../shared/engine.ts';
 
-export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean; /** 串流到一半才報錯 */ broken?: string }
+export interface Step { text?: string; think?: string; calls?: { name: string; args: unknown; raw?: string }[]; finish?: string; status?: number; /** 舊版 vLLM 的錯誤格式：message 在最外層 */ flat?: boolean; /** 串流到一半才報錯 */ broken?: string; /** 收了不回，模擬卡住 */ hang?: boolean; /** 先停這麼久才開始回 */ wait?: number; /** 寫到一半斷線 */ drop?: boolean; /** 用掉幾個 token：讀、寫。對方有問才報 */ usage?: [number, number] }
 export interface Mock { server: Server; url: string; seen: any[]; script: Step[]; /** 回到一半被對方切斷的次數 */ cut: number; close(): Promise<void> }
 
 export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: number; fallback?: (body: any) => Step } = {}): Promise<Mock> {
@@ -16,6 +16,7 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
     const body = JSON.parse(raw); seen.push(body);
     const step = m.script.shift() ?? o.fallback?.(body) ?? { text: '（劇本用完了）' };
     if (step.status) { s.writeHead(step.status, { 'content-type': 'application/json' }); return s.end(JSON.stringify(step.flat ? { object: 'error', message: step.text, code: step.status } : { error: { message: step.text } })); }
+    if (step.hang) return; if (step.wait) await new Promise(r => setTimeout(r, step.wait));
     s.writeHead(200, { 'content-type': 'text/event-stream' });
     let done = false; s.on('close', () => { if (!done) m.cut++; });
     const send = async (delta: object, finish: string | null = null) => { if (s.destroyed) return; s.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`); if (o.delay) await new Promise(r => setTimeout(r, o.delay)); };
@@ -27,8 +28,10 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
       await send({ tool_calls: [{ index: i, id, type: 'function', function: { name: c.name, arguments: '' } }] });
       for (const p of parts(c.raw ?? JSON.stringify(c.args), 200)) await send({ tool_calls: [{ index: i, function: { arguments: p } }] });
     }
+    if (step.drop) { done = true; await new Promise(r => setTimeout(r, 30)); return s.destroy(); }
     if (step.broken) { s.write(`data: ${JSON.stringify({ error: { message: step.broken, type: 'api_error' } })}\n\n`); done = true; return s.end(); }
     await send({}, step.finish ?? (step.calls ? 'tool_calls' : 'stop'));
+    if (step.usage && body.stream_options?.include_usage) { const [a, b] = step.usage; s.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [], usage: { prompt_tokens: a, completion_tokens: b, total_tokens: a + b } })}\n\n`); }
     done = true; s.end('data: [DONE]\n\n');
   });
   await new Promise<void>(r => server.listen(o.port ?? 0, '127.0.0.1', r));
@@ -41,10 +44,20 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     const book = demoMoney(String(body.messages.at(-1)?.content ?? '')); if (book) return { text: book };
     if (/會做什麼/.test(String(body.messages.at(-1)?.content ?? ''))) return { text: '排行程、改行程、記帳。先說要去哪、幾天。' };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
+    if (/【使用者說】\n再加一天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
+    if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
+    if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
     const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };
   } });
 }
+
+/** 換成別的旅程：先清掉再寫，第一天慢慢來 */
+const kyoto: Step[] = [
+  { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 2 天 1 夜', destination: '京都', startDate: '2027-04-02', dayCount: 2 } }] },
+  { wait: 4000, calls: [{ name: 'set_day', args: { n: 1, day: { theme: '東山', slots: [{ name: '清水寺', period: 'morning', time: '09:00–11:00', lat: 34.9949, lng: 135.785 }] } } }] },
+  { calls: [{ name: 'set_day', args: { n: 2, day: { theme: '伏見', slots: [{ name: '伏見稻荷大社', period: 'morning', time: '09:00–11:00', lat: 34.9671, lng: 135.7727 }] } } }] },
+];
 
 /** 示範模式也聽得懂最基本的記帳：「晚餐 1200 我付，三個人分」「剛剛那筆改成 900」「花了多少」 */
 function demoMoney(prompt: string): string | null {
@@ -56,12 +69,12 @@ function demoMoney(prompt: string): string | null {
 }
 
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
-/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店 */
+/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店，最後一天慢慢寫，才來得及看寫到一半的樣子 */
 export function tainanScript(start?: string, odd = false): Step[] {
   const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d); if (odd) days[0].slots[1].name = '沒有這間咖啡館';
   return [
     { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, destination: t.destination, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
-    ...days.map((day: any, i: number) => ({ calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
+    ...days.map((day: any, i: number) => ({ ...(odd && i === days.length - 1 && { wait: 2500 }), calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),
     { calls: ['preTrip', 'transport', 'hotelAreas', 'budget', 'reminders', 'tips'].map(section => ({ name: 'set_section', args: { section, value: t[section] } })) },
     { calls: [{ name: 'suggest_replies', args: { replies: ['第二天鬆一點', '加一間咖啡廳'] } }] },
     { text: `${short(t.startDate)}出發。\n- 第 1 天：赤崁樓、林百貨、大東夜市\n- 第 2 天：安平、花園夜市\n- 第 3 天：美術館、神農街、藍晒圖\n\n最急的是高鐵早鳥票，${+engine.addDays(t.startDate, -28).slice(5, 7)}/${+engine.addDays(t.startDate, -28).slice(8)} 零點開賣。` },

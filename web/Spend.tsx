@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { dated } from '../shared/ask.ts';
 import { BASE, cash, CATS, costs, CUR, curName, curOf, divide, guess, hints, nameOf, nowAt, people, rateRow, rateText, whenText, type Cat, type Cost, type Row, type Who } from '../shared/money.ts';
 import { todayISO, validISO, type Trip } from '../shared/trip.ts';
-import { fillRates, newCard, put, rateFor } from './money.ts';
+import { blank, fillRates, newCard, put, rateFor } from './money.ts';
 import { Sheet } from './Sheet.tsx';
 import { Bad, Dot, Icon, Pick, PickWhen, Toggle, wrong, type Say } from './ui.tsx';
 
@@ -21,14 +21,15 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
   const { rows, me, cost: c } = p, now = useMemo(() => (c ? null : nowAt(p.trip)), []), crew = people(rows, me).filter(w => !w.out || c?.by === w.id || c?.to.includes(w.id)), group = crew.length > 1;
   const [date, setDate] = useState(c?.date ?? todayISO()), [amt, setAmt] = useState(c ? String(c.amt) : ''), [name, setName] = useState(c?.name ?? now?.name ?? ''), [cat, setCat] = useState<Cat | null>(c?.cat ?? now?.cat ?? null), [picked, setPicked] = useState(!!c);
   const [cur, setCur] = useState(c?.cur ?? ''), money = cur || costs(rows).filter(x => x.date === date).sort((a, b) => a.at - b.at).at(-1)?.cur || curOf(p.trip, date);
-  const [mine, setMine] = useState(c ? !!c.mine : !group), [by, setBy] = useState(c?.by ?? me), [to, setTo] = useState<string[]>(c && !c.mine ? c.to : crew.filter(w => !w.out).map(w => w.id)), [parts, setParts] = useState<Record<string, string> | null>(c?.parts ? Object.fromEntries(Object.entries(c.parts).map(([k, v]) => [k, String(v)])) : null);
+  // 怎麼算、誰要分，他還沒動過就跟著名單走：表單開著的時候才有人加入、帳本才載到，不能悄悄記成自己的
+  const [own, setMine] = useState<boolean | null>(c ? !!c.mine : null), mine = own ?? !group, [paid, setBy] = useState<string | null>(c?.by ?? null), by = paid ?? me, [among, setTo] = useState<string[] | null>(c && !c.mine ? c.to : null), to = among ?? crew.filter(w => !w.out).map(w => w.id), [parts, setParts] = useState<Record<string, string> | null>(c?.parts ? Object.fromEntries(Object.entries(c.parts).map(([k, v]) => [k, String(v)])) : null);
   const [rate, setRate] = useState<number | null>(c && c.cur === money ? c.rate : rateRow(rows, money)?.rate ?? null), /** 哪一格有問題、什麼問題 */ [bad, setBad] = useState<{ at: 'amt' | 'to' | 'parts' | 'date'; say: string } | null>(null), form = useRef<HTMLFormElement>(null);
   // 有沒有動過：動過了，關掉之前要先問
-  const filled = JSON.stringify([amt, name, date, cat, cur, mine, by, to, parts]), was = useRef(filled);
+  const filled = JSON.stringify([amt, name, date, cat, cur, own, paid, among, parts]), was = useRef(filled);
   useEffect(() => { let on = true; if (money === BASE) { setRate(1); return; } if (c?.cur === money && c.rate !== null) { setRate(c.rate); return; } setRate(rateRow(rows, money)?.rate ?? null); void rateFor(p.id, money).then(r => on && setRate(r)); return () => { on = false; }; }, [money]);
   const n = toNum(amt), kind = cat ?? guess(name) ?? 'other', list = hints(p.trip, date).filter(h => h.name !== name);
   const given = parts ? to.reduce((s, i) => s + toNum(parts[i] ?? ''), 0) : 0, empty = parts ? to.filter(i => !(parts[i] ?? '').trim()) : [], left = Math.round((n - given) * 100) / 100;
-  const add = (w: Who) => { put(p.id, w); setMine(false); setTo(x => [...new Set([...x, w.id])]); };
+  const add = (w: Who) => { put(p.id, w); setMine(false); setTo([...new Set([...to, w.id])]); };
   const say = (at: NonNullable<typeof bad>['at']) => (bad?.at === at ? bad.say : ''), ok = () => bad && setBad(null);
   /** 講清楚哪裡不對，並且把游標放過去。人可能是按標題旁邊那顆，問題卻在下面看不到的地方 */
   const no = (at: NonNullable<typeof bad>['at'], text: string) => { setBad({ at, say: text }); form.current?.querySelector<HTMLElement>(`[data-at=${at}]`)?.focus(); };
@@ -53,7 +54,7 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
       <PickWhen label={<>哪一天{validISO(date) && <small>{whenText(p.trip, date).split('　').slice(0, -1).join('')}</small>}</>} text={validISO(date) ? dated(date, todayISO()) : '挑日期'} data-at="date" value={date} onChange={e => { setDate(e.target.value); ok(); }} {...wrong('sp-date', say('date'))} />
     </div><Bad id="sp-date" say={say('date')} />
       {list.length > 0 && <div className="chips" role="group" aria-label="從行程帶入">{list.map(h => <button key={h.name} type="button" onClick={() => { setName(h.name); setCat(h.cat); }}>{h.name}</button>)}</div>}</div>
-    {!group ? <div className="rows"><AddWho label="跟別人一起分" rows={rows} onAdd={add} /></div> : <>
+    {!group ? <div><div className="rows"><AddWho label="跟別人一起分" rows={rows} onAdd={add} /></div>{blank(p.id) && <p className="hint">還沒載到一起分帳的人，這筆先記成自己的</p>}</div> : <>
       <div><div className="half" role="group" aria-label="這筆怎麼算">{half(false, '一起分', 'people')}{half(true, '自己的', 'lock')}</div>{mine && <p className="hint">只有你看得到</p>}</div>
       {!mine && <>
         <div className="rows"><Pick label="誰付的" text={nameOf(rows, by, me)} value={by} onChange={e => setBy(e.target.value)}>{crew.map(w => <option key={w.id} value={w.id}>{nameOf(rows, w.id, me)}</option>)}</Pick>

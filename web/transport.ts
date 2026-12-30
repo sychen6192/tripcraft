@@ -3,8 +3,9 @@ import { history, slim, textOf, type Msg } from '../shared/chat.ts';
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, todayLabel } from '../shared/prompt.ts';
 import { textTurn } from '../shared/text-turn.ts';
-import type { Trip } from '../shared/trip.ts';
+import { defer, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
+import { cloud, hello } from './cloud.ts';
 import { contract, guide } from './files.ts';
 import { follow } from './follow.ts';
 
@@ -30,7 +31,7 @@ class ArtifactTransport implements ChatTransport<Msg> {
         try {
           const sample = await samplePromise;
           if (!sample) throw { message: '先登入 Claude 再打開這個頁面，才能對話。範例和匯入的行程照樣看得到。' };
-          let id = '', sent = ''; const asked = textOf(messages.at(-1)!);
+          let id = '', sent = ''; const asked = textOf(messages.at(-1)!), op = defer(trip, data => put({ type: 'data-op', data, transient: true }));
           const book = money && (async (said: string) => { put({ type: 'data-status', data: '正在記帳', transient: true }); const r = await talk(async ms => (await sample(ms, { cache: false, signal: abortSignal })).text, money, said); if (!r || r.other) return false; put({ type: 'data-money', data: r, transient: true }); put({ type: 'data-cost', data: '' }); return true; });
           if (book && aboutMoney(asked) && (await book(asked))) { put({ type: 'finish' }); c.close(); return; }
           const turn = await textTurn({
@@ -43,12 +44,12 @@ class ArtifactTransport implements ChatTransport<Msg> {
                 if (!id || !full.startsWith(sent)) { if (id) put({ type: 'text-end', id }); put({ type: 'text-start', id: (id = generateId()) }); sent = ''; }
                 put({ type: 'text-delta', id, delta: full.slice(sent.length) }); sent = full;
               },
-              op: data => put({ type: 'data-op', data, transient: true }), status: data => put({ type: 'data-status', data, transient: true }),
+              op, status: data => put({ type: 'data-status', data, transient: true }),
               source: (url, title) => put({ type: 'source-url', sourceId: url, url, title }),
             },
           });
           if (id) put({ type: 'text-end', id });
-          await polish(turn, async prompt => (await sample([{ role: 'user', content: prompt }], { cache: false, signal: abortSignal })).text, { op: data => put({ type: 'data-op', data, transient: true }), status: data => put({ type: 'data-status', data, transient: true }) }, () => !!abortSignal?.aborted);
+          await polish(turn, async prompt => (await sample([{ role: 'user', content: prompt }], { cache: false, signal: abortSignal })).text, { op, status: data => put({ type: 'data-status', data, transient: true }) }, () => !!abortSignal?.aborted);
           if (turn.did) put({ type: 'data-did', data: turn.did });
           if (turn.shortfall) put({ type: 'error', errorText: turn.shortfall });
           put({ type: 'finish' });
@@ -67,7 +68,7 @@ class HostTransport implements ChatTransport<Msg> {
   async sendMessages({ messages, abortSignal: signal }: Parameters<ChatTransport<Msg>['sendMessages']>[0]) {
     const { id, trip, model, money, run } = this.live(); this.sent(messages);
     const body = JSON.stringify({ messages: slim(messages, 17), id, trip, model, money, run: run!.id });
-    return follow(run!.id, { signal, send: signal => fetch('./api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal }) });
+    return follow(run!.id, { signal, send: signal => fetch('./api/chat', { method: 'POST', headers: { 'content-type': 'application/json', ...(cloud.me && { 'x-me': cloud.me.id }) }, body, signal }).then(r => { if (r.status === 401 && cloud.conf) void hello(cloud.conf); return r; }) });
   }
   async reconnectToStream({ abortSignal: signal }: Parameters<ChatTransport<Msg>['reconnectToStream']>[0]) { const run = this.left(); return run && follow(run.id, { signal, skip: run.n }); }
 }

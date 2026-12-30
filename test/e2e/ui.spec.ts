@@ -13,6 +13,15 @@ test('上一頁回首頁、下一頁再進去；網址存起來，換個分頁�
   const deep = await page.evaluate(() => history.length); await fresh(page); await page.locator('#list .open').first().click(); await expect(cards(page)).toHaveCount(9); await fresh(page); expect(await page.evaluate(() => history.length)).toBe(deep); expect(page.url()).toBe(HOME);
   const q = await context.newPage(); await quiet(q); await q.goto(link); await expect(cards(q)).toHaveCount(9); await q.goto(HOME + '#trip=nope123'); await expect(q.locator('.sheet .lead')).toHaveText('登入才看得到這份行程。'); await q.keyboard.press('Escape'); await expect(q.locator('.home')).toBeVisible(); expect(q.url()).toBe(HOME); await q.close();
 });
+test('程式載不下來：幾秒後講怎麼辦，不是一直空白；正常打開看不到那句話', async ({ browser, page }) => {
+  await expect(page.locator('.late')).toHaveCount(0); const c = await browser.newContext({ serviceWorkers: 'block' }), p = await c.newPage(); await p.route('**/assets/*.js', r => r.abort()); await p.goto(HOME); await expect(p.locator('.late')).toBeHidden(); await expect(p.locator('.late')).toBeVisible({ timeout: 8000 }); await expect(p.locator('.late')).toContainText('重新整理'); await c.close();
+});
+test('隱私權、條款從首頁點得到，手機上沒有東西跑出去；用到的套件和授權看得到，中文沒有變亂碼', async ({ page }) => {
+  const errors = await quiet(page); for (const [name, says] of [['隱私權', '會送到哪裡'], ['使用條款', 'AI 會寫錯']] as const) {
+    await page.goto(HOME); await page.getByRole('link', { name, exact: true }).click(); await expect(page.getByRole('heading', { name, exact: true })).toBeVisible(); await expect(page.getByRole('heading', { name: says })).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await page.getByRole('link', { name: '套件名稱和授權' }).click(); for (const s of ['react - ', 'leaflet - ', 'Permission is hereby granted', '說人話', 'Lucide', 'TERMS AND CONDITIONS']) await expect(page.locator('body')).toContainText(s); expect(errors).toEqual([]);
+});
 test('別台裝置打開自己的網址：先請他登入，登入完直接看到那份', async ({ browser }) => {
   const a = await device(browser), email = await signUp(a.p, '小明'); await plan(a.p); await stored(a.p); const b = await device(browser, a.p.url()); await expect(b.p.locator('.sheet .lead')).toHaveText('登入才看得到這份行程。');
   await b.p.getByLabel('信箱').fill(email); await b.p.getByLabel('信箱').press('Enter'); const m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(email))).json(); await b.p.getByLabel('或輸入信裡的 6 位數').fill(m.code); await expect(cards(b.p)).toHaveCount(9); await expect(b.p.getByRole('dialog')).toHaveCount(0);
@@ -22,6 +31,11 @@ test('剛打開行程，上面那排亮的是「總覽」；關掉面板，焦�
   await plan(page); await expect(page.locator('.jump [aria-current]')).toHaveText('總覽');
   for (const close of [() => page.getByRole('button', { name: '完成' }).press('Enter'), () => page.keyboard.press('Escape')]) { await page.getByRole('button', { name: '分享', exact: true }).focus(); await page.keyboard.press('Enter'); await expect(page.getByRole('dialog')).toBeVisible(); await close(); await expect(page.getByRole('dialog')).toHaveCount(0); expect(await at(page)).toBe('分享'); }
   await fresh(page); expect(await at(page)).toBe('這次想去哪？'); await page.locator('.home .open', { hasText: '沖繩' }).click(); await expect(cards(page)).toHaveCount(10); await expect(page.locator('.jump [aria-current]')).toHaveText('總覽');
+});
+test('沒登入的人：清單底下講行程只在這台；用 Safari 的再多講一句，一個禮拜沒打開可能會被清掉', async ({ browser }) => {
+  for (const [userAgent, say] of [[undefined, '還沒登入，行程只存在這台'], ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', '還沒登入，行程只存在這台，一個禮拜沒打開可能會被瀏覽器清掉']] as const) {
+    const c = await browser.newContext({ viewport: { width: 390, height: 780 }, ...(userAgent && { userAgent }) }), p = await c.newPage(); await quiet(p); await p.goto(HOME); await plan(p); await fresh(p); await expect(p.locator('.home .where')).toHaveText(say); await c.close();
+  }
 });
 test('刪掉行程可以復原；過一下、或離開頁面，才真的刪', async ({ page }) => {
   const kept = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length); await plan(page); await fresh(page); await erase(page); await expect(page.locator('#list')).toHaveCount(0); expect(await kept()).toBe(1);
