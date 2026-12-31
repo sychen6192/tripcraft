@@ -7,8 +7,8 @@ import { Route } from './Route.tsx';
 import { Sheet } from './Sheet.tsx';
 import { drawMap, dressed, layersOf, openPin, pinOf } from './trip-view.ts';
 
-/** 行程改過之後的同一個地方：第幾天、第幾站都可能變了 */
-const same = (all: Point[], p?: Point) => { const at = p && all.filter(x => x.name === p.name && x.lat === p.lat && x.lng === p.lng); return at?.find(x => x.day === p!.day) ?? at?.[0]; };
+/** 行程改過之後的同一個地方。第幾天、第幾站都可能變了，只改名字、或只校正位置的也還是它；去兩次的先找同一天的 */
+const same = (all: Point[], p?: Point) => { const like = (x: Point) => (x.name === p!.name ? 2 : 0) + (x.lat === p!.lat && x.lng === p!.lng ? 2 : 0) + (x.day === p!.day ? 1 : 0); return p && all.filter(x => like(x) > 1).sort((a, b) => like(b) - like(a))[0]; };
 
 /** day 是先看哪一天，0 是全部；pin 是先打開哪一站 */
 export function MapSheet({ trip, day, pin, onGo, onClose }: { trip: Trip; day: number; pin?: Point; /** 按了「行程說明」 */ onGo(sel: string): void; onClose(): void }) {

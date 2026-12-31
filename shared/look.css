@@ -91,6 +91,8 @@ small, .fine { font-size: 14px; }
 
 /* 地圖 */
 .map-wrap { border: 0; container-type: inline-size; } .map-note { display: none; }
+/* 分享頁、匯出檔在手機上：還沒點過地圖，單指留給捲頁面，見 look.ts 的 PAN */
+@media (pointer: coarse) and (max-width: 1023px) { .is-rest #map { touch-action: pan-x pan-y; } }
 /* 深色時底圖也要暗，不然路線跟它一樣亮，看不清楚：明暗反過來，色相再轉回來，水還是藍的。看不懂 light-dark() 的整頁都是淺色，就不要動 */
 @supports (color: light-dark(#fff, #000)) { @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.1) contrast(.82) saturate(.75); } } }
 .map-days button { min-height: 44px; border: 0; background: var(--bg-card); font-weight: 600; }

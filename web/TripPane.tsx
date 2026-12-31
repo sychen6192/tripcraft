@@ -26,7 +26,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
     if (now.every((x, i) => x === drawn.current[i]) || wait < 0) return; const go = () => { drawn.current = now; draw(); }; if (!wait) return go(); const t = setTimeout(go, wait); return () => clearTimeout(t);
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave, p.under]);
   const draw = () => {
-    if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onMap: pin => setMap({ day: pin.day, pin }), onIcs: p.canSave ? () => void ics() : null });
+    if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onMap: (day, pin) => setMap({ day, pin }), onIcs: p.canSave ? () => void ics() : null });
     mark(); look();
   };
   /** 上面那排有哪些、哪一天是今天。開著過了一夜也要換 */

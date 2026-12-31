@@ -22,5 +22,16 @@ export function dress(template: string, look: string): string {
   if (!template.includes('</style>\n</head>')) throw new Error('skill 的樣板改了，look.ts 要跟著改：找不到樣式的結尾');
   return template.replace(/<style>([\s\S]*?)<\/style>/, (_, css: string) => `<style>${bigger(css)}</style>`).replace('</style>\n</head>', () => `</style>\n<style>\n${ROOT}${withFallback(bigger(look))}</style>\n</head>`);
 }
+/** 分享頁、匯出檔在手機上往下滑，手指落在地圖上也滑得過去：先點一下地圖，單指才是拖地圖；點別的地方、捲走了就還回去。跟 skill 的滾輪同一個規矩，兩指一直都能縮放。
+    夠寬、分成兩欄的地圖在旁邊，不擋路，不用管。app 裡的在 trip-view.ts：那邊點一下就打開大的 */
+export const PAN = `(function () {
+  var box = document.querySelector('.map-wrap'), slim = window.matchMedia && matchMedia('(pointer: coarse) and (max-width: 1023px)');
+  if (!box || !slim || !window.IntersectionObserver) return;
+  function rest(v) { box.classList.toggle('is-rest', v); }
+  rest(true);
+  box.addEventListener('touchstart', function (e) { if (slim.matches && box.classList.contains('is-rest') && e.touches.length === 1) e.stopPropagation(); }, { capture: true, passive: true });
+  document.addEventListener('click', function (e) { rest(!box.contains(e.target)); });
+  new IntersectionObserver(function (x) { if (!x[x.length - 1].isIntersecting) rest(true); }).observe(box);
+})();`;
 /** 分享頁、匯出檔自己是整頁，1rem 要自己設成系統的內文大小。app 裡面是外殼的 styles.css 在管 */
 export const ROOT = 'html { font-size: 106.25%; }\n@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }\n';

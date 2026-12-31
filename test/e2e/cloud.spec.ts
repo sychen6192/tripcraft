@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { again, ask, cards, device, fresh, HOME, idle, mail, plan, quiet, setDate, signIn, signUp, stored, tab, trip } from './helpers.ts';
+import { again, ask, cards, device, fresh, HOME, idle, mail, plan, quiet, setDate, signIn, signUp, stored, swipe, tab, trip } from './helpers.ts';
 
 const share = (p: Page) => p.getByRole('button', { name: '分享', exact: true }).click();
 
@@ -43,17 +43,31 @@ test('分享連結：不用登入就能看、是最新的、可以複製成自�
   await share(a.p); await a.p.getByRole('button', { name: '收回連結' }).click(); await a.p.getByRole('button', { name: '確定收回' }).click(); await expect(a.p.getByRole('button', { name: '產生連結' })).toBeVisible(); await g.p.goto(url); await expect(g.p.getByRole('heading')).toHaveText('這個連結不能用了'); expect(a.errors).toEqual([]);
   await a.c.close(); await g.c.close();
 });
+/** 存一份上雲端，拿分享連結 */
+const link = (p: Page, x: unknown) => p.evaluate(async x => {
+  const send = async (path: string, method: string, body: object) => (await fetch('./api/trips/' + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(), id = 'page-' + Date.now();
+  await send(id, 'PUT', { trip: x }); return location.origin + '/t/' + (await send(id + '/share', 'POST', { role: 'view' })).links.view.token;
+}, x), /** 分享頁的地圖套件是從外面載的，這裡改從本機給 */ library = (g: Page, got: string[] = []) => g.route(/unpkg\.com|cdn\.jsdelivr\.net/, r => { const f = new URL(r.request().url()).pathname.replace(/^\/npm/, '').replace('leaflet@1.9.4', 'leaflet'); got.push(f); return r.fulfill({ path: 'node_modules' + f, headers: { 'access-control-allow-origin': '*' } }); });
 test('分享頁只准跑自己的程式：地圖套件照樣載得進來，混在行程裡的程式碼跑不起來', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); const evil = '<script>window.bad=1</script><img src=x onerror="window.bad=1">';
-  const url = await a.p.evaluate(async ([trip, evil]) => {
-    const send = async (path: string, method: string, body: object) => (await fetch('./api/trips/' + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(), id = 'evil-' + Date.now(); trip.title = evil; trip.days[0].slots[0].review = evil; trip.days[0].slots[0].photo = 'https://photo.test/none.jpg';
-    await send(id, 'PUT', { trip }); return location.origin + '/t/' + (await send(id + '/share', 'POST', { role: 'view' })).links.view.token;
-  }, [trip, evil] as const);
+  const x = structuredClone(trip) as { title: string; days: { slots: { review?: string; photo?: string }[] }[] }; x.title = evil; x.days[0].slots[0].review = evil; x.days[0].slots[0].photo = 'https://photo.test/none.jpg'; const url = await link(a.p, x);
   const c = await browser.newContext({ serviceWorkers: 'block' }), g = await c.newPage(), errors = await quiet(g), got: string[] = []; // sw.js 自己去拿的檔案下面攔不到，所以關掉
-  await g.route(/unpkg\.com|cdn\.jsdelivr\.net/, r => { const f = new URL(r.request().url()).pathname.replace(/^\/npm/, '').replace('leaflet@1.9.4', 'leaflet'); got.push(f); return r.fulfill({ path: 'node_modules' + f, headers: { 'access-control-allow-origin': '*' } }); }); await g.route('https://photo.test/**', r => r.abort());
+  await library(g, got); await g.route('https://photo.test/**', r => r.abort());
   await g.goto(url); await expect(cards(g)).toHaveCount(9); await expect(g.locator('.stop').first()).toContainText('window.bad=1'); await g.locator('.stop').first().scrollIntoViewIfNeeded(); await expect(g.locator('.photo')).toBeHidden(); await g.locator('.map-wrap').scrollIntoViewIfNeeded(); await expect(g.locator('.leaflet-marker-icon')).toHaveCount(9); expect(got.sort()).toEqual(['/leaflet/dist/leaflet.css', '/leaflet/dist/leaflet.js']); expect(errors).toEqual([]);
   // 就算真的塞進了頁面，瀏覽器也不跑
   expect(await g.evaluate(() => { const s = document.createElement('script'); s.textContent = 'window.bad=1'; document.head.append(s); document.body.insertAdjacentHTML('beforeend', '<img src="x" onerror="window.bad=1"><a href="javascript:window.bad=1" id="js">a</a>'); return new Promise(ok => setTimeout(() => ok((window as unknown as { bad?: number }).bad ?? 0), 400)); })).toBe(0); await a.c.close(); await c.close();
+});
+test('手機看分享頁往下滑，手指落在地圖上也滑得過去；先點一下地圖，單指才是拖地圖，捲走就還回去。平板分成兩欄，旁邊那張直接拖', async ({ browser }) => {
+  const a = await device(browser); await signUp(a.p, '小明'); const url = await link(a.p, trip); await a.c.close();
+  for (const [width, height] of [[390, 844], [1180, 820]]) {
+    const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height }, hasTouch: true, isMobile: true }), g = await c.newPage(), errors = await quiet(g); await library(g); await g.goto(url); const chart = g.locator('#map'), pin = g.locator('.leaflet-marker-icon').first();
+    const show = () => chart.evaluate(e => { document.documentElement.style.scrollBehavior = 'auto'; scrollBy(0, e.getBoundingClientRect().top - 90); }); await show(); await expect(g.locator('.is-live')).toHaveCount(1); await g.locator('.map-days button').nth(3).click(); /* 自己挑過哪一天，就不會跟著讀到哪換 */ await expect(g.locator('.leaflet-marker-icon')).toHaveCount(3);
+    /** 整頁捲了多少、圖釘在地圖裡動了多少 */
+    const drag = async () => { const now = async () => [await g.evaluate(() => scrollY), (await pin.boundingBox())!.y - (await chart.boundingBox())!.y], a = await now(), m = (await chart.boundingBox())!; await swipe(g, m.x + m.width - 30, m.y + 180, 0, -100); const b = await now(); return [Math.round(b[0] - a[0]), Math.round(b[1] - a[1])]; };
+    if (width > 1000) { expect(await drag()).toEqual([0, -100]); await c.close(); continue; }
+    const loose = async () => { const [page, map] = await drag(); expect(page).toBeGreaterThan(50); expect(map).toBe(0); await show(); }; await loose(); const m = (await chart.boundingBox())!; await g.touchscreen.tap(m.x + m.width - 30, m.y + 60); expect(await drag()).toEqual([0, -100]);
+    await g.evaluate(() => scrollTo(0, 0)); await expect(g.locator('.is-rest')).toHaveCount(1); await show(); await loose(); expect(errors).toEqual([]); await c.close();
+  }
 });
 test('一起編輯：朋友點邀請連結、開帳號就加入；誰在看、誰改了什麼兩邊都看得到；移除之後就進不來', async ({ browser }) => {
   const a = await device(browser, HOME, { width: 1280, height: 800 }); await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await stored(a.p); await share(a.p); await a.p.getByRole('button', { name: '產生邀請連結' }).click(); const url = await a.p.getByLabel('一起編輯的連結').inputValue();

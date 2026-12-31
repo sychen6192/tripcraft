@@ -10,7 +10,7 @@ export function Going({ at, onGo, onMap }: { at: Here; onGo(sel: string): void; 
   const { now, next } = at, x = (next ?? now)!, el = useRef<HTMLDivElement>(null);
   // 多高記在 --low，底下的提示才不會蓋在上面
   useLayoutEffect(() => { const page = document.documentElement.style, o = new ResizeObserver(() => page.setProperty('--low', `${el.current?.offsetHeight ?? 0}px`)); o.observe(el.current!); return () => { o.disconnect(); page.removeProperty('--low'); }; }, []);
-  const [who, when] = !next ? ['現在', `・到 ${x.till}`] : now ? [`現在在${now.name}`, `，到 ${now.till}`] : at.late ? ['明天第一站'] : ['接下來', `・還有 ${long(at.left!)}`];
+  const [who, when] = !next ? ['現在', `・到 ${x.till}`] : now ? [`現在在${now.name}`, `，到 ${now.till}`] : [at.late ? '明天第一站' : `接下來・還有 ${long(at.left!)}`]; // 後面那段不會被切掉
   return <div className="going" role="region" aria-label="接下來" ref={el}><div className="in"><button type="button" className="t" onClick={() => onGo(x.sel)}><small><span>{who}</span>{when && <span>{when}</span>}</small><b>{next && <span className="at">{at.late && now && '明天 '}{x.at}</span>}{x.name}</b></button>
     {onMap && <button type="button" className="to" aria-label="打開地圖" aria-haspopup="dialog" onClick={onMap}>地圖</button>}{x.lat !== undefined && <a className="to" href={engine.navLink(x.lat, x.lng!, x.name)} target="_blank" rel="noopener">導航</a>}</div></div>;
 }

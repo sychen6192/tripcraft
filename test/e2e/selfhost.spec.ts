@@ -48,7 +48,7 @@ test('電腦：面板點旁邊就關；復原到空行程，分享收起來', as
 test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', async ({ page }) => {
   await plan(page); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '分享', exact: true }).click();
   const grab = async (name: string) => { const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); return d; };
-  const html = await grab('下載網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html');
+  const html = await grab('下載網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html'); expect(readFileSync(await html.path(), 'utf8'), '手機上往下滑不會卡在地圖上').toContain('is-rest');
   expect((await grab('下載行事曆')).suggestedFilename()).toBe('台南 3 天 2 夜.ics');
   await page.keyboard.press('Escape'); await setDate(page, '2027-03-15'); await expect(page.locator('.act.err')).toContainText('衝突');
   await again(page); await expect(page.locator('.home .open', { hasText: /3\/15（一）/ })).toBeVisible();

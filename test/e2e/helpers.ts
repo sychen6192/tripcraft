@@ -81,6 +81,11 @@ async function lag(c: BrowserContext, most: number) {
 }
 /** 一台新的裝置 */
 export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': spot() }, permissions: ['clipboard-read', 'clipboard-write'] }); if (process.env.LAG) await lag(c, Number(process.env.LAG)); const p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
+/** 一根手指滑過去，停一下再放開，不會甩出去 */
+export async function swipe(p: Page, x: number, y: number, dx: number, dy: number) {
+  const cdp = await p.context().newCDPSession(p), at = (type: 'touchStart' | 'touchMove' | 'touchEnd', t?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: t === undefined ? [] : [{ x: x + dx * t, y: y + dy * t }] });
+  await at('touchStart', 0); for (let i = 1; i <= 12; i++) { await at('touchMove', i / 12); await p.waitForTimeout(16); } await p.waitForTimeout(80); await at('touchEnd'); await p.waitForTimeout(100); await cdp.detach();
+}
 /** 最後寄給他的那封登入信 */
 export const mail = async (to: string): Promise<Mail> => { let m: Mail | null = null; await expect.poll(async () => (m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(to))).json())).not.toBeNull(); return m!; };
 const post = (p: Page, path: string, body: object, cookie = '') => fetch(new URL('/api/' + path, p.url()), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(p.url()).origin, 'x-forwarded-for': spot(), cookie }, body: JSON.stringify(body) });

@@ -2,12 +2,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { engine } from '../shared/engine.ts';
-import { bigger, dress, ROOT } from '../shared/look.ts';
+import { bigger, dress, PAN, ROOT } from '../shared/look.ts';
 import type { Trip } from '../shared/trip.ts';
 
 const read = (f: string) => readFileSync(new URL('../skill/' + f, import.meta.url), 'utf8');
 const LOOK = readFileSync(new URL('../shared/look.css', import.meta.url), 'utf8');
-export const TEMPLATE = dress(read('assets/template.html'), LOOK), SCRIPT = read('assets/map.js') + '\n' + read('assets/page.js'), VERSION = read('VERSION').split(' ')[0];
+export const TEMPLATE = dress(read('assets/template.html'), LOOK), SCRIPT = [read('assets/map.js'), read('assets/page.js'), PAN].join('\n'), VERSION = read('VERSION').split(' ')[0];
 /** 樣子改了，開著的分享頁也要知道有新的 */
 const LOOKS = createHash('sha1').update(TEMPLATE + SCRIPT).digest('hex').slice(0, 8);
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
