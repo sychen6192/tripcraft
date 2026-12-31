@@ -38,7 +38,7 @@ test('指定某一站、復原、停止', async ({ page }) => {
   await page.locator('.stop').getByRole('button', { name: '請 AI 改' }).nth(3).click(); await expect(page.locator('.pick')).toContainText('第 2 天的「安平古堡」');
   await page.getByRole('button', { name: '復原' }).click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(0);
   await fresh(page); await plan(page, '花蓮'); await tab(page, '行程'); await expect(cards(page).first()).toBeVisible(); await tab(page, '對話');
-  await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText('改了');
+  await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText(/排到第 \d 天，還差 \d 天/);
 });
 test('電腦：面板點旁邊就關；復原到空行程，分享收起來', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await plan(page); await idle(page);

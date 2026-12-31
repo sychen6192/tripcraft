@@ -1,12 +1,19 @@
 // 一眼看得懂、對得到：路線圖、地圖、接下來去哪，還有清單怎麼動。為什麼要這樣，寫在 DESIGN.md。
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ask, cards, device, done, fresh, HOME, idle, plan, quiet, tab, trip } from './helpers.ts';
 
 const WIDE = { width: 1280, height: 800 }, DAY2 = '2027-03-13T';
 const open = async (p: Page, x: unknown = trip) => { await p.locator('#file').setInputFiles({ name: 'trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) }); await expect(p.locator('.toast')).toHaveText('匯入好了'); };
 /** 過了一陣子再回來看：時間換掉，畫面自己要跟著換 */
 const later = async (p: Page, time: string) => { await p.clock.setFixedTime(new Date(`${DAY2}${time}:00+08:00`)); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); };
-const map = (p: Page) => p.getByRole('dialog', { name: '地圖' }), pins = '.leaflet-marker-icon';
+const map = (p: Page) => p.getByRole('dialog', { name: '地圖' }), pins = '.leaflet-marker-icon', TILES = /tile\.openstreetmap\.org|wmts\.nlsc\.gov\.tw|cyberjapandata\.gsi\.go\.jp/;
+const number = (p: Page, name: string) => p.getByRole('button', { name: `在地圖上看「${name}」` });
+/** 換成這個大小，等畫面跟上 */
+const size = async (p: Page, [width, height]: readonly number[]) => { await p.setViewportSize({ width, height }); await p.waitForFunction(w => innerWidth === w, width); await frames(p); }, frames = (p: Page) => p.evaluate(() => new Promise<void>(ok => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+/** 行程頁裡的東西離捲動區上緣多遠；to 有給就先捲到那裡 */
+const from = (p: Page, sel: string, to?: number) => p.locator('#p-trip .scroll-y').evaluate((b, [sel, to]) => { const n = b.firstElementChild!.shadowRoot!.querySelector(sel as string)!, y = () => n.getBoundingClientRect().top - b.getBoundingClientRect().top; if (to !== undefined) b.scrollTop += y() - (to as number); return Math.round(y()); }, [sel, to] as const);
+/** 有幾個整個在 #map 的框裡面 */
+const inside = (at: Locator, sel: string) => at.locator('#map').evaluate((m, sel) => { const a = m.getBoundingClientRect(); return [...m.querySelectorAll(sel)].map(x => x.getBoundingClientRect()).filter(b => b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom).length; }, sel);
 
 test('首頁認得出是哪一趟：每一份都有自己的路線；旅途中最上面那份寫著接下來去哪，時間過了自己會換', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, undefined, DAY2 + '14:00:00+08:00'); await open(p); await fresh(p); await open(p, { title: '還沒查位置的 1 天', startDate: '2027-05-01', days: [{ slots: [{ name: '某個地方', time: '10:00–11:00' }, { name: '另一個地方', time: '12:00–13:00' }] }] }); await fresh(p);
@@ -74,7 +81,7 @@ test('電腦上行程和地圖並排：按哪一站的號碼，地圖就打開�
   await p.locator('#s2-1').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveText('4'); await p.locator('.top').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveCount(0);
   await p.locator('.leaflet-popup').getByRole('link', { name: '行程說明' }).click(); await expect(p.locator('#s2-3')).toBeFocused(); expect(errors).toEqual([]); await c.close();
 });
-test('手機讀到哪一天，地圖就打開哪一天；按「行程說明」回到那一站；圖磚載不到也看得到路線', async ({ page }) => {
+test('手機讀到哪一天，地圖就打開哪一天；按「行程說明」回到那一站', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await open(page); await tab(page, '行程'); const far = page.getByRole('button', { name: '打開地圖' }), sheet = map(page), day = (name: string) => sheet.getByRole('button', { name, exact: true });
   await page.locator('.ov__day a').nth(2).click(); await far.click(); await expect(day('第 3 天')).toHaveAttribute('aria-pressed', 'true'); await expect(sheet.locator(pins)).toHaveCount(3); await day('全部').click(); await expect(sheet.locator(pins)).toHaveCount(9);
   const high = await sheet.evaluate(e => e.getBoundingClientRect().height / innerHeight); expect(high).toBeGreaterThan(0.85); await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0); await expect(far).toBeFocused(); await expect(page.locator('#day-3')).toBeInViewport();
@@ -85,7 +92,6 @@ test('手機讀到哪一天，地圖就打開哪一天；按「行程說明」�
   await sheet.getByRole('button', { name: '關閉' }).click(); await expect(sheet.locator('.leaflet-popup')).toHaveCount(0); expect(await top()).toBe('4'); await expect(sheet.locator('.route-pin:focus')).toHaveText('5'); await expect(sheet.getByRole('button', { name: '放大' })).toBeVisible(); await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0);
   // 頁面上那張看得到的時候，不用再放一顆；讀預算用不到，也不要蓋住金額
   for (const name of ['地圖', '預算']) { await page.getByRole('navigation', { name: '跳到' }).getByRole('button', { name, exact: true }).click(); await expect(far).toHaveCount(0); await page.getByRole('navigation', { name: '跳到' }).getByRole('button', { name: 'Day 2' }).click(); await expect(far).toBeVisible(); } expect(errors).toEqual([]);
-  await page.route(/tile\.openstreetmap\.org|wmts\.nlsc\.gov\.tw|cyberjapandata\.gsi\.go\.jp/, r => r.abort()); await page.reload(); await tab(page, '行程'); await page.getByRole('button', { name: '在地圖上看「安平古堡」' }).click(); await expect(sheet.getByText('地圖載不到，先看路線')).toBeVisible(); await expect(sheet.locator('.way .no')).toHaveText(['4', '5', '6']);
 });
 test('旅途中底下寫著接下來去哪、還有多久：按下去捲到那一站，導航直接打開，地圖打開的就是那一站；時間過了自己換，走完換成明天第一站', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, undefined, DAY2 + '17:20:00+08:00'); await open(p); await tab(p, '行程'); const bar = p.getByRole('region', { name: '接下來' }), go = bar.getByRole('button').first(); await expect(go).toHaveText('接下來・還有 40 分鐘18:00花園夜市');
@@ -94,6 +100,53 @@ test('旅途中底下寫著接下來去哪、還有多久：按下去捲到那�
   await expect(p.getByRole('button', { name: '打開地圖' })).toHaveCount(1); const look = bar.getByRole('button', { name: '打開地圖' }); await look.click(); await expect(map(p).getByRole('button', { name: '第 2 天', exact: true })).toHaveAttribute('aria-pressed', 'true'); await expect(map(p).locator('.leaflet-popup')).toContainText('花園夜市'); await p.keyboard.press('Escape'); await expect(map(p)).toHaveCount(0); await expect(look).toBeFocused();
   await later(p, '10:30'); await expect(go).toHaveText('現在在安平古堡，到 11:1511:25安平樹屋・德記洋行'); await later(p, '19:00'); await expect(go).toHaveText('現在在花園夜市，到 20:30明天 10:00臺南國家美術館（原南美館 2 館）'); await later(p, '21:30'); await expect(go).toHaveText('明天第一站10:00臺南國家美術館（原南美館 2 館）');
   expect(errors).toEqual([]); await c.close(); const b = await device(browser, HOME, undefined, '2027-03-20T10:00:00+08:00'); await open(b.p); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9); await expect(b.p.locator('.going')).toHaveCount(0); await b.c.close(); // 回來了就不用再講
+});
+test('過了半夜還在外面：底下那一條、頁首那張卡片講的都還是昨晚，走完才換成今天', async ({ browser }) => {
+  const late = structuredClone(trip); Object.assign(late.days[1].slots.at(-1)!, { time: '23:00–01:30' }); late.days[1].slots.push({ name: '夜車', time: '01:50' }); const { c, p, errors } = await device(browser, HOME, undefined, '2027-03-14T00:10:00+08:00'); await open(p, late); await tab(p, '行程');
+  const go = p.locator('.going .t'), card = p.locator('[data-now]'), today = p.locator('.jump button', { hasText: '今天' }); await expect(go).toHaveText('現在在花園夜市，到 01:3001:50夜車'); await expect(card).toHaveText('旅途第 2 天現在：23:00 花園夜市接下來：01:50 夜車'); await expect(today).toHaveText('Day 2今天');
+  await p.clock.setFixedTime(new Date('2027-03-14T03:00:00+08:00')); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await expect(go).toHaveText('接下來・還有 7 小時10:00臺南國家美術館（原南美館 2 館）'); await expect(card).toHaveText('旅途第 3 天接下來：10:00 臺南國家美術館（原南美館 2 館）'); await expect(today).toHaveText('Day 3今天'); expect(errors).toEqual([]); await c.close();
+});
+test('手機轉橫、視窗拉寬：欄數變了，正在讀的那一站還在原來的地方；頁首的還在頁首；藏著的時候變的，切回來地圖也擺得好好的', async ({ browser }) => {
+  for (const [a, b] of [[[390, 844], [844, 390]], [[1180, 820], [820, 1180]], [[1200, 800], [1280, 800]]] as const) {
+    const { c, p, errors } = await device(browser, HOME, { width: a[0], height: a[1] }); await open(p); if (a[0] < 1000) await tab(p, '行程');
+    for (const [x, y] of [[a, b], [b, a]]) { for (const s of ['#s1-2', '#s3-2']) { await size(p, x); await from(p, s, 100); await frames(p); await size(p, y); expect(Math.abs((await from(p, s)) - 100), `${x} 變成 ${y}，${s}`).toBeLessThan(24); } await size(p, x); await p.locator('#p-trip .scroll-y').evaluate(e => e.scrollTo(0, 0)); await frames(p); await size(p, y); expect(await p.locator('#p-trip .scroll-y').evaluate(e => e.scrollTop)).toBe(0); }
+    // 藏著的時候視窗變小，切回來每一根圖釘都還在框裡
+    const all = async (n: number) => { await expect(p.locator('.is-live')).toHaveCount(1); await expect(p.locator(pins)).toHaveCount(n); await expect.poll(() => inside(p.locator('#p-trip'), pins)).toBe(n); }, chat = p.getByRole('tab', { name: '記帳' }), back = p.getByRole('tab', { name: '行程' });
+    if (a[0] < 1000) { await size(p, a); await p.locator('.jump').getByRole('button', { name: '地圖', exact: true }).click(); await all(9); await chat.click(); await size(p, [320, 568]); await back.click(); await all(9); }
+    else if (a[0] === 1200) { await size(p, [1600, 1000]); await all(9); await size(p, [1300, 700]); await all(9); await chat.click(); await size(p, [1280, 600]); await back.click(); await all(9); }
+    expect(errors).toEqual([]); await c.close();
+  }
+});
+test('對話往回讀到一半，手機轉橫，還是在讀的那一則；在最底下的還在最底下。iPhone 不會自己守住，要由畫面來守', async ({ browser }) => {
+  const { c, p, errors } = await device(browser, HOME, { width: 390, height: 844 }); await p.addStyleTag({ content: '*{overflow-anchor:none!important}' }); await plan(p); await idle(p); for (let i = 1; i < 6; i++) { await ask(p, `第二天鬆一點，下午不要排太滿，晚上想早點回去休息，記得留時間買伴手禮和喝咖啡，第 ${i} 次說`); await idle(p); }
+  const box = p.locator('.chat .scroll-y'), far = () => box.evaluate(b => Math.round(b.scrollHeight - b.scrollTop - b.clientHeight)), one = p.locator('.log>li').nth(6), at = () => one.evaluate(n => Math.round(n.getBoundingClientRect().top - n.closest('.scroll-y')!.getBoundingClientRect().top)); expect(await far()).toBeLessThan(2); await size(p, [844, 390]); expect(await far()).toBeLessThan(2); await size(p, [390, 844]); expect(await far()).toBeLessThan(2);
+  await one.evaluate(n => { const b = n.closest('.scroll-y')!; b.scrollTop += n.getBoundingClientRect().top - b.getBoundingClientRect().top - 40; }); await frames(p); expect(await at()).toBe(40); await size(p, [844, 390]); expect(Math.abs((await at()) - 40)).toBeLessThan(4); await size(p, [390, 844]); expect(Math.abs((await at()) - 40)).toBeLessThan(4); expect(errors).toEqual([]); await c.close();
+});
+test('地圖開著，旁邊的分頁改了行程：圖釘跟著變，「行程說明」還是到同一站；那一站拿掉了就收掉小視窗，整天拿掉就看全部', async ({ browser }) => {
+  const { c, p, errors } = await device(browser, HOME); await open(p); await tab(p, '行程'); const q = await c.newPage(); await q.goto(p.url()); await tab(q, '行程'); const sheet = map(p), pop = sheet.locator('.leaflet-popup'), cut = (name: string) => q.getByRole('button', { name: `拿掉「${name}」` }).click();
+  await number(p, '安平樹屋・德記洋行').click(); await expect(pop).toContainText('5. 安平樹屋'); await q.getByRole('button', { name: '自己排' }).nth(1).click(); await cut('安平古堡'); await expect(sheet.locator(pins)).toHaveText(['4', '5']); await expect(pop).toContainText('4. 安平樹屋'); await pop.getByRole('link', { name: '行程說明' }).click(); await expect(sheet).toHaveCount(0); await expect(p.locator('#s2-1')).toBeFocused(); await expect(p.locator('#s2-1')).toContainText('安平樹屋');
+  await number(p, '安平樹屋・德記洋行').click(); await expect(pop).toHaveCount(1); await cut('安平樹屋・德記洋行'); await expect(sheet.locator(pins)).toHaveText(['4']); await expect(pop).toHaveCount(0); await cut('花園夜市'); await expect(sheet.locator('.days button')).toHaveText(['全部', '第 1 天', '第 3 天']); await expect(sheet.locator('.days [aria-pressed=true]')).toHaveText('全部'); await expect(sheet.locator(pins)).toHaveCount(6); expect(errors).toEqual([]); await c.close();
+});
+test('圖磚載不到：圈出要看的那一站，看不見的地圖按不到也走不到，連上了自己換成真的；旁邊那張還沒載好，按號碼就另外打開一張', async ({ browser }) => {
+  const { c, p } = await device(browser, HOME); let off = true; await p.route(TILES, r => (off ? r.abort() : r.fallback())); await open(p); await tab(p, '行程'); await number(p, '安平古堡').click(); const sheet = map(p); await expect(sheet.getByText('地圖載不到，先看路線')).toBeVisible(); await expect(sheet.locator('.way .no')).toHaveText(['4', '5', '6']); await expect(sheet.locator('.way .halo')).toHaveCount(1); await expect(sheet.locator(pins)).toHaveCount(0);
+  off = false; await p.evaluate(() => dispatchEvent(new Event('online'))); await expect(sheet.locator('.chart[data-live]')).toHaveCount(1); await expect(sheet.locator('.leaflet-popup')).toContainText('安平古堡'); await expect(sheet.locator('.hint')).toHaveText(''); await c.close();
+  const b = await device(browser, HOME, WIDE); await b.p.route(TILES, () => {}); await open(b.p); await number(b.p, '花園夜市').click(); await expect(map(b.p).locator('.way .halo')).toHaveCount(1); await map(b.p).locator('.days').getByRole('button', { name: '第 2 天' }).focus(); await b.p.keyboard.press('Tab'); await b.p.keyboard.press('Tab'); expect(await b.p.evaluate(() => !document.activeElement?.shadowRoot)).toBe(true); await expect(map(b.p).getByText('地圖還在載，先看路線')).toBeVisible(); await b.c.close();
+});
+test('地圖上的小視窗：按「全部」、手機轉橫，都還整個看得到；打開它的那顆不見了，關掉就停在正在讀的那一天；滑出去的時候地圖還在', async ({ browser }) => {
+  const { c, p, errors } = await device(browser, HOME, { width: 390, height: 844 }), sheet = map(p), whole = () => inside(sheet, '.leaflet-popup-content-wrapper'); await open(p); await tab(p, '行程'); await number(p, '安平樹屋・德記洋行').click(); await expect.poll(whole).toBe(1); await sheet.getByRole('button', { name: '全部' }).click(); await expect(sheet.locator(pins)).toHaveCount(9); await expect.poll(whole).toBe(1);
+  await size(p, [844, 390]); await expect.poll(whole).toBe(1); await size(p, [390, 844]); await expect.poll(whole).toBe(1); await p.emulateMedia({ reducedMotion: 'no-preference' }); expect(await sheet.getByRole('button', { name: '完成' }).evaluate((b: HTMLElement) => { b.click(); return new Promise(ok => requestAnimationFrame(() => ok([...document.querySelectorAll('.ghost .chart>div')].map(x => x.shadowRoot?.querySelectorAll('.leaflet-marker-icon').length ?? 0)))); })).toContain(9); await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.locator('.jump').getByRole('button', { name: 'Day 2' }).click(); await p.getByRole('button', { name: '打開地圖' }).click(); await expect(sheet).toBeVisible(); await size(p, [844, 390]); await p.keyboard.press('Escape'); await expect(sheet).toHaveCount(0); await expect(p.locator('.jump [aria-current]')).toBeFocused(); expect(errors).toEqual([]); await c.close();
+});
+test('整天都不知道位置：旁邊那張看全部，不是一張空的。明天第一站不知道位置，「地圖」打開的還是明天', async ({ browser }) => {
+  const none = structuredClone(trip), first = structuredClone(trip); for (const s of none.days[2].slots) { delete s.lat; delete s.lng; } delete first.days[2].slots[0].lat; delete first.days[2].slots[0].lng;
+  const { c, p } = await device(browser, HOME, WIDE); await open(p, none); await expect(p.locator('.is-live')).toHaveCount(1); await p.locator('.jump').getByRole('button', { name: 'Day 2' }).click(); await expect(p.locator('.map-days [aria-pressed=true]')).toHaveText('Day 2'); await p.locator('.jump').getByRole('button', { name: 'Day 3' }).click(); await expect(p.locator('.map-days [aria-pressed=true]')).toHaveText('全部'); await expect(p.locator(pins)).toHaveCount(6); await c.close();
+  const b = await device(browser, HOME, undefined, DAY2 + '21:30:00+08:00'); await open(b.p, first); await tab(b.p, '行程'); await b.p.locator('.going').getByRole('button', { name: '打開地圖' }).click(); await expect(map(b.p).locator('.days [aria-pressed=true]')).toHaveText('第 3 天'); await b.c.close();
+});
+test('系統字調到最大、站名又很長：「接下來」那一條切在兩行，留得下行程，按鈕也按得到；提示浮在它上面', async ({ browser }) => {
+  const long = structuredClone(trip); long.days[1].slots[0].name = '安平古堡（熱蘭遮城）與旁邊的舊聚落、延平街、天后宮一起慢慢走完'; long.days[1].slots[1].name = '安平樹屋與德記洋行與朱玖瑩故居與英商德記洋行與台灣開拓史料蠟像館一次看完';
+  const { c, p, errors } = await device(browser, HOME, { width: 320, height: 568 }, DAY2 + '10:30:00+08:00'); await open(p, long); await tab(p, '行程'); const box = (s: string) => p.locator(s).evaluate(e => e.getBoundingClientRect().toJSON() as DOMRect); expect((await box('.going')).height).toBeLessThan(84);
+  await p.addStyleTag({ content: 'html{font-size:28px!important}' }); await frames(p); const bar = await box('.going'), read = await box('#p-trip .scroll-y'), tip = await box('.toast'); expect(bar.height).toBeLessThan(180); expect((await box('.going .t')).width, '寫得下八個字').toBeGreaterThan(28 * 8); expect(read.height).toBeGreaterThan(240); expect(tip.bottom).toBeLessThanOrEqual(bar.top); await expect(p.locator('.going small')).toHaveText(/，到 11:15$/);
+  for (const name of ['打開地圖', '導航']) { const b = p.locator('.going').getByRole(name === '導航' ? 'link' : 'button', { name }); await expect(b).toBeInViewport({ ratio: 1 }); await b.click({ trial: true }); } expect(errors).toEqual([]); await c.close();
 });
 test('用鍵盤走一遍行程頁：停在哪裡都看得到，不會被「地圖」、別的圖釘蓋住；上面那排只露一半的會整個捲出來', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, { width: 320, height: 568 }); await open(p); await tab(p, '行程'); const go = (name: string) => p.locator('.jump').getByRole('button', { name, exact: true }).click();

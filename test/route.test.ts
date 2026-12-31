@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { apart, brief, fitIn, spots, tags, type Spot } from '../shared/route.ts';
-import { here } from '../shared/today.ts';
-import { applyOp, type Trip } from '../shared/trip.ts';
+import { clockOf, here } from '../shared/today.ts';
+import { applyOp, todayISO, type Trip } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
 
 const tainan = (): Trip => ({ ...sample(), startDate: '2027-03-12' }), at = (iso: string) => new Date(iso);
@@ -57,4 +57,14 @@ test('旅途中：訂好的車票照時間排進來，沒寫時間的站跳過�
   const t = applyOp(null, { reset: true, value: { title: '東京 2 天', startDate: '2027-04-01', days: [{ slots: [{ name: '甲', time: '09:00–10:00' }, { name: '沒寫時間' }, { name: '居酒屋', time: '22:30–01:00' }] }, { slots: [{ name: '沒寫時間' }] }], transport: { booked: [{ label: '新幹線', date: '2027-04-01', time: '14:00–16:30' }, { label: '沒寫時間的票', date: '2027-04-01' }] } } })!.trip;
   assert.deepEqual([here(t, at('2027-04-01T12:00:00'))!.next].map(x => [x!.sel, x!.name, x!.key, x!.at]), [['#r1-1', '新幹線', undefined, '14:00']]); const ride = here(t, at('2027-04-01T15:00:00'))!; assert.equal(ride.now?.name, '新幹線'); assert.equal(ride.next?.name, '居酒屋');
   const late = here(t, at('2027-04-01T23:30:00'))!; assert.equal(late.now?.name, '居酒屋'); assert.equal(late.now?.till, '01:00'); assert.equal(late.next, undefined, '明天沒有寫時間的站，就不講'); assert.equal(late.late, undefined);
+});
+test('旅途中過了半夜：昨晚的還沒走完就先講昨晚的，走完才換成今天；最後一晚的半夜班機也講得到', () => {
+  const t = applyOp(null, { reset: true, value: { title: '東京 2 天', startDate: '2027-04-01', days: [{ slots: [{ name: '打錯的', time: '14:00–13:00' }, { name: '夜市', time: '23:00–01:30' }, { name: '夜車', time: '01:50' }] }, { slots: [{ name: '早餐', time: '09:00–10:00' }, { name: '居酒屋', time: '22:00–23:00' }, { name: '去機場', time: '00:40–01:30' }] }] } })!.trip;
+  const say = (iso: string) => { const h = here(t, at(iso)); return h && [h.day, h.now && `${h.now.name} 到 ${h.now.till}`, h.next && `${h.next.at} ${h.next.name}`, h.left, h.late]; };
+  assert.deepEqual(say('2027-04-01T23:50:00'), [1, '夜市 到 01:30', '01:50 夜車', 120, undefined]); assert.deepEqual(say('2027-04-02T00:01:00'), [1, '夜市 到 01:30', '01:50 夜車', 109, undefined]); assert.deepEqual(say('2027-04-02T01:40:00'), [1, undefined, '01:50 夜車', 10, undefined]);
+  assert.deepEqual(say('2027-04-02T02:00:00'), [2, '夜車 到 02:50', '09:00 早餐', 420, undefined], '沒寫到幾點的算一個小時；今天的早餐不能說是明天'); assert.deepEqual(say('2027-04-02T03:00:00'), [2, undefined, '09:00 早餐', 360, undefined], '起訖寫反的不能算到隔天下午');
+  assert.deepEqual(say('2027-04-03T00:01:00'), [2, undefined, '00:40 去機場', 39, undefined]); assert.equal(say('2027-04-03T01:31:00'), null, '回來了');
+  // 行程頁自己的腳本看的時間：同一刻，兩邊算的是同一天
+  const clock = (iso: string) => { const d = clockOf(t, at(iso)); return [todayISO(d), d.getHours() * 60 + d.getMinutes()]; };
+  assert.deepEqual(clock('2027-04-02T00:01:00'), ['2027-04-01', 1441]); assert.deepEqual(clock('2027-04-03T00:01:00'), ['2027-04-02', 1441]); assert.deepEqual(clock('2027-04-02T03:00:00'), ['2027-04-02', 180]); assert.deepEqual(clock('2027-04-01T23:50:00'), ['2027-04-01', 1430]);
 });

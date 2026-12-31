@@ -17,9 +17,9 @@ export type Spec = string | [Spec] | { [key: string]: Spec };
 export interface Point { lat: number; lng: number; name: string; time: string; day: number; slot: number; n: number; mode: string; query: string }
 
 /** Leaflet 的圖層。每一站的 alt 是「號碼. 名稱」 */
-export interface Layer { options?: { alt?: string }; openPopup?(): void; isPopupOpen?(): boolean; setZIndexOffset?(n: number): void; getElement?(): HTMLElement | undefined }
+export interface Layer { options?: { alt?: string }; openPopup?(): void; isPopupOpen?(): boolean; setZIndexOffset?(n: number): void; getElement?(): HTMLElement | undefined; getPopup?(): { update(): void } | undefined }
 /** 畫好的地圖 */
-export interface TravelMap { map: { remove(): void; eachLayer(f: (l: Layer) => void): void; on(name: string, f: () => void): void }; /** 只看第幾天，0 是全部 */ showDay(d: number): void }
+export interface TravelMap { map: { remove(): void; eachLayer(f: (l: Layer) => void): void; on(name: string, f: () => void): void; getSize(): { x: number; y: number }; invalidateSize(o: { pan: boolean }): void }; /** 只看第幾天，0 是全部 */ showDay(d: number): void }
 
 export const engine = {
   /** 行程頁的內文，加上它用到的圖示。型別不對的欄位不畫 */

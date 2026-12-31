@@ -38,11 +38,13 @@
 
 ## 容易踩到的
 
-- `web/trip-view.ts` 把樣板放進 shadow root，再給 `page.js` 一個只看得到行程頁的 `document`、`window`，讓它以為自己是整頁。它新用到什麼瀏覽器功能，這裡的假物件就要補。
+- `web/trip-view.ts` 把樣板放進 shadow root，再給 `page.js` 一個只看得到行程頁的 `document`、`window`，讓它以為自己是整頁。它新用到什麼瀏覽器功能，這裡的假物件就要補。給它的 `Date` 也是假的，見下面「旅途中」那一條。
 - 行程頁裡面按下去的，React 不知道是「按」（`window.event` 在 shadow root 裡是空的），`setState` 會晚一格才畫。接著就要放游標、量位置的，用 `flushSync` 包起來，`TripPane.tsx` 的 `onGo` 就是：面板還沒收，游標先過去，收的時候又被它搬回來。
 - 路線圖（`web/Route.tsx`）兩種部署都有，不要讓它用到地圖套件。每天的顏色由 `shared/look.ts` 的 `dayInk` 從 `look.css` 的字裡讀，那幾個變數要維持 `light-dark(#…, #…)` 的寫法；`test/look.test.ts` 會對，也會算它畫在每種底色上看不看得清楚。
-- 地圖一律用 `trip-view.ts` 的 `drawMap` 畫，不要直接叫 `engine.initTravelMap`：中文的說明、打開哪一站就把它的號碼浮上來、關掉小視窗後游標回到那一站，都在那裡。小視窗的叉叉也是 `#` 開頭的連結（`#close`），接「行程說明」的時候不要連它一起接。
-- 旅途中的「現在在哪、接下來去哪」有兩個地方在算：`shared/today.ts`（首頁、底下那一條）和 skill 的 `page.js`（行程頁裡的「現在」）。看的都是這台裝置的時間，改了要兩邊對一次。
+- 地圖一律用 `trip-view.ts` 的 `drawMap` 畫，不要直接叫 `engine.initTravelMap`：中文的說明、打開哪一站就把它的號碼浮上來、關掉小視窗後游標回到那一站，框變了重新擺好，都在那裡。Leaflet 自己聽的是視窗（`trackResize`），關掉了：地圖藏著的時候視窗變了，它量到 0，再出現就擺歪。小視窗的叉叉也是 `#` 開頭的連結（`#close`），接「行程說明」的時候不要連它一起接。
+- 旅途中的「現在在哪、接下來去哪」有兩個地方在算：`shared/today.ts`（首頁、底下那一條）和 skill 的 `page.js`（行程頁裡的「現在」）。看的都是這台裝置的時間，改了要兩邊對一次。過了半夜、昨晚的還沒走完就算昨天的二十幾點，`page.js` 看的時間由 `clockOf` 給，兩邊才會講同一件事。
+- 往回讀的時候要守住位置的地方用 `web/keep.ts` 的 `keeper`。Chrome 自己會守一部分，所以測試要把 `overflow-anchor` 關掉，才量得到 iPhone 的樣子。
+- 排到一半停掉，下面那顆「把剩下的 4 天寫完」是一般的一句話，由 `trip.ts` 的 `restOf` 寫、`Turn.hear` 認：認得出來才會照第一次排那樣，沒寫完就催。改了一邊，另一邊要跟著改。
 - `sync:skill` 之後先看 `npm test` 的「skill 的頁面還有這個 app 掛東西的地方」：哪個 class 或字串不見了，`trip-view.ts`、`export.ts` 就要跟著改。再跑 e2e。
 - 引擎只有檢核訊息是給模型看的，畫面上要經過 `plain()` 換成人話。上游加了新訊息，看一下有沒有露出欄位名稱。
 - 改 `ask.ts` 的聽法，在 `test/ask.test.ts` 加一句真的有人會講的話。聽不準就當作沒講、再問一次，聽錯比多問一題麻煩。農曆節日是寫死的表（瀏覽器算的會差一天），只到 2036 年。

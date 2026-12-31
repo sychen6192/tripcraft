@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { dated, short } from '../shared/ask.ts';
 import { textOf } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
+import { clockOf } from '../shared/today.ts';
 import { todayISO, type Trip } from '../shared/trip.ts';
 import { samples } from './files.ts';
 import { progress } from './follow.ts';
@@ -15,7 +16,7 @@ import { useHere } from './useHere.ts';
 export const PASTE = '這是我現有的行程，幫我整理成行程頁：\n';
 const ASKS = ['台南三天兩夜，想吃小吃，步調慢一點', '大阪五天四夜，第一次去，帶爸媽', '花蓮兩天一夜，自己開車'];
 /** 今天是旅途的第幾天；還沒出發是 0，沒日期或已經回來是 null */
-const nth = (t: Trip | null) => { const n = t?.startDate ? engine.daysBetween(t.startDate, todayISO()) + 1 : NaN; return n > 0 && n <= t!.days.length ? n : n <= 0 ? 0 : null; };
+const nth = (t: Trip | null) => { const n = t?.startDate ? engine.daysBetween(t.startDate, todayISO(clockOf(t))) + 1 : NaN; return n > 0 && n <= t!.days.length ? n : n <= 0 ? 0 : null; };
 /** 離出發多久。回來的行程不用講 */
 export function soon(t: Trip | null): string { const n = nth(t); return n === null ? '' : n ? `旅途第 ${n} 天` : `還有 ${engine.daysBetween(todayISO(), t!.startDate!)} 天`; }
 /** 主機還在寫的、正在走的排最前面，其他照最近改過的 */

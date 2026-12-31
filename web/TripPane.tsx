@@ -9,7 +9,7 @@ import { MapSheet } from './MapSheet.tsx';
 import { verdict, type Pop } from './Panels.tsx';
 import { saveFile } from './platform.ts';
 import { TripView, type Section } from './trip-view.ts';
-import { calm, Empty, Icon, type Say } from './ui.tsx';
+import { calm, Empty, Icon, land, type Say } from './ui.tsx';
 import { useHere } from './useHere.ts';
 
 export type Focus = { sel: string; i: number; at: number };
@@ -27,13 +27,16 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave, p.under]);
   const draw = () => {
     if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onMap: pin => setMap({ day: pin.day, pin }), onIcs: p.canSave ? () => void ics() : null });
-    const list = trip?.days.length ? view.current!.sections() : []; read.current = list; setSections(list); look();
+    mark(); look();
   };
+  /** 上面那排有哪些、哪一天是今天。開著過了一夜也要換 */
+  const mark = () => setSections((read.current = trip?.days.length ? view.current!.sections() : [])); useEffect(() => { if (read.current.length) mark(); }, [here?.day]);
   /** 現在讀到哪：上面那排亮哪個、標題列寫不寫名稱、地圖看不看得到 */
-  const read = useRef<Section[]>([]), look = () => { const v = view.current; if (!v || !host.current!.offsetHeight) return; const on = v.at(read.current); setAt(on); setBig(!v.passed('.hero__title')); setFar(/^#(overview|day-\d+)$/.test(on) && !v.seesMap()); setSplit(v.wide); };
+  const read = useRef<Section[]>([]), look = () => { const v = view.current; if (!v || !host.current!.offsetHeight) return; const on = v.at(read.current); setAt(on); setBig(!v.passed('.hero__title')); setFar(/^#(overview|day-\d+)$/.test(on) && !v.seesMap()); setSplit(v.wide); v.keep(); };
   // 藏著的時候量不到位置，切過來再對一次現在讀到哪
   useEffect(() => { if (p.visible && sections.length) look(); }, [p.visible]);
-  useEffect(() => { const o = new ResizeObserver(() => follow()); o.observe(host.current!.parentElement!); return () => o.disconnect(); }, []);
+  // 大小一變就先把正在讀的那一塊放回來，等下一格再放會閃一下
+  useEffect(() => { const o = new ResizeObserver(() => { view.current!.keep(); follow(); }); o.observe(host.current!.parentElement!); return () => o.disconnect(); }, []);
   // 要排在上面那個 render 後面；分頁還藏著就先不動，等切過來再捲
   const seen = useRef(0), landed = useRef(!p.opened);
   useEffect(() => { if (landed.current || !p.visible || !sections.length) return; landed.current = true; const t = sections.find(s => s.today); if (t) view.current!.go(t.sel); }, [p.visible, sections]);
@@ -42,7 +45,10 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   const wait = useRef(0), follow = () => { wait.current ||= requestAnimationFrame(() => { wait.current = 0; look(); }); };
   useEffect(() => { const n = nav.current, b = n?.querySelector<HTMLElement>('[aria-current]'); if (n && b) n.scrollTo({ left: b.offsetLeft - n.clientWidth / 2 + b.offsetWidth / 2, behavior: calm() ? 'auto' : 'smooth' }); }, [at]);
 
-  const maps = !__ARTIFACT__ && has && !p.busy && spots(trip!).length > 0, going = has ? here?.next ?? here?.now : undefined;
+  const placed = !__ARTIFACT__ && has && spots(trip!).length > 0, maps = placed && !p.busy, going = has ? here?.next ?? here?.now : undefined;
+  /** 關掉地圖，游標本來會回到打開它的那顆。那顆不見了（轉橫、那一站過了、被旅伴拿掉）就放在正在讀的那一天 */
+  const back = () => land(() => nav.current?.querySelector<HTMLElement>('[aria-current]')), shut = (sel?: string) => { flushSync(() => setMap(null)); if (sel) view.current?.show(sel); /* 面板先收好：它會把游標放回剛才那顆按鈕 */ back(); };
+  useEffect(() => { if (map && !placed) { setMap(null); back(); } }, [placed]);
   return <section className="trip" id="p-trip" role="tabpanel" aria-label="行程" data-big={trip && big ? '' : undefined}>
     {has && <div className="bar">
       <nav className="jump" ref={nav} aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" aria-current={s.sel === at ? 'true' : undefined} onClick={() => view.current?.go(s.sel)}>{s.label}{s.today && <small>今天</small>}</button>)}</nav>
@@ -50,7 +56,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
     </div>}
     <div className="scroll-y" onScroll={follow}><div ref={host} />{p.busy ? !trip && <Empty icon="trip" title="正在排">排好一天就出現一天。</Empty> : !has && <><Empty icon="trip" title="還沒有行程">排好會放在這裡。</Empty>{p.before}</>}</div>
     {maps && !going && far && <div className="float"><button type="button" aria-label="打開地圖" aria-haspopup="dialog" onClick={() => setMap({ day: +(/^#day-(\d+)$/.exec(at)?.[1] ?? 0) })}><Icon n="pin" />地圖</button></div>}
-    {here && going && <Going at={here} onGo={sel => view.current!.show(sel)} onMap={maps && !split ? () => { const pin = engine.collectPoints(trip!).find(x => `${x.day}-${x.slot}` === going.key); setMap({ day: pin?.day ?? here.day, pin }); } : undefined} />}
-    {!__ARTIFACT__ && map && trip && <MapSheet trip={trip} {...map} onClose={() => setMap(null)} onGo={sel => { flushSync(() => setMap(null)); view.current?.show(sel); /* 面板先收好：它會把游標放回剛才那顆按鈕 */ }} />}
+    {here && going && <Going at={here} onGo={sel => view.current!.show(sel)} onMap={maps && !split ? () => setMap({ day: +/\d+/.exec(going.sel)![0], pin: engine.collectPoints(trip!).find(x => `${x.day}-${x.slot}` === going.key) }) : undefined} />}
+    {placed && map && <MapSheet trip={trip!} {...map} onClose={() => shut()} onGo={shut} />}
   </section>;
 }

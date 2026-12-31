@@ -2,8 +2,10 @@
 import runPage from '../skill/assets/page.js?page';
 import { engine, type Layer, type Point, type TravelMap } from '../shared/engine.ts';
 import { bigger, withFallback } from '../shared/look.ts';
+import { clockOf } from '../shared/today.ts';
 import { todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
+import { keeper, LINE } from './keep.ts';
 import { ls, PAGE_KEY, stow } from './store.ts';
 
 export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null; /** 按了站的號碼，旁邊又沒有地圖：另外打開一張 */ onMap(p: Point): void }
@@ -23,7 +25,11 @@ const EXTRA = `
 .nav,.skip,.foot{display:none}
 .hero,.wrap{padding-left:var(--pl);padding-right:var(--pr)}.hero{padding-top:22px}.wrap{padding-bottom:88px}
 .day,.sec,.stop,.map-box{scroll-margin-top:12px}
-@container trip (min-width:${WIDE}px){.wrap{max-width:1240px;padding-bottom:48px;column-gap:28px}.hero__in{max-width:1208px}.trip{grid-template-columns:minmax(0,640px) minmax(320px,1fr);gap:28px}.map-box{top:16px}.map-wrap{height:max(200px,calc(100vh - 212px - var(--low,0px)))}}
+@container trip (min-width:${WIDE}px){.wrap{max-width:1240px;padding-bottom:48px;column-gap:28px}.hero__in{max-width:1208px}.trip{grid-template-columns:minmax(0,640px) minmax(320px,1fr);gap:28px}.map-box{top:16px;display:flex;flex-direction:column;height:max(150px,calc(var(--see) - 32px))}.map-days{flex:none}.map-wrap{flex:1;height:auto;min-height:0}}
+/* 手機橫著拿，旁邊那張只剩一百多點高，縮放鈕會把圖釘蓋住。兩指一樣能縮放，直著拿就有 */
+@media (max-height:480px){.map-box .leaflet-control-zoom{display:none}}
+/* 讀到沒有一站知道位置的那天，示意圖不要整張都淡掉 */
+.map-sketch:not(:has([data-day]:not(.is-off))) .is-off{opacity:1}
 /* 站的號碼按下去就在地圖上找到它 */
 button.stop__no{padding:0;cursor:pointer;line-height:1}button.stop__no::after{content:"";position:absolute;inset:-8px}button.stop__no:active{opacity:.55}
 .route-pin__num{transition:transform .2s cubic-bezier(.32,.72,0,1)}.route-pin__num.hot{transform:scale(1.4)}.route-pin:is(:focus-visible,:has(.hot)){z-index:9999!important}
@@ -62,24 +68,32 @@ export function tilesFrom(t: { url: string; credit: string }) { const b = docume
 
 /** 依序試的圖磚。收掉地圖的時候清空它：十秒載不到會換下一家，收掉之後就不要再換了 */
 export const layersOf = (p: Point[]) => [...engine.pickBaseLayers(p), OSM];
-/** 畫地圖。打開哪一站，那一站的號碼就浮到最上面：旁邊的常常疊在一起，不然小視窗看起來指著別站 */
+const alt = (p: Point) => `${p.n}. ${p.name}`;
+/** 畫地圖。打開哪一站，那一站的號碼就浮到最上面：旁邊的常常疊在一起，不然小視窗看起來指著別站。
+    換一天、框變了（轉橫、視窗拉大、藏著的時候變的）都重新擺好，開著的小視窗要整個看得到；他自己拖過、放大過，就留在他看的那裡 */
 export function drawMap(el: HTMLElement, p: Point[], o: object): TravelMap {
-  const m = engine.initTravelMap(el, p, o), { map } = m; let top: Layer | undefined;
+  const m = engine.initTravelMap(el, p, o), { map, showDay } = m, days = new Set(p.map(x => x.day)); let top: Layer | undefined, day = 0, ours = false, his = false;
   map.on('popupopen', () => { map.eachLayer(l => { if (l.isPopupOpen?.()) top = l; }); top?.setZIndexOffset?.(9999); el.querySelectorAll('.leaflet-popup-close-button').forEach(x => x.setAttribute('aria-label', '關閉')); });
   // 游標在小視窗裡，關掉就回到那一站，不要掉到整頁最前面
   map.on('popupclose', () => { top?.setZIndexOffset?.(0); if ((el.getRootNode() as ShadowRoot).activeElement?.closest('.leaflet-popup')) top?.getElement?.()?.focus({ preventScroll: true }); });
-  return m;
+  map.on('dragstart', () => { his = true; }); map.on('zoomstart', () => { if (!ours) his = true; });
+  const whole = () => { if (top?.isPopupOpen?.()) top.getPopup?.()?.update(); }, fit = () => { ours = true; showDay(day); ours = false; whole(); };
+  m.showDay = d => { day = days.has(d) ? d : 0; his = false; fit(); }; // 那天沒有一站知道位置，就看全部，不要只剩一張空的
+  const size = new ResizeObserver(() => { const { x, y } = map.getSize(); if (!el.clientWidth || (x === el.clientWidth && y === el.clientHeight)) return; map.invalidateSize({ pan: his }); if (his) whole(); else fit(); });
+  size.observe(el); map.on('unload', () => size.disconnect()); return m;
 }
 /** 打開地圖上那一站的小視窗 */
-export const openPin = (m: TravelMap, p: Point) => m.map.eachLayer(l => { if (l.options?.alt === `${p.n}. ${p.name}`) l.openPopup?.(); });
+export const openPin = (m: TravelMap, p: Point) => m.map.eachLayer(l => { if (l.options?.alt === alt(p)) l.openPopup?.(); });
+/** 現在開著哪一站 */
+export const pinOf = (m: TravelMap, all: Point[]): Point | undefined => { let at: string | undefined; m.map.eachLayer(l => { if (l.isPopupOpen?.()) at = l.options?.alt; }); return all.find(p => alt(p) === at); };
 
 const make = (tag: string, cls: string, text = '', click?: () => void) => { const n = document.createElement(tag); n.className = cls; n.textContent = text; if (tag === 'button') (n as HTMLButtonElement).type = 'button'; if (click) n.addEventListener('click', click); return n; };
 
 export class TripView {
-  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null; private map: TravelMap | null = null; /** 上次寫完時標著「查不到」的 */ private lost: string[] = [];
+  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null; private map: TravelMap | null = null; private trip: Trip | null = null; private hold: () => void; private see = 0; private was = 0; /** 他自己按過地圖上面那排，看的是他要的那一天 */ private chose = false; /** 上次寫完時標著「查不到」的 */ private lost: string[] = [];
   constructor(host: HTMLElement) {
     this.host = host; this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-    this.root.innerHTML = `<style>${dressed()}</style><div class="cq"><div class="body"></div></div>`;
+    this.root.innerHTML = `<style>${dressed()}</style><div class="cq"><div class="body"></div></div>`; this.hold = keeper(host.parentElement!, () => this.q('.body')!, '.map-box');
     // 頁內連結要自己捲：瀏覽器找不到 shadow root 裡的錨點
     this.root.addEventListener('click', e => {
       const a = (e.target as Element).closest('a'), to = a?.getAttribute('href') ?? '';
@@ -97,24 +111,34 @@ export class TripView {
   get wide() { return (this.q('.cq')?.clientWidth ?? 0) >= WIDE; }
   /** 頁面上的地圖現在看不看得到。分成兩欄的時候一直停在旁邊 */
   seesMap(): boolean { const n = this.q('.map-wrap'), box = this.host.parentElement!.getBoundingClientRect(); if (!n || this.wide) return true; const r = n.getBoundingClientRect(); return r.bottom > box.top + 60 && r.top < box.bottom - 60; }
+  /** 捲動、重畫、大小變了都叫它：記住正在讀哪一塊，寬度變了就捲回那一塊；旁邊那張地圖照看得到的高度 */
+  keep() {
+    const { clientHeight: see, clientWidth: wide } = this.host.parentElement!; if (!see) return; // 藏著的時候量不到
+    if (this.see !== see) this.host.style.setProperty('--see', (this.see = see) + 'px');
+    if (this.was >= WIDE && wide < WIDE && !this.chose) this.only(0); this.was = wide; // 並排的時候跟著讀到哪換，轉回來就看全部
+    this.hold();
+  }
+  /** 頁面上那張地圖只看第幾天，0 是全部 */
+  private only(d: number) { this.map?.showDay(d); this.lit(d); }
+  private lit(d: number) { this.qa('.map-days button').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.day! === d))); }
   /** 站的號碼跟地圖對得起來：滑鼠移到那一站，地圖上的號碼放大；按號碼就打開它 */
   private pins(points: Point[], o: ViewOpts) {
     const hot = (n: number) => this.qa('.route-pin__num').forEach(x => x.classList.toggle('hot', x.textContent === String(n)));
     for (const p of points) {
       const s = this.q(`#s${p.day}-${p.slot + 1}`), no = s?.querySelector('.stop__no'); if (!s || !no) continue;
-      const b = make('button', 'stop__no', no.textContent!, () => { const m = this.map; if (!m || !this.wide) return o.onMap(p); m.showDay(p.day); this.qa('.map-days button').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.day! === p.day))); openPin(m, p); }); b.setAttribute('aria-label', `第 ${p.n} 站，在地圖上看「${p.name}」`); no.replaceWith(b);
+      const b = make('button', 'stop__no', no.textContent!, () => { const m = this.map; if (!m || !this.wide || !this.q('.map-wrap.is-live')) return o.onMap(p); /* 旁邊那張還沒載好，打開了也看不到 */ this.only(p.day); openPin(m, p); }); b.setAttribute('aria-label', `第 ${p.n} 站，在地圖上看「${p.name}」`); no.replaceWith(b);
       s.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hot(p.n); }); s.addEventListener('pointerleave', () => hot(0));
     }
   }
   /** 頁面上有哪些區塊可以跳，照頁內導覽的順序 */
   sections(): Section[] {
-    const today = todayISO(), all: Section[] = [{ label: '頁首', sel: '.hero' }, ...this.qa('.nav a').map(a => { const sel = a.getAttribute('href')!, on = this.q(sel)?.dataset.date === today; return { label: a.textContent!, sel, ...(on && { today: true }) }; })], day = all.findIndex(s => s.sel === '#day-1');
+    const today = todayISO(this.trip ? clockOf(this.trip) : undefined), all: Section[] = [{ label: '頁首', sel: '.hero' }, ...this.qa('.nav a').map(a => { const sel = a.getAttribute('href')!, on = this.q(sel)?.dataset.date === today; return { label: a.textContent!, sel, ...(on && { today: true }) }; })], day = all.findIndex(s => s.sel === '#day-1');
     if (this.q('#map-sec') && day > 0) all.splice(day, 0, { label: '地圖', sel: '#map-sec' });
     return all.slice(1);
   }
   /** 現在讀到哪一塊 */
   at(list: Section[]): string {
-    const box = this.host.parentElement!, top = box.getBoundingClientRect().top + 72; if (!box.clientHeight) return list[0]?.sel ?? ''; if (box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) return list.at(-1)?.sel ?? '';
+    const box = this.host.parentElement!, top = box.getBoundingClientRect().top + LINE; if (!box.clientHeight) return list[0]?.sel ?? ''; if (box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) return list.at(-1)?.sel ?? '';
     return list.findLast(s => { const n = this.q(s.sel); return n && n.getBoundingClientRect().top <= top; })?.sel ?? list[0]?.sel ?? '';
   }
   /** 這一塊是不是整個捲到上面去了 */
@@ -133,7 +157,7 @@ export class TripView {
     const body = this.q('.body')!, scroller = this.host.parentElement!, top = scroller.getBoundingClientRect().top;
     // 記住正在看哪一天，上方長出新區塊時畫面才不會跳
     const at = this.qa('.day').map((d, i) => [i, d.getBoundingClientRect().top - top]).filter(([, y]) => y < 200).at(-1);
-    this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.stop();
+    this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.trip = t; this.stop();
     try { body.innerHTML = engine.pageBody(t).replace(/<main\b/, '<div').replace('</main>', '</div>'); /* 一頁只能有一個 main，外殼已經有了 */ } catch (e) { console.error(e); body.replaceChildren(make('p', 'broken', '這份行程有欄位壞掉，畫不出來。跟 AI 說「重新整理行程資料」試試。')); return; }
     const wrap = this.q('.wrap')!, ics = this.q('.btn--hero'), acts = make('div', 'acts'); if (ics) ics.hidden = !o.onIcs;
     if (ics) acts.append(ics); if (!o.busy) acts.append(make('button', 'btn', '改日期、人數、步調', () => o.onLook())); this.q('.hero__in')?.append(acts);
@@ -156,7 +180,7 @@ export class TripView {
       if (inn) inn.append(box); else { const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links')); }
     });
     if (!__ARTIFACT__ && !o.busy) this.pins(engine.collectPoints(t), o);
-    this.script(t, o);
+    this.chose = false; this.q('.map-days')?.addEventListener('click', () => { this.chose = true; }); this.script(t, o);
     if (at) { const d = this.qa('.day')[at[0]]; if (d) scroller.scrollTop += d.getBoundingClientRect().top - top - at[1]; }
   }
 
@@ -183,8 +207,8 @@ export class TripView {
       (_: string, p: Point[], opt: { onFail(): void }) => {
         if (signal.aborted) throw new Error('換頁了'); // 地圖套件還在載，行程就改了：別把舊的畫到新的那一頁上。它自己會接住
         const layers = layersOf(p), m = drawMap(this.q('#map')!, p, { ...opt, layers, onFail: () => { if (!signal.aborted) { this.map = null; opt.onFail(); } } }), { showDay } = m; let on = 0; this.map = m;
-        m.showDay = d => { if (d === on && this.q('.leaflet-popup')) return; on = d; showDay(d); }; // 正開著那一站的小視窗，就不要再把整天擺回中間：小視窗會被推出去
+        m.showDay = d => { if (d === on && this.q('.leaflet-popup')) return; on = d; showDay(d); if (!p.some(x => x.day === d)) this.lit(0); }; // 捲著讀的時候會一直說「還在這一天」。正開著小視窗就不要再擺一次，會晃
         undo.push(() => { this.map = null; layers.length = 0; try { m.map.remove(); } catch { /* 載不到圖磚時它自己收掉了 */ } }); return m;
-      });
+      }, Object.assign(function () { return clockOf(t); }, { parse: Date.parse })); // 過了半夜，昨晚的還沒走完就算昨天
   }
 }

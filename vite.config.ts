@@ -12,7 +12,7 @@ const cjsEngine = (): Plugin => ({
   name: 'cjs-engine', enforce: 'pre',
   transform(code, id) {
     // 頁面腳本認得的是整頁的 document。包成函式，trip-view.ts 才能給它一個只看得到行程頁的版本
-    if (/\/skill\/assets\/page\.js\?page$/.test(id)) return { code: `export default function (document, window, localStorage, IntersectionObserver, setInterval, collectPoints, initTravelMap) {\n${code}\n}`, map: null };
+    if (/\/skill\/assets\/page\.js\?page$/.test(id)) return { code: `export default function (document, window, localStorage, IntersectionObserver, setInterval, collectPoints, initTravelMap, Date) {\n${code}\n}`, map: null };
     if (!/\/skill\/assets\/[\w-]+\.js$/.test(id)) return;
     const deps = [...new Set([...code.matchAll(/require\('(\.\/[^']+)'\)/g)].map(m => m[1]))];
     return {
