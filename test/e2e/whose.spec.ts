@@ -1,6 +1,6 @@
 // 這台存的是誰的：刪掉、退出、登出、換人登入，剛好碰到連不上的時候，不該消失的不會消失，該收走的不會又跑回來
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { ask, cards, device, done, dozy, edit, erase, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, sleep, stored, tab, trip, wake } from './helpers.ts';
+import { ask, cards, device, done, dozy, edit, erase, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, sleep, stored, tab, trip, wake, tardy } from './helpers.ts';
 
 const list = (p: Page) => p.locator('#list .open'), toast = (p: Page) => p.locator('.toast'), wait = (ms: number) => new Promise(ok => setTimeout(ok, ms));
 const spend = async (p: Page, n: number, what: string) => { await tab(p, '記帳'); await p.getByRole('button', { name: '記一筆' }).click(); await p.getByLabel('金額').fill(String(n)); await p.getByLabel('項目').fill(what); await done(p); await expect(p.locator('.day-c button', { hasText: what })).toBeVisible(); };
@@ -185,7 +185,7 @@ test('「記一筆」開著的時候，別人才加入（或帳本才載到）�
 });
 test('網路慢，主機還沒說他是誰就打開記帳：帳上的「你」還是他，不會多出一個人', async ({ browser }) => {
   const a = await ready(browser), { p } = a, me = await key(a.c), [{ id }] = await above(me), at = `${HOME}api/trips/${id}`, { links } = await (await fetch(at + '/share', { method: 'POST', headers: { 'content-type': 'application/json', cookie: me }, body: '{"role":"edit"}' })).json(), b = await person(browser, '小美'), own = await p.evaluate(() => JSON.parse(localStorage['tpw:me']).id);
-  await b.p.goto(`${HOME}?join=${links.edit.token}`); await tab(b.p, '記帳'); await spend(b.p, 100, '早餐'); await sent(b.p); await tab(p, '記帳'); await expect(p.locator('.crew li')).toHaveCount(3); await sent(p);
+  await b.p.goto(`${HOME}?join=${links.edit.token}`); await tab(b.p, '記帳'); await spend(b.p, 100, '早餐'); await sent(b.p); await tab(p, '記帳'); await expect(p.locator('.crew li')).toHaveCount(3); await expect(p.locator('.day-c button', { hasText: '早餐' })).toBeVisible(); await sent(p); // 早餐到了才算這台看過，不然重新整理之後當然沒有
   const who = await late(p, '**/api/me'); await p.reload(); await who.hit(); await tab(p, '記帳'); await expect(p.locator('.crew li')).toHaveCount(3); await expect(p.locator('.sums')).toContainText('你要給別人'); await p.getByRole('button', { name: '記一筆' }).click(); await p.getByLabel('金額').fill('300'); await p.getByLabel('項目').fill('晚餐');
   who.go(); await wait(600); await done(p); await sent(p); const { rows } = await (await fetch(at + '/money', { headers: { cookie: me } })).json(), c = rows.find((r: { name?: string }) => r.name === '晚餐'); expect([c.by, c.to.length, c.mine]).toEqual([own, 2, undefined]); expect(rows.filter((r: { k: string }) => r.k === 'who').length).toBe(2); await a.c.close(); await b.c.close();
 });
@@ -211,6 +211,59 @@ test('兩個分頁開著同一份還沒登入的行程，在一邊登入：另�
   const { c, p } = await device(browser); await plan(p); await idle(p); await tab(p, '行程'); const q = await beside(c, p.url()), email = `two${Date.now()}@example.com`; await expect(cards(q)).toHaveCount(9); await fetch(HOME + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }); let n = 0;
   // 兩邊都想傳：這邊先傳到，另一邊的卡在路上；這邊接著又改了
   await q.route('**/api/trips/*', async r => { if (r.request().method() === 'PUT') { n++; await wait(1500); } await r.continue().catch(() => {}); }); await p.bringToFront(); await signIn(p, email); await tab(p, '行程'); await stored(p); await edit(p, '赤崁樓'); await wait(3000); const me = await key(c); expect((await above(me)).map(x => x.days)).toEqual(['2/3/3']); await expect(cards(p)).toHaveCount(8); await expect(cards(q)).toHaveCount(8); expect(n).toBeLessThan(2); await c.close();
+});
+for (const [lag, most] of [[200, 0], [900, 1]] as const) test(`兩個分頁開著同一份，在一邊登入，另一邊晚 ${lag} 毫秒才知道這邊傳好了：接著用同一份，不會被請出去，也不會多一份`, async ({ browser }) => {
+  const { c, p } = await device(browser); await plan(p); await idle(p); await tab(p, '行程'); const q = await c.newPage(), email = `tardy${Date.now()}@example.com`; await quiet(q); await tardy(q, lag); await q.goto(p.url(), { waitUntil: 'networkidle' }); /* 它先問完「我是誰」，才是這邊先傳 */ await expect(cards(q)).toHaveCount(9); await fetch(HOME + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }); let n = 0;
+  await p.route('**/api/trips/*', async r => { if (r.request().method() === 'PUT') await wait(lag + 600); await r.continue(); }); await q.route('**/api/trips/*', async r => { if (r.request().method() === 'PUT') { n++; await wait(1500); } await r.continue().catch(() => {}); });
+  await p.bringToFront(); await signIn(p, email); await tab(p, '行程'); await stored(p); await edit(p, '赤崁樓'); await wait(3000); expect(n).toBeLessThanOrEqual(most); await expect(cards(p)).toHaveCount(8); await expect(cards(q)).toHaveCount(8);
+  expect((await above(await key(c))).map(x => x.days)).toEqual(['2/3/3']); expect(await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('tpw:trip:')).length), '沒有多一份').toBe(1); await edit(q, '林百貨'); await expect(cards(p)).toHaveCount(7); await c.close();
+});
+/** 旁邊的分頁之前存的，通知這時候才到 */
+const told = (p: Page) => p.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('tpw:trip:')) dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage[key] })); });
+/** p 登入、傳好了，睡著的 q 才醒來，又晚一點才看到 p 存的：它會把同一份再傳一次。那一次先扣著，go 之前可以動它 */
+async function twice(browser: Browser) {
+  const { c, p } = await device(browser); await plan(p); await idle(p); await tab(p, '行程'); const q = await c.newPage(), email = `twice${Date.now()}@example.com`, sent: string[] = []; await quiet(q); await dozy(q); await tardy(q, 4000, 'tpw:trip:'); await q.goto(p.url(), { waitUntil: 'networkidle' }); await expect(cards(q)).toHaveCount(9); await sleep(q);
+  let up = 0, go = () => {}; const gate = new Promise<void>(ok => { go = ok; }); await q.route('**/api/trips/*', async r => { if (r.request().method() === 'PUT') { up++; await gate; } await r.continue().catch(() => {}); });
+  for (const x of [p, q]) x.on('request', r => { if (r.url().endsWith('/ops')) sent.push(...(JSON.parse(r.postData()!).ops as object[]).map(o => Object.keys(o)[0])); });
+  await fetch(HOME + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }); await p.bringToFront(); await signIn(p, email); await tab(p, '行程'); await stored(p); await wake(q); await expect.poll(() => up).toBe(1); await told(q); return { c, p, q, sent, go };
+}
+test('同一份傳了兩次，誰都沒改過：不會多出一個「整份換掉」', async ({ browser }) => {
+  const { c, p, q, sent, go } = await twice(browser), done = q.waitForResponse(r => r.url().endsWith('/chat')); go(); await done; await wait(4500); expect(sent).toEqual([]); for (const x of [p, q]) await expect(cards(x)).toHaveCount(9); await stored(p); await c.close();
+});
+test('同一份傳了兩次，傳的時候改、傳完馬上又改：兩次都算數，旁邊的分頁不會把它換回去', async ({ browser }) => {
+  const { c, p, q, sent, go } = await twice(browser), done = q.waitForResponse(r => r.url().endsWith('/chat')); await edit(q, '赤崁樓'); go(); await done; await edit(q, '林百貨'); await wait(5000);
+  expect((await above(await key(c))).map(x => x.days)).toEqual(['1/3/3']); for (const x of [p, q]) await expect(cards(x)).toHaveCount(7); expect(sent).not.toContain('reset'); await c.close();
+});
+test('旁邊的分頁剛傳好，這邊剛好在對雲端、還沒看到：不會把它記的蓋掉，也不會又傳一次', async ({ browser }) => {
+  const { c, p } = await device(browser); await plan(p); await idle(p); await tab(p, '行程'); const q = await c.newPage(), email = `beside${Date.now()}@example.com`, put = (r: { method(): string; url(): string }) => r.method() === 'PUT' && /trips\/[^/]+$/.test(r.url()); await quiet(q); await dozy(q); await tardy(q, 250, 'tpw:trip:'); await q.goto(p.url(), { waitUntil: 'networkidle' }); await expect(cards(q)).toHaveCount(9); await sleep(q);
+  let mine = 0, again = 0, go = () => {}; const gate = new Promise<void>(ok => { go = ok; }), there = p.waitForResponse(r => r.url().endsWith('/chat')).then(() => stored(p)); /* 它全部存完，這邊的回應才到 */ await p.route('**/api/trips/*', async r => { if (put(r.request())) { mine++; await gate; } await r.continue().catch(() => {}); }); q.on('request', r => { if (put(r)) again++; }); await q.route('**/api/trips/sync', async r => { await there; await r.continue().catch(() => {}); });
+  await fetch(HOME + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }); await p.bringToFront(); await signIn(p, email); await expect.poll(() => mine).toBe(1); await wake(q); await q.waitForRequest('**/api/trips/sync'); go(); await tab(p, '行程'); await stored(p); await wait(1500);
+  expect(again).toBe(0); for (const x of [p, q]) await expect(cards(x)).toHaveCount(9); await edit(q, '赤崁樓'); await expect(cards(p)).toHaveCount(8); await stored(q); expect((await above(await key(c))).map(x => x.days)).toEqual(['2/3/3']); await c.close();
+});
+test('在首頁登入，還在傳的時候就把那份打開：什麼都沒改，不會再送一次整份', async ({ browser }) => {
+  const { c, p } = await device(browser), email = `open${Date.now()}@example.com`, sent: string[] = []; await plan(p); await idle(p); await fresh(p); let up = 0, go = () => {}; const gate = new Promise<void>(ok => { go = ok; }); await p.route('**/api/trips/*', async r => { if (r.request().method() === 'PUT') { up++; await gate; } await r.continue().catch(() => {}); }); p.on('request', r => { if (r.url().endsWith('/ops')) sent.push(r.postData()!.slice(0, 80)); });
+  await fetch(HOME + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }); await signIn(p, email); await expect.poll(() => up).toBe(1); await told(p); await list(p).first().click(); await tab(p, '行程'); await expect(cards(p)).toHaveCount(9); await wait(300); go(); await stored(p); await wait(800); expect(sent).toEqual([]);
+  await edit(p, '赤崁樓'); await stored(p); expect((await above(await key(c))).map(x => x.days)).toEqual(['2/3/3']); await c.close();
+});
+/** p 開著行程睡著了；信裡的連結開在新分頁 q，那邊登入、正在傳。傳的那一下先扣著，go 之前可以動 p */
+async function ahead(browser: Browser, home: boolean) {
+  const { c, p } = await device(browser); await dozy(p); await p.reload(); await plan(p); await idle(p); await tab(p, '行程'); await sleep(p); const q = await c.newPage(), email = `ahead${Date.now()}@example.com`; await quiet(q); await q.goto(home ? HOME : p.url(), { waitUntil: 'networkidle' });
+  let up = 0, go = () => {}; const gate = new Promise<void>(ok => { go = ok; }); await c.route('**/api/trips/*', async r => { if (r.request().method() === 'PUT') { up++; await gate; } await r.fallback().catch(() => {}); });
+  await fetch(HOME + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }); await q.bringToFront(); await signIn(q, email); await expect.poll(() => up).toBe(1); await p.bringToFront(); return { c, p, q, go };
+}
+for (const [where, home] of [['首頁', true], ['同一份', false]] as const) test(`旁邊的分頁在${where}登入、還在傳，這邊請 AI 加一天：只加一天，不會變兩天`, async ({ browser }) => {
+  const { c, p, q, go } = await ahead(browser, home); await wake(p); await tab(p, '對話'); await ask(p, '再加一天'); await idle(p); await tab(p, '行程'); await expect(p.locator('.day')).toHaveCount(4); go(); await wait(4000); await stored(p);
+  expect((await above(await key(c))).map(x => x.days)).toEqual(['3/3/3/1']); for (const x of home ? [p] : [p, q]) await expect(x.locator('.day')).toHaveCount(4); await c.close();
+});
+test('旁邊的分頁登入、還在傳，這邊還不知道就先改了：改的留著', async ({ browser }) => {
+  const { c, p, q, go } = await ahead(browser, false); await edit(p, '赤崁樓'); await expect(cards(q)).toHaveCount(8); go(); await wait(400); await wake(p); await wait(3600); await stored(p);
+  expect((await above(await key(c))).map(x => x.days)).toEqual(['2/3/3']); for (const x of [p, q]) await expect(cards(x)).toHaveCount(8); await c.close();
+});
+test('兩個分頁同時問到「登入了」：開著的行程都還在，誰也不會被請回首頁', async ({ browser }) => {
+  const { c, p } = await device(browser); await plan(p); await idle(p); await tab(p, '行程'); const q = await c.newPage(), email = `both${Date.now()}@example.com`, post = (path: string, body: unknown) => fetch(HOME + 'api/' + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(HOME).origin }, body: JSON.stringify(body) }); await quiet(q);
+  for (const x of [p, q]) await tardy(x, 200); await post('login', { email }); const r = await post('auth/mail-in', { email, code: (await mail(email)).code }), [name, value] = r.headers.get('set-cookie')!.split(';')[0].split(/=(.*)/s); await c.addCookies([{ name, value, url: HOME }]);
+  let asked = 0, go = () => {}; const both = new Promise<void>(ok => { go = ok; }); await c.route('**/api/me', async r => { const x = await r.fetch(); if (++asked === 2) go(); await both; await r.fulfill({ response: x }); }); // 兩邊的回應同一刻到
+  await Promise.all([p.reload(), q.goto(p.url())]); await both; await wait(2500); for (const x of [p, q]) { await expect(x.getByRole('button', { name: '回首頁' })).toBeVisible(); await expect(cards(x)).toHaveCount(9); } await stored(p); await edit(q, '赤崁樓'); await expect(cards(p)).toHaveCount(8); await stored(q); expect((await above(await key(c))).map(x => x.days)).toEqual(['2/3/3']); await c.close();
 });
 test('帳：別台刪掉的，旁邊那個分頁不會又帶回來；AI 記的帳旅伴改過了，按復原不會蓋掉', async ({ browser }) => {
   const a = await ready(browser), me = await key(a.c), [{ id }] = await above(me), post = (rows: object[]) => fetch(`${HOME}api/trips/${id}/money`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: me }, body: JSON.stringify({ rows, since: 0 }) }), rows = async () => ((await (await fetch(`${HOME}api/trips/${id}/money`, { headers: { cookie: me } })).json()) as { rows: { id: string; k?: string; name?: string; amt?: number; m: number }[] }).rows.filter(r => r.k === 'cost');

@@ -133,10 +133,10 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
   };
   const same = useRef((_talk: boolean, _theirs: Edit[], _took: string[]) => {}); same.current = (talk, theirs, took) => {
-    if (away.current) return; const r = store.get(id.current); if (!r) return p.onGone('這份行程在另一個分頁刪掉了'); if (run.current) return; if (r.run) wait(r.run.id);
-    const l = link.current; if (r.rev && l?.rev) { l.adopt(theirs, took); return void (talk && swap(r.messages, r.chips)); } if (r.rev) void l?.join(r);
-    swap(r.messages, r.chips); unbook.current.clear(); setCut(false); if (JSON.stringify(r.trip) === JSON.stringify(live.current)) return; // 只是多聊了幾句，復原留著
-    setTrip(r.trip); undo.current.clear(); past.current = []; setSteps(0); setDot(true);
+    if (away.current) return; const r = store.get(id.current); if (!r) return p.onGone('這份行程在另一個分頁刪掉了'); const l = link.current, on = !!l?.rev, now = (r.rev && !on && l?.join(r)) || r.trip; /* 旁邊的分頁剛傳好：這邊 AI 還在寫也要接上，後面寫的才記得到 */ if (run.current) return; if (r.run) wait(r.run.id);
+    if (r.rev && on) { l!.adopt(theirs, took); return void (talk && swap(r.messages, r.chips)); }
+    swap(r.messages, r.chips); unbook.current.clear(); setCut(false); if (JSON.stringify(now) === JSON.stringify(live.current)) return; // 只是多聊了幾句，復原留著
+    setTrip(now); undo.current.clear(); past.current = []; setSteps(0); setDot(true);
   };
   useEffect(() => { const off = __ARTIFACT__ ? undefined : heed((x, talk, theirs, took) => { if (x === id.current) same.current(talk, theirs, took); }); return () => { off?.(); shut.current.abort(); }; }, []);
   const undoBook = (mid: string) => {

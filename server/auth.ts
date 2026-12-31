@@ -77,11 +77,12 @@ export async function makeAuth(db: DB, dir: string, invited: (token: string) => 
   }
   return {
     handler: auth.handler,
-    async who(h: Headers): Promise<{ user: User; auto: boolean } | null> {
-      const s = await auth.api.getSession({ headers: h }).catch(() => null); if (s) return out(s.user.email) ? null : { user: pick(s.user), auto: false };
+    /** on 是哪一次登入：同一次的每個分頁拿到的都一樣，登出再登入就換一個 */
+    async who(h: Headers): Promise<{ user: User; auto: boolean; on?: string } | null> {
+      const s = await auth.api.getSession({ headers: h }).catch(() => null); if (s) return out(s.user.email) ? null : { user: pick(s.user), auto: false, on: +new Date(s.session.createdAt) + '' };
       // Tailscale Serve 會先清掉外面自己塞的同名標頭才加上去；從 Cloudflare 進來的沒有人幫忙清，不能信
       const login = config.trustTailscale && !h.get('cf-ray') ? h.get('tailscale-user-login') : null;
-      return login && !out(login) ? { user: await fromTailscale(login, unQ(h.get('tailscale-user-name') ?? ''), h.get('tailscale-user-profile-pic')), auto: true } : null;
+      return login && !out(login) ? { user: await fromTailscale(login, unQ(h.get('tailscale-user-name') ?? ''), h.get('tailscale-user-profile-pic')), auto: true, on: 'auto' } : null;
     },
     tickets, /** 停用了沒 */ out,
     /** 每一台裝置都登出。手機掉了的時候用 */

@@ -69,6 +69,15 @@ export async function frail() {
     async back() { await h.stop(); for (const x of ['-wal', '-shm']) rmSync(at('tripcraft.db' + x), { force: true }); copyFileSync(at('backup/tripcraft-2026-12-01.db'), at('tripcraft.db')); h = await host(dir, port); },
   };
 }
+/** 旁邊的分頁剛存的，這一頁晚 ms 毫秒才讀得到、才收到通知。瀏覽器本來就不保證馬上同步，機器忙的時候真的會慢幾毫秒，只是抓不準哪一次 */
+export const tardy = (p: Page, ms: number, only = '') => p.addInitScript(([ms, only]) => {
+  const { getItem, setItem, removeItem } = Storage.prototype, log = new Map<string, [number, string | null][]>(), all = () => Object.keys(localStorage), own = (k: string, v: string | null) => log.set(k, [[0, v]]); for (const k of all()) own(k, getItem.call(localStorage, k));
+  /** 一筆一筆排隊，時間到了才看得到 */
+  const look = (k: string) => { if (!k.startsWith(only)) return getItem.call(localStorage, k); const v = getItem.call(localStorage, k), q = log.get(k) ?? [[0, null]]; if (q.at(-1)![1] !== v) q.push([Date.now() + ms, v]); while (q.length > 1 && q[1][0] <= Date.now()) q.shift(); log.set(k, q); return q[0][1]; }; setInterval(() => { for (const k of new Set([...log.keys(), ...all()])) look(k); }, 10);
+  Storage.prototype.getItem = function (k) { return this === localStorage ? look(k) : getItem.call(this, k); }; // 自己寫的馬上看得到
+  Storage.prototype.setItem = function (k, v) { setItem.call(this, k, v); if (this === localStorage) own(k, String(v)); }; Storage.prototype.removeItem = function (k) { removeItem.call(this, k); if (this === localStorage) own(k, null); };
+  addEventListener('storage', e => { if (!e.isTrusted || !e.key?.startsWith(only)) return; e.stopImmediatePropagation(); const { key, oldValue, newValue } = e; setTimeout(() => dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })), ms + 20); }, true);
+}, [ms, only] as const);
 /** 手機會把背景的分頁凍住，別的分頁的通知先扣著，醒來才一次收到。打開頁面之前先裝 */
 export const dozy = (p: Page) => p.addInitScript(() => { const held: StorageEvent[] = []; let on = false; addEventListener('storage', e => { if (on) { e.stopImmediatePropagation(); held.push(e); } }, true); Object.assign(window, { sleep() { on = true; }, wake() { on = false; for (const { key, oldValue, newValue } of held.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); } }); });
 export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep()), wake = (p: Page) => p.evaluate(() => (window as any).wake());

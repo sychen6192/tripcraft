@@ -103,8 +103,10 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
 
   if (auth && trips) {
     // 登入的細節 Better Auth 有一整套，這裡只開用得到的
-    app.on(['GET', 'POST'], '/api/auth/*', async c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404); const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); const got = await auth.handler(r); if (got.ok && u.pathname.endsWith('/mail-in')) often.undo('ip:' + ipOf(c)); return got; });
-    app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ? { user: w.user, auto: w.auto } : { user: null }); });
+    app.on(['GET', 'POST'], '/api/auth/*', async c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404);
+      if (u.pathname.endsWith('/sign-out') && !/session_token=[^;]/.test(c.req.header('cookie') ?? '')) return c.json({ success: true }); // 本來就沒登入，不用回「把 cookie 清掉」：這個回應晚到的話，清到的是剛登入的那一個
+      const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); const got = await auth.handler(r); if (got.ok && u.pathname.endsWith('/mail-in')) often.undo('ip:' + ipOf(c)); return got; });
+    app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ?? { user: null }); });
     app.post('/api/me', bodyLimit({ maxSize: 4096 }), async c => {
       const me = await who(c), name = word(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name).trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400); if (often('name:' + me.id, 20, 60)) return c.json({ error: '改太快了，等一分鐘再改' }, 429);
       await auth.rename(me.id, name); trips!.renamed(me.id, name); return c.json({ ok: true });

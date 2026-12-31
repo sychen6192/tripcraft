@@ -8,7 +8,7 @@ import { openCloud } from './platform.ts';
 export interface Rec {
   id: string; updatedAt: number; trip: Trip | null; messages: Msg[]; chips: string[]; synced?: boolean; example?: boolean;
   // 以下是自架版登入後才有的，見 cloud.ts：雲端版號、對話存檔時間、我的身分、誰的行程、幾個人一起編、還沒送出的修改
-  rev?: number; chatAt?: number; role?: 'owner' | 'edit'; by?: string; others?: number; pending?: Edit[]; /** 主機從備份還原過、忘了這一份：之前看過第幾版 */ seen?: number; /** 第一次存進這台時取的代號。刪掉又重新拿回來的會換一個 */ born?: string; /** 傳過了、還沒聽到主機說收到：傳的是哪個樣子（sum）。傳過不只一種就是 '-' */ gave?: string; /** 裡面有哪幾個修改，只記最近的 */ took?: string[]; /** 對話還沒存上雲端 */ owe?: boolean;
+  rev?: number; chatAt?: number; role?: 'owner' | 'edit'; by?: string; others?: number; pending?: Edit[]; /** 主機從備份還原過、忘了這一份：之前看過第幾版 */ seen?: number; /** 第一次存進這台時取的代號。刪掉又重新拿回來的會換一個 */ born?: string; /** 傳過了、還沒聽到主機說收到：傳的是哪個樣子（sum）。傳過不只一種就是 '-' */ gave?: string; /** 裡面有哪幾個修改，只記最近的。第一次還在傳的時候也記：旁邊的分頁接手，才知道自己改的哪些已經在裡面 */ took?: string[]; /** 對話還沒存上雲端 */ owe?: boolean;
   /** 主機正在寫、還沒收完的那一輪 */ run?: Run;
 }
 /** 動手之前的樣子，復原會回到這裡。chips 是那時候輸入框上面的幾句 */
@@ -51,7 +51,7 @@ function upgrade(r: any): Rec | null {
   const messages: Msg[] = r.messages ?? list(r.chat).filter((m: any) => m.role !== 'note').map((m: any, i: number) => ({
     id: `${r.id}-${i}`, role: m.role, parts: [{ type: 'text', text: (m.pick ? `（針對${m.pick}）` : '') + m.text }, ...(m.did ? [{ type: 'data-did', data: m.did }] : [])],
   }));
-  return { id: r.id, updatedAt: r.updatedAt ?? 0, trip: r.trip && tidy(r.trip), messages: list(messages), chips: list(r.chips), synced: r.synced, ...(r.rev && { rev: r.rev, chatAt: r.chatAt, role: r.role, by: r.by, others: r.others, took: r.took && list(r.took), ...(r.owe && { owe: true }), pending: r.pending && list(r.pending).map((o: any, i: number) => (o.k ? o : { ...o, k: r.sent && i < r.sent.n ? `${r.sent.key}:${i}` : `${r.updatedAt}:${i}` })) /* 舊版存的沒有代號，整批才有一個 */ }), ...(r.seen && { seen: r.seen }), ...(r.born && { born: r.born }), ...(r.gave && { gave: r.gave }), ...(r.run && { run: r.run }) };
+  return { id: r.id, updatedAt: r.updatedAt ?? 0, trip: r.trip && tidy(r.trip), messages: list(messages), chips: list(r.chips), synced: r.synced, ...(r.rev && { rev: r.rev, chatAt: r.chatAt, role: r.role, by: r.by, others: r.others }), ...(r.took && { took: list(r.took) }), ...(r.rev && { ...(r.owe && { owe: true }), pending: r.pending && list(r.pending).map((o: any, i: number) => (o.k ? o : { ...o, k: r.sent && i < r.sent.n ? `${r.sent.key}:${i}` : `${r.updatedAt}:${i}` })) /* 舊版存的沒有代號，整批才有一個 */ }), ...(r.seen && { seen: r.seen }), ...(r.born && { born: r.born }), ...(r.gave && { gave: r.gave }), ...(r.run && { run: r.run }) };
 }
 
 const all = new Map<string, Rec>();
