@@ -79,7 +79,9 @@ test('電腦上行程和地圖並排：按哪一站的號碼，地圖就打開�
   // 小視窗整個看得到，沒有被推到地圖外面
   await expect.poll(() => p.locator('#map').evaluate(m => { const a = m.getBoundingClientRect(), b = m.querySelector('.leaflet-popup-content-wrapper')!.getBoundingClientRect(); return b.left >= a.left && b.right <= a.right && b.top >= a.top; })).toBe(true);
   await p.locator('#s2-1').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveText('4'); await p.locator('.top').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveCount(0);
-  await p.locator('.leaflet-popup').getByRole('link', { name: '行程說明' }).click(); await expect(p.locator('#s2-3')).toBeFocused(); expect(errors).toEqual([]); await c.close();
+  await p.locator('.leaflet-popup').getByRole('link', { name: '行程說明' }).click(); await expect(p.locator('#s2-3')).toBeFocused();
+  // 只用鍵盤也看得了地圖：停在它上面，方向鍵就會動，讀螢幕的軟體也說得出這是什麼
+  const chart = p.getByRole('region', { name: '地圖，方向鍵移動、加減號縮放' }), x = async () => (await p.locator(pins).first().boundingBox())!.x, x0 = await x(); await chart.focus(); await p.keyboard.press('ArrowRight'); await expect.poll(async () => Math.round((await x()) - x0)).toBe(-80); expect(errors).toEqual([]); await c.close();
 });
 test('手機讀到哪一天，地圖就打開哪一天；按「行程說明」回到那一站', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await open(page); await tab(page, '行程'); const far = page.getByRole('button', { name: '打開地圖' }), sheet = map(page), day = (name: string) => sheet.getByRole('button', { name, exact: true });
@@ -150,7 +152,10 @@ test('手機往下滑，手指落在頁面的地圖上也滑得過去；點一�
     const b = (await two.boundingBox())!, blank = () => p.touchscreen.tap(m.x + 24, m.y + m.height - 40); await p.touchscreen.tap(b.x + 15 - 25, b.y + 15); await expect(page.locator('.leaflet-popup')).toContainText('藍晒圖'); await expect(full).toBeHidden(); await blank(); await expect(page.locator('.leaflet-popup')).toHaveCount(0); await expect(sheet).toHaveCount(0);
     for (const press of [blank, () => full.click()]) { await press(); await expect(sheet.locator('.days [aria-pressed=true]')).toHaveText('第 3 天'); await expect(sheet.locator('.chart[data-live]')).toHaveCount(1); await sheet.getByRole('button', { name: '完成' }).click(); await expect(sheet).toHaveCount(0); expect(await box.evaluate(b => b.scrollTop)).toBe(was); }
     // 大的那張單指就是拖地圖，不會把面板拉掉
-    await blank(); await expect(sheet.locator('.chart[data-live]')).toHaveCount(1); await sheet.evaluate(e => Promise.all(e.getAnimations().map(x => x.finished))); const big = sheet.locator('#map'), k = sheet.locator(pins).first(), y = async () => (await k.boundingBox())!.y - (await big.boundingBox())!.y, y0 = await y(), n = (await big.boundingBox())!; await swipe(p, n.x + n.width / 2, n.y + n.height / 2, 0, 60); expect(Math.round((await y()) - y0)).toBe(60); await expect(sheet).toBeVisible(); expect(errors).toEqual([]); await c.close();
+    await blank(); await expect(sheet.locator('.chart[data-live]')).toHaveCount(1); await sheet.evaluate(e => Promise.all(e.getAnimations().map(x => x.finished))); const big = sheet.locator('#map'), k = sheet.locator(pins).first(), y = async () => (await k.boundingBox())!.y - (await big.boundingBox())!.y, y0 = await y(), n = (await big.boundingBox())!; await swipe(p, n.x + n.width / 2, n.y + n.height / 2, 0, 60); expect(Math.round((await y()) - y0)).toBe(60); await expect(sheet).toBeVisible();
+    // 橫著拿很矮：挑哪一天的那排跟「完成」同一列，地圖佔掉面板的七成
+    if (at[1] < 480) { const [row, done, day] = await Promise.all([sheet.locator('.days'), sheet.getByRole('button', { name: '完成' }), sheet.locator('.days button').last()].map(async l => (await l.boundingBox())!)); expect(Math.abs(row.y + row.height / 2 - done.y - done.height / 2)).toBeLessThan(2); expect(row.x + row.width).toBeLessThanOrEqual(done.x); expect(day.x + day.width).toBeLessThan(done.x); expect(n.height / (await sheet.boundingBox())!.height).toBeGreaterThan(0.7); }
+    expect(errors).toEqual([]); await c.close();
   }
 });
 test('整天都不知道位置：旁邊那張看全部，不是一張空的。明天第一站不知道位置，「地圖」打開的還是明天', async ({ browser }) => {

@@ -77,6 +77,7 @@ const touch = () => matchMedia('(pointer:coarse)').matches;
     換一天、框變了（轉橫、視窗拉大、藏著的時候變的）都重新擺好，開著的小視窗要整個看得到；他自己拖過、放大過，就留在他看的那裡 */
 export function drawMap(el: HTMLElement, p: Point[], o: { layers: object[]; onReady?(): void; onFail(): void; /** 手指點在地圖上，旁邊沒有哪一站 */ onBlank?(): void }): TravelMap {
   const m = engine.initTravelMap(el, p, o), { map, showDay } = m, days = new Set(p.map(x => x.day)); let top: Layer | undefined, day = 0, ours = false, his = false;
+  el.setAttribute('role', 'region'); el.setAttribute('aria-label', touch() ? '地圖' : '地圖，方向鍵移動、加減號縮放'); // 它停得到游標，要說得出自己是什麼
   map.on('popupopen', () => { map.eachLayer(l => { if (l.isPopupOpen?.()) top = l; }); top?.setZIndexOffset?.(9999); el.querySelectorAll('.leaflet-popup-close-button').forEach(x => x.setAttribute('aria-label', '關閉')); });
   // 游標在小視窗裡，關掉就回到那一站，不要掉到整頁最前面
   map.on('popupclose', () => { top?.setZIndexOffset?.(0); if ((el.getRootNode() as ShadowRoot).activeElement?.closest('.leaflet-popup')) top?.getElement?.()?.focus({ preventScroll: true }); });
