@@ -62,9 +62,14 @@ test('旅途中過了半夜：昨晚的還沒走完就先講昨晚的，走完�
   const t = applyOp(null, { reset: true, value: { title: '東京 2 天', startDate: '2027-04-01', days: [{ slots: [{ name: '打錯的', time: '14:00–13:00' }, { name: '夜市', time: '23:00–01:30' }, { name: '夜車', time: '01:50' }] }, { slots: [{ name: '早餐', time: '09:00–10:00' }, { name: '居酒屋', time: '22:00–23:00' }, { name: '去機場', time: '00:40–01:30' }] }] } })!.trip;
   const say = (iso: string) => { const h = here(t, at(iso)); return h && [h.day, h.now && `${h.now.name} 到 ${h.now.till}`, h.next && `${h.next.at} ${h.next.name}`, h.left, h.late]; };
   assert.deepEqual(say('2027-04-01T23:50:00'), [1, '夜市 到 01:30', '01:50 夜車', 120, undefined]); assert.deepEqual(say('2027-04-02T00:01:00'), [1, '夜市 到 01:30', '01:50 夜車', 109, undefined]); assert.deepEqual(say('2027-04-02T01:40:00'), [1, undefined, '01:50 夜車', 10, undefined]);
-  assert.deepEqual(say('2027-04-02T02:00:00'), [2, '夜車 到 02:50', '09:00 早餐', 420, undefined], '沒寫到幾點的算一個小時；今天的早餐不能說是明天'); assert.deepEqual(say('2027-04-02T03:00:00'), [2, undefined, '09:00 早餐', 360, undefined], '起訖寫反的不能算到隔天下午');
+  assert.deepEqual(say('2027-04-02T02:00:00'), [1, '夜車 到 02:50', '09:00 早餐', 420, undefined], '沒寫到幾點的算一個小時；還在昨晚的車上，講的是第 1 天；今天的早餐不能說是明天'); assert.deepEqual(say('2027-04-02T03:00:00'), [2, undefined, '09:00 早餐', 360, undefined], '起訖寫反的不能算到隔天下午');
   assert.deepEqual(say('2027-04-03T00:01:00'), [2, undefined, '00:40 去機場', 39, undefined]); assert.equal(say('2027-04-03T01:31:00'), null, '回來了');
   // 行程頁自己的腳本看的時間：同一刻，兩邊算的是同一天
   const clock = (iso: string) => { const d = clockOf(t, at(iso)); return [todayISO(d), d.getHours() * 60 + d.getMinutes()]; };
   assert.deepEqual(clock('2027-04-02T00:01:00'), ['2027-04-01', 1441]); assert.deepEqual(clock('2027-04-03T00:01:00'), ['2027-04-02', 1441]); assert.deepEqual(clock('2027-04-02T03:00:00'), ['2027-04-02', 180]); assert.deepEqual(clock('2027-04-01T23:50:00'), ['2027-04-01', 1430]);
+});
+test('旅途中過了半夜：住到七點、五點半去看日出，人出門了就是今天，兩邊要一起換', () => {
+  const t = applyOp(null, { reset: true, value: { title: '阿里山 2 天', startDate: '2027-04-01', days: [{ slots: [{ name: '晚餐', time: '18:00–19:00' }, { name: '民宿', time: '22:00–07:00' }] }, { slots: [{ name: '日出', time: '05:30–06:30' }, { name: '早餐', time: '08:00–09:00' }] }] } })!.trip;
+  const say = (iso: string) => { const h = here(t, at(iso))!, d = clockOf(t, at(iso)); return [h.day, h.now?.name, h.next?.name, todayISO(d).slice(-2)]; };
+  assert.deepEqual(say('2027-04-02T00:30:00'), [1, '民宿', '日出', '01']); assert.deepEqual(say('2027-04-02T05:29:00'), [1, '民宿', '日出', '01']); assert.deepEqual(say('2027-04-02T05:45:00'), [2, '日出', '早餐', '02']); assert.deepEqual(say('2027-04-02T06:45:00'), [2, undefined, '早餐', '02'], '日出看完了，不會又說人在民宿');
 });

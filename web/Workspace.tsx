@@ -5,7 +5,7 @@ import { askOf, didOf, fold, slim, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
 import { flat } from '../shared/merge.ts';
-import { act, applyOp, notes, reach, restOf, resume, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
+import { act, applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { AskCard } from './Ask.tsx';
 import { Before } from './Before.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
@@ -16,7 +16,7 @@ import { Ledger } from './Ledger.tsx';
 import { Log } from './Log.tsx';
 import { fillRates, myId, newCard, put, rowsOf } from './money.ts';
 import { Panels, verdict, type Pop } from './Panels.tsx';
-import { heed, newId, store, type Rec, type Run } from './store.ts';
+import { heed, newId, store, type Rec, type Run, type Was } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
 import { calm, Empty, land, main, tap, type Say } from './ui.tsx';
@@ -42,11 +42,11 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const [pop, setPop] = useState<Pop>(''), [draft, setDraft] = useState(p.draft ?? ''), [pick, setPick] = useState<string | null>(null), [focusKey, setFocus] = useState(0), [form, setForm] = useState<Heard>(p.form ?? {}), /** 另一個分頁正在請 AI 改這一份 */ [apart, setApart] = useState(false);
 
   // 串流的回呼要讀寫「現在」的行程，不能等 React 重畫，所以真正的狀態放在 ref，畫面跟著它走
-  const id = useRef(p.rec.example ? newId() : p.rec.id), live = useRef(trip), touched = useRef(new Set<string>(p.rec.run?.did)), undo = useRef(new Map<string, { trip: Trip | null; example: boolean }>()), before = useRef<{ trip: Trip | null; example: boolean }>(p.rec.run?.before ?? { trip, example }), /** AI 在寫的時候別人也改了 */ mixed = useRef(false);
+  const id = useRef(p.rec.example ? newId() : p.rec.id), live = useRef(trip), /** 這輪動過什麼，照順序 */ touched = useRef<string[]>([...(p.rec.run?.did ?? [])]), undo = useRef(new Map<string, Was>()), before = useRef<Was>(p.rec.run?.before ?? { trip, example }), /** AI 在寫的時候別人也改了 */ mixed = useRef(false);
   // 主機正在寫的那一輪。每套用一個修改就記一次，頁面被關掉再打開也接得回去
   const run = useRef<Run | null>(p.rec.run ?? null), away = useRef(false), free = useRef<(() => void) | null>(null);
   // 改既有的行程時帶使用者看改了哪裡：有動到某一天就看那天，沒有才看其他區塊。第一次排不捲，讓他從頭看
-  const [focus, setLook] = useState<Focus | null>(null), look = useRef<{ fresh: boolean; at: Omit<Focus, 'at'> | null; n: number }>({ fresh: p.rec.run?.fresh ?? true, at: null, n: 0 });
+  const [focus, setLook] = useState<Focus | null>(null), look = useRef<{ /** 這一輪是整趟一起排，或接著排 */ fresh: boolean; at: Omit<Focus, 'at'> | null; n: number }>({ fresh: p.rec.run?.fresh ?? !p.rec.trip?.days.length, at: null, n: 0 });
   const lookAt = (b: Omit<Focus, 'at'>) => setLook({ ...b, at: ++look.current.n });
   const setTrip = useCallback((t: Trip | null) => { live.current = t; setTripState(t); }, []);
   const props = useRef(p); props.current = p;
@@ -76,7 +76,8 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       if ('chips' in d.data) { const c = d.data.chips.filter(x => typeof x === 'string').slice(0, 4); state.current.chips = c; setChips(c); return mark(); }
       const r = applyOp(live.current, d.data); if (!r) return mark();
       if (r.expect) { setExpect(r.expect); if (run.current) run.current.expect = r.expect; }
-      if (r.label) touched.current.add(r.label);
+      if (r.label) touched.current.push(r.label);
+      if (past.current.length) { past.current = []; setSteps(0); } // 「自己排」的復原是整份換回去，AI 改過的也會不見
       setExample(false); state.current.example = false; setTrip(r.trip); link.current?.push(d.data, run.current ? `${run.current.id.slice(0, 8)}:${run.current.n}` : undefined); /* 代號會給一起編輯的人看到，不能放整個：沒登入時開始的那一輪，拿得出來就能看、能停 */ mark();
       const b = look.current.fresh ? null : blockOf(d.data);
       if (b && look.current.at?.sel !== '.day') { look.current.at = b; if (b.sel === '.day') lookAt(b); }
@@ -87,14 +88,14 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       setExpect(0); setStatus(''); setLost(false);
       if (look.current.at && look.current.at.sel !== '.day') lookAt(look.current.at);
       // AI 把每一天都拿掉了：原本的放回去。照空的存，這一份（連對話和帳）就會當成沒排成，從這台收掉
-      const old = before.current; if (old.trip?.days.length && !live.current?.days.length) { setTrip(old.trip); setExample(old.example); state.current.example = old.example; link.current?.push({ reset: true, value: old.trip }); touched.current.clear(); }
+      const old = before.current; if (old.trip?.days.length && !live.current?.days.length) { setTrip(old.trip); setExample(old.example); state.current.example = old.example; link.current?.push({ reset: true, value: old.trip }); touched.current = []; }
       const n = noted.current; if (n.says.length) {
         if (n.back.size) { const rows = rowsOf(id.current); unbook.current.set(message.id, { back: n.back, face: new Map([...n.back.keys()].map(k => [k, faceOf(rows.find(r => r.id === k))])) }); }
         messages = messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-cost'), { type: 'data-cost' as const, data: n.says.join('\n') }] } : m)); tell(messages);
       }
       // 整趟一起排的，還沒排完就停了：講清楚排到哪，接著排的那句也先寫好，按一下就送
-      const t = live.current, whole = look.current.fresh && !!t, done = didOf(message), part = whole ? reach(t, total, !done) : done || notes(touched.current, old.trip?.days.length ?? 0); if (whole) offer(part, total, !isError);
-      if (props.current.hidden) setTimeout(() => props.current.onDone(id.current, !isError)); if (!touched.current.size) { save(messages); return; }
+      const t = live.current, whole = look.current.fresh && !!t, done = didOf(message), part = whole ? reach(t, total, !done) : done || notes(touched.current, old.trip?.days.length ?? 0); if (whole) offer(part, !isError);
+      if (props.current.hidden) setTimeout(() => props.current.onDone(id.current, !isError)); if (!touched.current.length) { save(messages); return; }
       if (!mixed.current) undo.current.set(message.id, before.current); // 混著別人改的，退回去會連別人的一起退掉
       // 中途停止或斷線時伺服器來不及寫摘要，用畫面這邊記到的補上
       const ms = part === done ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-did'), { type: 'data-did' as const, data: part }] } : m));
@@ -145,23 +146,27 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     put(id.current, ...mine.map(([k, old]): Row | Gone => old ?? { id: k, gone: true })); p.toast([mine.length > 0 && '已復原', stay.length > 0 && `「${stay.join('、')}」後來又改過，留著沒動`].filter(Boolean).join('。')); if (!mine.length) return;
     const ms = cur.current.said.map(m => (m.id === mid ? { ...m, parts: m.parts.map(x => (x.type === 'data-cost' ? { ...x, data: x.data.split('\n').map(l => (stay.some(s => l.includes(`：${s} `)) ? l : l.replace(/^(記好了|改好了|刪掉了)：/, '已復原：'))).join('\n') } : x)) } : m)); tell(ms); save(ms);
   };
-  /** 排到一半停了：接著排的那句話。一天都還沒有就從頭來；是出錯的話，旁邊就有「再試一次」 */
-  const offer = (part: string, total: number, calm: boolean) => { const t = live.current!, have = t.days.length, next = have ? (/^排到/.test(part) ? restOf(total - have) : '') : calm && t.brief ? '開始排' : ''; if (!next) return; const c = [next, ...state.current.chips.filter(x => x !== next)].slice(0, 4); state.current.chips = c; setChips(c); };
+  /** 停下來了，下一句先寫好。還差幾天的那句由 offers 照行程算；這裡放的是每天都有了、其他的還沒寫，或不知道總共幾天的。一天都還沒有就從頭來；是出錯的話，旁邊就有「再試一次」 */
+  const offer = (part: string, calm: boolean) => { const t = live.current!, next = t.days.length ? (/^排到/.test(part) && !due(t) ? restOf(0) : '') : calm && t.brief ? '開始排' : ''; if (!next) return; const c = [next, ...state.current.chips.filter(x => x !== next)].slice(0, 4); state.current.chips = c; setChips(c); };
   /** 按停止：叫主機也停下來 */
   const stop = () => { if (run.current && !__ARTIFACT__) halt(run.current.id); void chat.stop(); };
-  /** was 是動手之前的樣子，復原會回到這裡。more 是接著排剩下的那幾天 */
-  const begin = (was = live.current, more: number | null = null) => { const have = live.current?.days.length ?? 0; noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example }; mixed.current = false; touched.current = new Set(); look.current.fresh = !have || more !== null; look.current.at = null; setChips([]); setDot(false); setCut(false);
-    const expect = have && more !== null ? have + more : look.current.fresh ? live.current?.brief?.days ?? 0 : 0; setExpect(expect);
+  /** was 是動手之前的樣子，復原會回到這裡。more 是接著排：總共要排幾天，0 是還不知道 */
+  const begin = (was = live.current, more: number | null = null) => { const have = live.current?.days.length ?? 0; noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example, chips: state.current.chips }; mixed.current = false; touched.current = []; look.current.fresh = !have || more !== null; look.current.at = null; setChips([]); setDot(false); setCut(false);
+    const expect = more ?? (have ? 0 : live.current?.goal ?? live.current?.brief?.days ?? 0); setExpect(expect);
     const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id).then(f => { free.current = f; });
   };
   const say = (text: string) => { asked.current = text; setPick(null); setDraft(''); void chat.sendMessage({ text }); }, talk = (text: string) => { begin(); say(text); };
   /** 該問的問完了。條件和出發日先記進行程再開始排，模型才不會忘記，也不會自己改 */
   const go = (h: Heard, text: string) => { const was = live.current, ops = settle(h, todayISO()); setTrip(ops.reduce<Trip | null>((t, op) => applyOp(t, op)?.trip ?? t, was)); begin(was); ops.forEach(op => link.current?.push(op)); say(text); };
   const quiz = !trip?.days.length && !trip?.brief ? chat.messages.findLast(m => askOf(m)) : undefined;
-  const send = (t: string) => {
-    if (apart) return p.toast('等另一個分頁改完再送'); if (busy || p.locked()) return; const text = pick ? `（針對${pick}）${t}` : t, today = todayISO(), now = live.current;
+  /** on 是針對哪一天、哪一站。不是從輸入框送的（行程頁、面板上的按鈕）講的是整趟，傳 null */
+  const send = (t: string, on = pick) => {
+    if (apart) return p.toast('等另一個分頁改完再送'); if (busy || p.locked()) return; const text = on ? `（針對${on}）${t}` : t, today = todayISO(), now = live.current;
     // 排好了：整趟的條件變了（多一個人、有人吃素）就記著，其他交給模型
-    if (now?.days.length) { const value = amend(now.brief ?? {}, text, today), op = value && { set: 'brief', value }; if (op) { setTrip(applyOp(now, op)!.trip); link.current?.push(op); } begin(now, resume(text)); return say(text); }
+    if (now?.days.length) {
+      const value = amend(now.brief ?? {}, text, today), more = resume(text, now), ops: Op[] = [...(value ? [{ set: 'brief', value }] : []), ...(more && more !== now.goal ? [{ set: 'dayCount', value: more }] : [])]; // 以前的行程沒記總共幾天，聽出來就記著
+      if (ops.length) { also(ops); setTrip(ops.reduce<Trip>((t, op) => applyOp(t, op)?.trip ?? t, now)); ops.forEach(op => link.current?.push(op)); } begin(now, more); return say(text);
+    }
     const got = listen(text, today), told = rush(text) || (!asking(text) && Object.values(got).some(x => x !== ''));
     /** 前面只是打招呼、問問題的那幾句，認得的地名才算要去的 */
     const earlier = (t: string): Heard => { const x = listen(t, today); return wants(t, x) ? x : { ...x, where: known(t) }; };
@@ -179,7 +184,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return; const r = run.current; if (p.first) { started.current = true; send(p.first); }
-    else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); if (r.fresh && live.current?.days.length) offer(reach(live.current, r.expect, true), r.expect, false); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
+    else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); if (r.fresh && live.current?.days.length) offer(reach(live.current, r.expect, true), false); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
     else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; wait(r.id); return same.current(true, [], []); } free.current = f; void chat.resumeStream(); }); }
     else if (last?.role === 'user') setCut(true); // 上次最後一句沒寫成
   }, []);
@@ -193,13 +198,19 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     const u = undo.current.get(mid); if (!u || held) return;
     const none = !u.trip?.days.length || u.example; if (none && costs(rowsOf(id.current)).length) return p.toast('已經記了帳，不能退回空白');
     undo.current.delete(mid); const on = sum(live.current);
-    setTrip(u.trip); setExample(u.example); state.current.example = u.example;
+    setTrip(u.trip); setExample(u.example); setChips(u.chips ?? []); Object.assign(state.current, { example: u.example, chips: u.chips ?? [] });
     if (none) { store.remove(id.current); link.current?.blank(); } else { link.current?.push({ reset: true, value: u.trip, on }); save(); }
     p.toast('已復原');
   };
+  /** 復原是把整份換回去。中間改過的條件、出發日、配色不是那一步的事，記著的那幾份也跟著改，不然會一起退掉。
+   *  天數只記說好幾天，不能把那一份排好的砍掉；「查不到」只拿掉他剛說有的那幾個 */
+  const also = (ops: Op[]) => {
+    const now = live.current?.doubt ?? [], to = (t: Trip) => ops.reduce((t, op) => { if (!('set' in op) || (op.set === 'dayCount' && t.days.length > Number(op.value))) return t; const had = op.set === 'doubt' && now.filter(x => !(op.value as string[]).includes(x)); return applyOp(t, had ? { set: 'doubt', value: (t.doubt ?? []).filter(x => !had.includes(x)) } : op)?.trip ?? t; }, t);
+    past.current = past.current.map(to); undo.current.forEach(u => { if (u.trip?.days.length) u.trip = to(u.trip); });
+  };
   /** 不經過 AI 的修改（出發日、配色），走的是同一個 applyOp */
   const edit = (op: Op) => {
-    const r = live.current && !cur.current.held ? applyOp(live.current, op) : null; if (!r) return;
+    const r = live.current && !cur.current.held ? applyOp(live.current, op) : null; if (!r) return; also([op]);
     setTrip(r.trip); setExample(false); state.current.example = false; link.current?.push(op); save();
     if ('set' in op && op.set === 'startDate') { const n = verdict(r.trip).clash.length; p.toast(n ? `改好了，但有 ${n} 處衝突` : '出發日改好了'); }
   };
@@ -214,7 +225,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   /** 換回主機留著的那一份 */
   const revert = (t: Trip) => { if (!byHand([{ reset: true, value: t }])) return p.toast('等 AI 寫完再換'); setPop(''); p.toast('換回去了', back); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
-  const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); };
+  const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); }, /** 行程頁、面板上的按鈕：替他說一句，講的是整趟 */ order = (t: string) => { setTab('chat'); send(t, null); }, lines = offers(trip, chips);
   // 按正在看的那一頁：行程、記帳回到最上面，對話回到最後一句
   const see = (t: Tab) => { if (t === tab) { const b = document.querySelector(`#p-${t} .scroll-y`); b?.scrollTo({ top: t === 'chat' ? b.scrollHeight : 0, behavior: calm() ? 'auto' : 'smooth' }); } setTab(t); if (t === 'trip') setDot(false); if (t === 'money') setCoin(false); }, money = !!trip?.days.length && !example;
   const has = !!trip?.days.length; useEffect(() => { if (!has) setPop(''); }, [has]);
@@ -230,18 +241,18 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     {p.warn}{(apart || other) && <div className="banner">{apart ? '另一個分頁正在請 AI 改行程，等它改完再動' : `${other}正在請 AI 改行程，等他改完再動`}</div>}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
-        <Log messages={chat.messages} trip={trip} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(apart ? [] : undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(apart ? [] : unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={chips.some(c => resume(c) !== null) ? undefined : () => { if (held || p.locked()) return; begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
-          doubt={trip?.doubt ?? []} onSwap={a => send(`${a.map(x => `「${x}」`).join('')}查不到，換成查得到的地方`)}
+        <Log messages={chat.messages} trip={trip} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={apart ? '' : [...undo.current.keys()].at(-1) ?? ''} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(apart ? [] : unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={look.current.fresh && lines.some(c => resume(c, trip) !== null) ? undefined : () => { if (held || p.locked()) return; begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
+          doubt={trip?.doubt ?? []} onSwap={a => send(`${a.map(x => `「${x}」`).join('')}查不到，換成查得到的地方`, null)}
           quiz={quiz && !busy ? <AskCard key={quiz.id} qs={askOf(quiz)!} h={form} set={setForm} onGo={() => { if (p.locked()) return; go(form, says(form, form.start ?? propose(form, todayISO()))); land(main); }} /> : null}
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />
-        <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? chips} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey} placeholder={idea} {...p.extras} />
+        <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? lines} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey} placeholder={idea} {...p.extras} />
       </section>
-      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={held} expect={expect} example={example} canSave={p.canSave} under={hand > 0} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} onPop={setPop} toast={p.toast}
+      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={held} expect={expect} example={example} canSave={p.canSave} under={hand > 0} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} onRest={() => order(restOf(due(trip)))} onEnough={() => { const all = trip!.goal!, n = trip!.days.length; edit({ set: 'dayCount', value: n }); p.toast(`這趟就排 ${n} 天`, () => edit({ set: 'dayCount', value: all })); }} onPop={setPop} toast={p.toast}
         before={!__ARTIFACT__ && trip && me && store.get(id.current)?.rev && store.get(id.current)?.role !== 'edit' ? <Before id={id.current} busy={held} onBack={revert} bare /> : null} />
       {money ? <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} /> : <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><Empty icon="money" title="還不能記帳">{example ? '這是範例，改成你的行程就能記。' : '行程排好就能在這裡記。'}</Empty></section>}
     </main>
     {p.foot(chrome)}
-    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={held} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={t => { setTab('chat'); send(t); }} onBack={revert} toast={p.toast} />}
+    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={held} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={order} onBack={revert} toast={p.toast} />}
     {hand > 0 && trip && <DayEditor trip={trip} now={() => live.current} n={Math.min(hand, trip.days.length)} busy={held} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }

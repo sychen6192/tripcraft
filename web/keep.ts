@@ -5,15 +5,18 @@
 export const LINE = 72;
 
 /** 回一個函式：捲動、重畫、大小變了都叫它。它記住正在讀哪一塊，發現寬度變了就捲回那一塊。
-    看得到上緣的，上緣放回原來的高度；上緣已經捲過去了，就照讀到幾成對。root 是從哪裡往下找，skip 是不算的 */
+    看得到上緣的，上緣放回原來的高度；上緣已經捲過去了，就照讀到幾成對；讀到最底下的還在最底下。root 是從哪裡往下找，skip 是不算的。
+    分成兩欄的時候，同一個高度左右各有一塊，光看位置分不出他在讀哪邊：轉過來之後人沒有動，就還是原來那塊；動了，從原來那塊找起 */
 export function keeper(box: HTMLElement, root: () => Element, skip = ':not(*)'): () => void {
-  let was: { el: Element; wide: number; /** 還在最上面 */ first: boolean; y: number; part: number } | null = null;
+  let was: { el: Element; wide: number; /** 還在最上面；已經到底了 */ first: boolean; last: boolean; y: number; part: number; /** 剛才是這裡自己捲的，捲到哪 */ put?: number } | null = null;
   return () => {
     const wide = box.clientWidth, top = box.getBoundingClientRect().top; if (!box.clientHeight) return; // 藏著的時候量不到
     if (was?.el.isConnected && was.wide !== wide) {
-      const r = was.el.getBoundingClientRect(); was.wide = wide; if (was.first) box.scrollTop = 0; else if (r.height) box.scrollTop += r.top - top - (was.y < 0 ? LINE - was.part * r.height : Math.min(was.y, box.clientHeight / 3)); return;
+      const r = was.el.getBoundingClientRect(); was.wide = wide; if (was.first) box.scrollTop = 0; else if (was.last) box.scrollTop = box.scrollHeight; else if (r.height) box.scrollTop += r.top - top - (was.y < 0 ? LINE - was.part * r.height : Math.min(was.y, box.clientHeight / 3)); was.put = box.scrollTop; return;
     }
-    let el = root(); for (let n: Element | undefined; !el.matches('li') && (n = [...el.children].find(x => !x.matches(skip) && x.getBoundingClientRect().bottom > top + LINE)); ) el = n;
-    const r = el.getBoundingClientRect(); was = { el, wide, first: box.scrollTop < 1, y: r.top - top, part: (LINE - r.top + top) / r.height };
+    const all = root(), on = (n: Element) => { const r = n.getBoundingClientRect(); return r.top <= top + LINE && r.bottom > top + LINE; }; let el = was && all.contains(was.el) ? was.el : all; if (was?.put !== undefined && el === was.el && Math.abs(was.put - box.scrollTop) < 2) return;
+    while (el !== all && !on(el)) el = el.parentElement!; // 剛才那一塊捲過去了，先看它外面那一塊
+    for (let n: Element | undefined; !el.matches('li') && (n = [...el.children].find(x => !x.matches(skip) && x.getBoundingClientRect().bottom > top + LINE)); ) el = n;
+    const r = el.getBoundingClientRect(); was = { el, wide, first: box.scrollTop < 1, last: box.scrollTop + box.clientHeight > box.scrollHeight - 2, y: r.top - top, part: (LINE - r.top + top) / r.height };
   };
 }

@@ -3,12 +3,12 @@ import runPage from '../skill/assets/page.js?page';
 import { engine, type Layer, type Point, type TravelMap } from '../shared/engine.ts';
 import { bigger, withFallback } from '../shared/look.ts';
 import { clockOf } from '../shared/today.ts';
-import { todayISO, type Trip } from '../shared/trip.ts';
+import { due, todayISO, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
 import { keeper, LINE } from './keep.ts';
 import { ls, PAGE_KEY, stow } from './store.ts';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; /** 排到一半停了：接著排；不排了，就這幾天 */ onRest(): void; onEnough(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 /** 打的勾是一整份一起存的。旁邊的分頁也勾過的話，照這一頁的存就把它的蓋掉了：只把這次動的那幾格改進去。had 是這一頁原本知道的 */
@@ -45,9 +45,10 @@ button.stop__no{padding:0;cursor:pointer;line-height:1}button.stop__no::after{co
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
 .unsure{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}.unsure .badge{margin:0}.unsure .ed{background:none;padding-inline:0;color:var(--accent)}
-/* 還沒排到的天。正在寫的那一天先擺出它會長成的樣子 */
+/* 還沒排到的天。正在寫的那一天先擺出它會長成的樣子；停下來了就講還差幾天 */
 .soon{margin-top:20px;padding:16px;border-radius:var(--radius);background:var(--bg-card);color:var(--text-dim);font-weight:600}
 .soon.on{margin-top:52px;padding:0;background:none}.soon.on p{font-size:24px;font-weight:700;line-height:1.3}.trip__days>.soon.on:first-child{margin-top:0}
+.left{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:52px;padding:16px;border-radius:var(--radius);background:var(--bg-card)}.left p{flex:1 1 9em;font-size:17px;font-weight:600}.left div{display:flex;flex-wrap:wrap;gap:8px}.left .ed{background:var(--fill)}.left .ed:first-child{color:var(--accent)}
 .bone{position:relative;margin:16px 0 0 42px;padding:20px 16px;border-radius:var(--radius);background:var(--bg-card);animation:bone 1.6s ease-in-out infinite}.bone::before{content:"";position:absolute;left:-42px;top:16px;width:28px;height:28px;border-radius:50%;background:var(--rail)}
 .bone i{display:block;width:82%;height:14px;margin-top:12px;border-radius:7px;background:var(--fill)}.bone i:first-child{width:26%;margin-top:0}.bone i:nth-child(2){width:44%;height:20px;border-radius:10px}.bone:nth-of-type(2){animation-delay:.2s}.bone:nth-of-type(3){animation-delay:.4s}
 @keyframes bone{50%{opacity:.5}}@media (prefers-reduced-motion:reduce){.bone{animation:none}}
@@ -171,7 +172,7 @@ export class TripView {
   private mark(el: HTMLElement) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 
   render(t: Trip, o: ViewOpts) {
-    const body = this.q('.body')!, scroller = this.host.parentElement!, top = scroller.getBoundingClientRect().top;
+    const body = this.q('.body')!, scroller = this.host.parentElement!, top = scroller.getBoundingClientRect().top, on = this.root.activeElement, own = on?.closest('[id]:not(#days)')?.id, says = (n: Element) => n.getAttribute('aria-label') ?? n.textContent;
     // 記住正在看哪一天，上方長出新區塊時畫面才不會跳
     const at = this.qa('.day').map((d, i) => [i, d.getBoundingClientRect().top - top]).filter(([, y]) => y < 200).at(-1);
     this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.trip = t; this.stop();
@@ -185,6 +186,7 @@ export class TripView {
       const box = this.q('.trip__days') ?? wrap.appendChild(make('section', 'sec')), bone = () => { const b = make('div', 'bone'); b.append(make('i', ''), make('i', ''), make('i', '')); return b; }, on = make('div', 'soon on');
       on.append(make('p', '', `Day ${have + 1}　正在排`), bone(), bone(), bone()); box.append(on); for (let i = have + 2; i <= o.expect; i++) box.append(make('div', 'soon', `Day ${i}`));
     }
+    const left = o.busy ? 0 : due(t); if (left) { const row = make('div', 'left'), two = make('div', ''); two.append(make('button', 'ed', '接著排', () => o.onRest()), make('button', 'ed', `就排 ${have} 天`, () => o.onEnough())); row.append(make('p', '', `還有 ${left} 天沒排`), two); this.q('.trip__days')?.append(row); }
     this.qa('.day').forEach((d, i) => {
       const name = `第 ${i + 1} 天`;
       const two = make('div', 'eds'); two.append(make('button', 'ed', '請 AI 改', () => o.onPick(name)), ...(o.busy ? [] : [make('button', 'ed', '自己排', () => o.onHand(i + 1))])); const way = d.querySelector('.day__route'); if (way) two.prepend(way); d.querySelector('.day__date')?.after(two);
@@ -202,6 +204,8 @@ export class TripView {
     }
     this.chose = false; this.q('.map-days')?.addEventListener('click', () => { this.chose = true; }); this.script(t, o);
     if (at) { const d = this.qa('.day')[at[0]]; if (d) scroller.scrollTop += d.getBoundingClientRect().top - top - at[1]; }
+    // 整頁換過了，游標要回到原來那一顆。那顆按完就不見的（「真的有」「就排 6 天」），放在它那一塊、或正在讀的那一天
+    if (on) { const box = own ? this.root.getElementById(own) : null, to = (box?.matches('input') ? box : null) ?? [...(box ?? body).querySelectorAll<HTMLElement>('a,button')].find(n => says(n) === says(on)) ?? box ?? this.qa('.day')[at?.[0] ?? 0]; if (to && !to.matches('a,button,input')) to.tabIndex = -1; to?.focus({ preventScroll: true }); }
   }
 
   /** 跑 skill 的頁面腳本：勾選、打卡、倒數、現在在哪一站、地圖。它以為自己是整頁，這裡給它一個只看得到行程頁的 document，重畫時整組收掉 */

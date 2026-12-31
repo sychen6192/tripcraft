@@ -40,12 +40,12 @@ function useSort(ul: RefObject<HTMLUListElement | null>, flow: ReturnType<typeof
 }
 
 export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的時候面板可能關掉又重開了，查回來要照現在的改，不是當時的 */ now(): Trip | null; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; /** saw 是他動手的時候看到的；more 是程式接著補的（查到的交通時間），跟他上一步算同一步 */ onOps(ops: Op[], saw?: Trip, more?: boolean): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
-  const { trip, n } = p, day = trip.days[n - 1], ids = useIds((day?.slots ?? []).map(s => s.name ?? ''), n), [open, setOpen] = useState<number | null>(null), strip = useRef<HTMLDivElement>(null), [say, setSay] = useState('');
+  const { trip, n } = p, day = trip.days[n - 1], ids = useIds((day?.slots ?? []).map(s => s.name ?? ''), n), [open, setOpen] = useState<number | null>(null), strip = useRef<HTMLDivElement>(null), [say, setSay] = useState(''), /** 按過幾次「復原」。還在查的路線是退掉之前問的，回來就不要用，不然剛復原的又被改了幾分鐘 */ undone = useRef(0);
   // 先照直線距離估好，馬上看得到；真的路線查回來再換掉
   const real = async (t: Trip | null, days: number[]) => {
-    if (__ARTIFACT__ || !t) return;
+    if (__ARTIFACT__ || !t) return; const at = undone.current;
     for (const k of days) {
-      const sent = t.days[k - 1]; if (!sent || sent.slots.length < 2) continue; const r = await api<{ day: Day | null }>('route', 'POST', { day: sent }).catch(() => null), now = p.now()?.days[k - 1]; if (!r?.day || !now) continue;
+      const sent = t.days[k - 1]; if (!sent || sent.slots.length < 2) continue; const r = await api<{ day: Day | null }>('route', 'POST', { day: sent }).catch(() => null), now = p.now()?.days[k - 1]; if (at !== undone.current) return; if (!r?.day || !now) continue;
       const got = new Map(r.day.slots.map((s, i) => [`${r.day!.slots[i - 1]?.name}>${s.name}`, s.transport])), slots = now.slots.map((s, i) => { const x = got.get(`${now.slots[i - 1]?.name}>${s.name}`); return x && s.transport?.mode === x.mode ? { ...s, transport: x } : s; });
       if (JSON.stringify(slots) !== JSON.stringify(now.slots)) { const { date, ...d } = fitDay({ ...now, slots }); p.onOps([{ set: 'day', n: k, value: d }], undefined, true); }
     }
@@ -56,7 +56,7 @@ export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的
   // 天數多的時候，選到的那天可能在右邊看不到的地方。只動這一排，面板不要跟著捲
   useLayoutEffect(() => { const b = strip.current, x = b?.querySelector('[aria-pressed=true]'); if (!b || !x) return; const a = x.getBoundingClientRect(), r = b.getBoundingClientRect(); if (a.left < r.left || a.right > r.right) b.scrollLeft += a.left - r.left - (r.width - a.width) / 2; }, [n]);
   if (!day) return null;
-  return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} tall side={<button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo}>復原</button>}>
+  return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} tall side={<button type="button" disabled={!p.canUndo || p.busy} onClick={() => { undone.current++; p.onUndo(); }}>復原</button>}>
     <div className="days" ref={strip} role="group" aria-label="換一天">{trip.days.map((_, i) => <button key={i} type="button" aria-pressed={i + 1 === n} onClick={() => { setOpen(null); p.onDay(i + 1); }}>第 {i + 1} 天</button>)}</div>
     {p.busy && <p className="lead">AI 正在改，等它寫完</p>}
     {drawable(trip, n) && <div className="lay"><Route trip={trip} day={n} nums="day" /></div>}

@@ -13,7 +13,7 @@ import { calm, Empty, Icon, land, type Say } from './ui.tsx';
 import { useHere } from './useHere.ts';
 
 export type Focus = { sel: string; i: number; at: number };
-export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 「自己排」的面板蓋在上面 */ under: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; onPop(x: Pop): void; /** 行程是空的時候，底下放「換回之前的樣子」 */ before: ReactNode; toast: Say }) {
+export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 「自己排」的面板蓋在上面 */ under: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 排到一半停了：接著排；不排了，就這幾天 */ onRest(): void; onEnough(): void; onPop(x: Pop): void; /** 行程是空的時候，底下放「換回之前的樣子」 */ before: ReactNode; toast: Say }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), nav = useRef<HTMLElement>(null), [sections, setSections] = useState<Section[]>([]), [at, setAt] = useState(''), /** 大標題還看得到，標題列就先不寫名稱，跟系統的大標題一樣 */ [big, setBig] = useState(true), /** 讀總覽、每日行程，又看不到頁面上那張地圖的時候，右下角才放「地圖」。預算、待辦用不到，還會蓋住右邊的金額 */ [far, setFar] = useState(false), /** 夠寬，地圖就停在行程旁邊 */ [split, setSplit] = useState(false), /** 地圖面板先看哪一天、哪一站 */ [map, setMap] = useState<{ day: number; pin?: Point } | null>(null), here = useHere(p.busy ? null : trip);
   const latest = useRef(p); latest.current = p;
   const { clash, lack, doubt } = useMemo(() => verdict(trip), [trip]), has = !!trip?.days.length;
@@ -26,7 +26,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
     if (now.every((x, i) => x === drawn.current[i]) || wait < 0) return; const go = () => { drawn.current = now; draw(); }; if (!wait) return go(); const t = setTimeout(go, wait); return () => clearTimeout(t);
   }, [trip, p.busy, p.expect, p.example, p.id, p.canSave, p.under]);
   const draw = () => {
-    if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onMap: (day, pin) => setMap({ day, pin }), onIcs: p.canSave ? () => void ics() : null });
+    if (!trip || (!has && !p.busy)) view.current!.clear(); else view.current!.render(trip.title ? trip : { ...trip, title: '新行程' }, { id: p.id, busy: p.busy, expect: p.expect, example: p.example, onPick: s => latest.current.onPick(s), onHand: d => latest.current.onHand(d), onSure: s => latest.current.onSure(s), onLook: () => latest.current.onPop('look'), onRest: () => latest.current.onRest(), onEnough: () => latest.current.onEnough(), onMap: (day, pin) => setMap({ day, pin }), onIcs: p.canSave ? () => void ics() : null });
     mark(); look();
   };
   /** 上面那排有哪些、哪一天是今天。開著過了一夜也要換 */

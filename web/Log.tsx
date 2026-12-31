@@ -40,7 +40,7 @@ function Picture({ did, trip, onOpen }: { did: string; trip: Trip | null; onOpen
   return trip && (all || day) && drawable(trip, day) ? <button type="button" className="pic" tabIndex={-1} aria-hidden="true" onClick={onOpen}><Route trip={trip} day={day} nums={day ? 'day' : undefined} /></button> : null;
 }
 
-export function Log(p: { messages: Msg[]; trip: Trip | null; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; undoable: Set<string>; onUndo(id: string): void; onSeeTrip(): void; /** 排到一半的不重來，下面有接著排的那顆 */ onRetry?(): void; /** 排之前先問的那張卡 */ quiz?: ReactNode; /** 行程裡還查不到、也還沒確認過的地方 */ doubt: string[]; onSwap(names: string[]): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
+export function Log(p: { messages: Msg[]; trip: Trip | null; busy: boolean; status: string; /** 連線斷了，正在重接 */ lost: boolean; error?: string; intro?: string; wide: boolean; /** 正在排的那份，和總共要排幾天 */ growing: { trip: Trip; total: number } | null; /** 能復原的那一則。只有最後改過的：復原是整份換回去，按更前面的，後來改的也會一起不見 */ undoable: string; onUndo(id: string): void; onSeeTrip(): void; /** 排到一半的不重來，下面有接著排的那顆 */ onRetry?(): void; /** 排之前先問的那張卡 */ quiz?: ReactNode; /** 行程裡還查不到、也還沒確認過的地方 */ doubt: string[]; onSwap(names: string[]): void; /** 記帳那幾則，哪些還能復原 */ unbook: Set<string>; onUnbook(id: string): void; onSeeMoney(): void }) {
   const box = useRef<HTMLDivElement>(null), stick = useRef(true), tall = useRef(0), [up, setUp] = useState(false), rise = useRise();
   const n = p.messages.length;
   useEffect(() => { stick.current = true; }, [n]);
@@ -65,7 +65,7 @@ export function Log(p: { messages: Msg[]; trip: Trip | null; busy: boolean; stat
       if (m.role === 'user') return <li key={m.id} className="user" ref={rise}><div className="txt">{text}</div></li>;
       return <li key={m.id} className="bot">
         {text && <div className="txt"><Markdown text={text} /></div>}
-        {did && <div className="did" ref={rise}>{m === latest && <Picture did={did} trip={p.trip} onOpen={p.onSeeTrip} />}<span>{told(did)}</span><span className="acts">{!p.wide && !/^排到第 0 天/.test(did) && <button type="button" className={m === last ? 'see' : ''} onClick={p.onSeeTrip}>看行程</button>}{p.undoable.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUndo(m.id)}>復原</button>}</span></div>}
+        {did && <div className="did" ref={rise}>{m === latest && <Picture did={did} trip={p.trip} onOpen={p.onSeeTrip} />}<span>{told(did)}</span><span className="acts">{!p.wide && !/^排到第 0 天/.test(did) && <button type="button" className={m === last ? 'see' : ''} onClick={p.onSeeTrip}>看行程</button>}{p.undoable === m.id && !p.busy && <button type="button" onClick={() => p.onUndo(m.id)}>復原</button>}</span></div>}
         {gone(m).length > 0 && <div className="did" ref={rise}><span>{warn(gone(m))}</span>{!p.busy && <button type="button" onClick={() => p.onSwap(gone(m))}>請 AI 換掉</button>}</div>}
         {cost && <div className="did cost" ref={rise}><span>{cost.split('\n').map((s, i) => <span key={i}>{s}</span>)}</span><button type="button" onClick={p.onSeeMoney}>看帳</button>{p.unbook.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUnbook(m.id)}>復原</button>}</div>}
         {src.length > 0 && <details className="src"><summary>查了 {src.length} 個網頁</summary><ul>{src.map(s => <li key={s.sourceId}><a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a></li>)}</ul></details>}

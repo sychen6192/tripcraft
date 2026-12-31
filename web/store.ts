@@ -11,8 +11,10 @@ export interface Rec {
   rev?: number; chatAt?: number; role?: 'owner' | 'edit'; by?: string; others?: number; pending?: Edit[]; /** 主機從備份還原過、忘了這一份：之前看過第幾版 */ seen?: number; /** 第一次存進這台時取的代號。刪掉又重新拿回來的會換一個 */ born?: string; /** 傳過了、還沒聽到主機說收到：傳的是哪個樣子（sum）。傳過不只一種就是 '-' */ gave?: string; /** 裡面有哪幾個修改，只記最近的 */ took?: string[]; /** 對話還沒存上雲端 */ owe?: boolean;
   /** 主機正在寫、還沒收完的那一輪 */ run?: Run;
 }
+/** 動手之前的樣子，復原會回到這裡。chips 是那時候輸入框上面的幾句 */
+export interface Was { trip: Trip | null; example: boolean; chips?: string[] }
 /** 一輪寫到哪裡了。頁面被關掉再打開時，靠這個接回去：n 是已經套用過幾個修改，before 是動手之前的樣子 */
-export interface Run { id: string; n: number; before: { trip: Trip | null; example: boolean }; example: boolean; fresh: boolean; expect: number; did: string[]; says: string[]; /** 送出去時的帳本，模型回的編號要照這個對 */ book: ReturnType<typeof sceneOf> | null }
+export interface Run { id: string; n: number; before: Was; example: boolean; fresh: boolean; expect: number; did: string[]; says: string[]; /** 送出去時的帳本，模型回的編號要照這個對 */ book: ReturnType<typeof sceneOf> | null }
 /** 一份行程在這台分三筆存：行程、對話、正在寫的那一輪。兩個分頁開著同一份的時候各寫各動過的，才不會把另一邊剛收完的蓋回去 */
 const KEY = 'tpw:trip:', CHAT = 'tpw:chat:', RUN = 'tpw:run:';
 /** 行程頁上的勾選和打卡，一趟一份 */

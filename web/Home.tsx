@@ -3,7 +3,7 @@ import { dated, short } from '../shared/ask.ts';
 import { textOf } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { clockOf } from '../shared/today.ts';
-import { todayISO, type Trip } from '../shared/trip.ts';
+import { due, todayISO, type Trip } from '../shared/trip.ts';
 import { samples } from './files.ts';
 import { progress } from './follow.ts';
 import { drawable, Route } from './Route.tsx';
@@ -35,7 +35,7 @@ export const examples: Rec[] = samples.map(s => ({ id: 'eg-' + s.title, updatedA
 const nameOf = (r: Rec) => { const ask = r.messages.findLast(m => m.role === 'user'); return r.trip?.title || (ask && textOf(ask)) || '還沒取名的行程'; };
 /** 「3/12（五）・3 天・還有 71 天」。倒數就在旁邊，一年內的不用再寫年份 */
 function when(t: Trip | null): string[] {
-  const now = todayISO(), d = t?.startDate, left = d ? engine.daysBetween(now, d) : 0; return [d && (left > 0 && left < 360 ? short(d) : dated(d, now)), t?.days.length && t.days.length + ' 天', soon(t)].filter((x): x is string => !!x);
+  const now = todayISO(), d = t?.startDate, left = d ? engine.daysBetween(now, d) : 0; return [d && (left > 0 && left < 360 ? short(d) : dated(d, now)), t?.days.length && (due(t) ? `排到第 ${t.days.length} 天` : t.days.length + ' 天'), soon(t)].filter((x): x is string => !!x);
 }
 /** 這一趟長什麼樣子。還沒有行程、或沒有一站知道位置的，放圖示 */
 const Pic = ({ trip }: { trip: Trip | null }) => <span className="tile">{drawable(trip) ? <Route trip={trip!} tile /> : <TabIcon n={trip ? 'trip' : 'chat'} on={false} />}</span>;
