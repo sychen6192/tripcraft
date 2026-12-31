@@ -47,6 +47,7 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     if (/【使用者說】\n再加一天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
     if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
     if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
+    const left = /【使用者說】\n把剩下的 (\d+) 天寫完/.exec(String(body.messages[at].content)); if (left) return island.slice(-left[1])[step] ?? { text: '剩下的都排好了。' };
     if (body.messages.some((m: any) => m.role === 'user' && /【使用者說】\n去環島/.test(String(m.content))) && step < island.length) return island[step];
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
     const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };

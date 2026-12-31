@@ -57,11 +57,11 @@ test('出錯可以重試、可以停止、惡意內容不會執行', async ({ pa
   await script(page, { text: '<b onclick=1>hi</b> [x](javascript:alert(1))' + ops({ set: 'title', value: '</script><img src=x onerror=window.pwned=1>' }, { set: 'day', n: 1, value: evil }) }); await ask(page, 'z'); await idle(page); await page.waitForTimeout(200);
   expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
 });
-test('排到一半去看別份：在背後寫完；頁面被關掉的話說沒寫完，按一下就重來', async ({ page }) => {
+test('排到一半去看別份：在背後寫完；頁面被關掉的話說沒寫完，按一下就接著排', async ({ page }) => {
   const first = page.locator('.home .open').first(), start = async () => { await script(page, { text: full, ms: 120 }); await plan(page, '台南三天兩夜'); await expect(page.locator('.grow .done').first()).toContainText('赤崁樓'); }, whole = async () => { await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); };
   await start(); await fresh(page); await expect(first).toContainText('正在寫'); await first.click(); await expect(page.locator('.wait')).toBeVisible(); await idle(page); await whole();
   await fresh(page); await start(); await fresh(page); await expect(page.locator('.toast')).toHaveText('「台南 3 天 2 夜」寫好了'); await expect(first).not.toContainText('正在寫'); await first.click(); await expect(page.locator('.did')).toContainText('排好了，3 天、9 站'); await whole();
-  await fresh(page); await start(); await page.reload(); await expect(page.locator('.log .user').first()).toHaveText('台南三天兩夜'); await expect(page.locator('.bad')).toHaveText('剛才那句沒寫完。'); await script(page, { text: full }); await page.getByRole('button', { name: '再試一次' }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0); await whole();
+  await fresh(page); await start(); await page.reload(); await expect(page.locator('.log .user').first()).toHaveText('台南三天兩夜'); await expect(page.locator('.bad')).toHaveText('剛才那句沒寫完。'); await expect(page.getByRole('button', { name: '再試一次' })).toHaveCount(0); await script(page, { text: full }); await page.getByRole('button', { name: /^把剩下的 [12] 天寫完$/ }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0); await expect(page.locator('.did')).toContainText('排好了，3 天、9 站'); await whole();
 });
 test('自己加一站：這裡查不到座標，說的是「要補」不是「衝突」，按一下就請 AI 補', async ({ page }) => {
   await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('沒有衝突'); await page.getByRole('button', { name: '自己排' }).first().click();

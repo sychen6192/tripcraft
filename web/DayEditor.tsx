@@ -39,7 +39,7 @@ function useSort(ul: RefObject<HTMLUListElement | null>, flow: ReturnType<typeof
   return grab;
 }
 
-export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的時候面板可能關掉又重開了，查回來要照現在的改，不是當時的 */ now(): Trip | null; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; /** saw 是他動手的時候看到的 */ onOps(ops: Op[], saw?: Trip): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
+export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的時候面板可能關掉又重開了，查回來要照現在的改，不是當時的 */ now(): Trip | null; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; /** saw 是他動手的時候看到的；more 是程式接著補的（查到的交通時間），跟他上一步算同一步 */ onOps(ops: Op[], saw?: Trip, more?: boolean): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
   const { trip, n } = p, day = trip.days[n - 1], ids = useIds((day?.slots ?? []).map(s => s.name ?? ''), n), [open, setOpen] = useState<number | null>(null), strip = useRef<HTMLDivElement>(null), [say, setSay] = useState('');
   // 先照直線距離估好，馬上看得到；真的路線查回來再換掉
   const real = async (t: Trip | null, days: number[]) => {
@@ -47,7 +47,7 @@ export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的
     for (const k of days) {
       const sent = t.days[k - 1]; if (!sent || sent.slots.length < 2) continue; const r = await api<{ day: Day | null }>('route', 'POST', { day: sent }).catch(() => null), now = p.now()?.days[k - 1]; if (!r?.day || !now) continue;
       const got = new Map(r.day.slots.map((s, i) => [`${r.day!.slots[i - 1]?.name}>${s.name}`, s.transport])), slots = now.slots.map((s, i) => { const x = got.get(`${now.slots[i - 1]?.name}>${s.name}`); return x && s.transport?.mode === x.mode ? { ...s, transport: x } : s; });
-      if (JSON.stringify(slots) !== JSON.stringify(now.slots)) { const { date, ...d } = fitDay({ ...now, slots }); p.onOps([{ set: 'day', n: k, value: d }]); }
+      if (JSON.stringify(slots) !== JSON.stringify(now.slots)) { const { date, ...d } = fitDay({ ...now, slots }); p.onOps([{ set: 'day', n: k, value: d }], undefined, true); }
     }
   };
   const act = (ops: Op[], days = [n]) => { if (!ops.length) return; void real(p.onOps(ops, trip), days); };

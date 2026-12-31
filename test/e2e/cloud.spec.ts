@@ -85,7 +85,8 @@ test('自己排：拖拉換順序、改時間、換天、加景點，交通時�
   await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x, from.y - 30, { steps: 3 }); await page.mouse.move(to.x, to.y - 20, { steps: 8 }); await page.mouse.up();
   await expect.poll(first).toEqual([before[2], before[0], before[1]]); await expect(page.locator('.leg').first()).toContainText(/步行，約 17 分鐘|計程車或開車，約 12 分鐘/);
   await page.locator('.grip').first().focus(); await page.keyboard.press('ArrowDown'); await expect.poll(first).toEqual([before[0], before[2], before[1]]); await expect(page.locator('.grip').nth(1)).toBeFocused();
-  while (await page.getByRole('button', { name: '復原' }).isEnabled()) await page.getByRole('button', { name: '復原' }).click(); await expect.poll(first).toEqual(before);
+  // 交通時間晚一點才查回來，不另外算一步：按一次「復原」就退掉一個動作，不會像沒反應
+  await expect(page.locator('.leg').first()).toContainText(/約 \d+ 分鐘/); await page.waitForLoadState('networkidle'); const undo = page.locator('.sheet').getByRole('button', { name: '復原' }); await undo.click(); await expect.poll(first).toEqual([before[2], before[0], before[1]]); await undo.click(); await expect.poll(first).toEqual(before); await expect(undo).toBeDisabled();
   await rows.first().click(); await page.getByLabel('待多久').selectOption('180'); await page.getByLabel('說明').fill('早點到'); await page.getByLabel('說明').blur(); await page.locator('.sheet').getByLabel('哪一天').selectOption('2'); await expect(rows).toHaveCount(2);
   await page.getByRole('group', { name: '換一天' }).getByRole('button', { name: '第 2 天' }).click(); await expect(rows).toHaveCount(4); await expect(rows.last()).toContainText(before[0]);
   await page.getByLabel('加一站').fill('林百貨二館'); await page.getByRole('button', { name: '找地點' }).click(); await page.locator('.hits button', { hasText: '臺南市' }).click(); await expect(rows).toHaveCount(5); await expect(rows.last()).toContainText('林百貨二館');

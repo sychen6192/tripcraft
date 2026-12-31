@@ -30,6 +30,18 @@ test('天數多的，小手機上也一直看得到路線和正在寫的那一�
   await expect(p.locator('.grow .done')).toHaveCount(8); expect((await days()).slice(-2)).toEqual(['第 9 天', '第 10 天']); await expect.poll(seen).toBe(true); // 剩兩天就不用併了
   await idle(p); const names = await p.locator('.did .pic text').allTextContents(); expect(names.length).toBeGreaterThan(5); expect(new Set(names.map(x => x.slice(0, 2))).size, '疊成一點的只寫一個名字').toBe(names.length); expect(errors).toEqual([]); await c.close();
 });
+test('排到一半按停止：一行講清楚排到第幾天，圖還在；按一下就接著排，一樣看著它長', async ({ page }) => {
+  const errors = await quiet(page), did = page.locator('.did'), more = page.getByRole('button', { name: /^把剩下的/ }); await page.goto(HOME); await plan(page, '環島十天'); await expect(page.locator('.grow .done')).toHaveCount(6, { timeout: 20_000 }); await page.getByRole('button', { name: '停止' }).click(); await idle(page);
+  const said = /^排到第 (\d+) 天，還差 (\d+) 天$/.exec(await did.locator('>span').first().innerText())!, [have, left] = [+said[1], +said[2]]; expect(have + left).toBe(10); await expect(did.locator('.pic .pt')).toHaveCount(have * 3); await expect(more).toHaveText(`把剩下的 ${left} 天寫完`);
+  await page.reload(); await expect(did).toContainText(`還差 ${left} 天`); await more.click(); await expect(page.locator('.grow .done')).toHaveCount(have + 1); await expect(page.locator('.grow .way .pt')).toHaveCount(have * 3 + 3); // 重新打開也在；已經排好的也畫進去
+  await idle(page); const end = did.filter({ hasText: '排好了，10 天、30 站' }); await expect(end).toHaveCount(1); await expect(more).toHaveCount(0);
+  await end.getByRole('button', { name: '復原' }).click(); await tab(page, '行程'); await expect(page.locator('.day')).toHaveCount(have); expect(errors).toEqual([]);
+});
+test('第一天還沒寫好就按停止：說得清楚，按「開始排」照剛才選的重來', async ({ page }) => {
+  const sent: any[] = []; page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/chat')) sent.push(r.postDataJSON()); }); await page.goto(HOME); await page.route('**/api/chat', async r => { await new Promise(f => setTimeout(f, 1500)); await r.continue().catch(() => {}); });
+  await ask(page, '台南三天兩夜，兩個人'); await page.getByRole('button', { name: '開始排' }).click(); await page.getByRole('button', { name: '停止' }).click(); await idle(page); await page.unroute('**/api/chat'); await expect(page.locator('.did')).toHaveCount(0); await page.getByRole('button', { name: '開始排' }).click(); await idle(page);
+  await expect(page.locator('.did')).toContainText('排好了，3 天、9 站'); expect(sent.at(-1).trip.brief).toEqual(expect.objectContaining({ days: 3, people: 2 })); expect(sent.at(-1).trip.startDate).toBe(sent[0].trip.startDate);
+});
 test('等第一天的時候，行程頁先擺出它會長成的樣子；排好就收掉', async ({ page }) => {
   await page.goto(HOME); await plan(page); await tab(page, '行程'); const wait = page.locator('.soon.on'); await expect(wait).toContainText('正在排'); await expect(wait.locator('.bone')).toHaveCount(3); await expect(cards(page)).not.toHaveCount(0); await expect(page.locator('.disclaimer')).toBeAttached();
   await idle(page); await expect(cards(page)).toHaveCount(9); await expect(page.locator('.soon')).toHaveCount(0);

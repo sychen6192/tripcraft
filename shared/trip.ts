@@ -1,6 +1,7 @@
 // 行程狀態的唯一入口。伺服器的 tool、artifact 的文字協定、畫面上的手動修改，全都變成 Op 走同一個 applyOp，
 // 所以「AI 看到的行程」和「使用者看到的行程」永遠是同一份。
 import { bare, trimBrief, type Brief } from './brief.ts';
+import type { Plain } from './chat.ts';
 import { byTime } from './edit.ts';
 import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
@@ -86,6 +87,18 @@ function shift(t: Trip, to: string) {
   if (by) for (const o of [...(t.reminders ?? []), ...(t.transport?.candidates ?? [])]) if (o.date) o.date = addDays(o.date, by);
 }
 
+/** 整份重排的時候，「改了什麼」的第一項 */
+export const ANEW = '全新行程';
+/** 排到一半停了，接著排的那句話。畫面上的按鈕送的就是這句，講了還有幾天，AI 才不用猜 */
+export const restOf = (n: number) => (n > 0 ? `把剩下的 ${n} 天寫完` : '把剩下的寫完');
+/** 是不是在說接著排；是的話還有幾天，沒講就是 0 */
+export const resume = (s: string) => { const m = /^\s*把剩下的\s*(?:(\d+)\s*天)?\s*[寫排]完/.exec(s); return m && Number(m[1] ?? 0); };
+/** 第一次排的行程還缺哪幾塊。每晚都有地方住，就不用再推薦住宿 */
+const missing = (t: Trip): string[] => SECTIONS.filter(k => k !== 'disclaimer' && !t[k] && !(k === 'hotelAreas' && t.days.slice(0, -1).every(d => d.stay)));
+/** 整趟一起排的那一輪排到哪了，chat.ts 的 told 換成人話。total 是總共幾天，不知道就是 0；cut 是中途停的，每天都有了，後面的可能還沒寫 */
+export const reach = (t: Trip, total: number, cut = false) => { const have = t.days.length; return total > have || !have || (cut && (!total || missing(t).length)) ? `排到第 ${have} 天` + (total ? `（總共 ${Math.max(total, have)} 天）` : '') : `完整行程（${have} 天、${t.days.reduce((a, d) => a + d.slots.length, 0)} 站）`; };
+/** 改行程的那一輪動了什麼。had 是原本有幾天，接在後面多排的算新增；有插、有拿掉的時候編號會動，就不猜 */
+export const notes = (touched: Iterable<string>, had: number) => { const all = [...touched], moved = all.some(l => /^(新增|拿掉)/.test(l)); return all.map(l => (!moved && Number(/^第 (\d+) 天$/.exec(l)?.[1]) > had ? '新增' + l : l)).join('、'); };
 export interface Applied { trip: Trip; label: string | null; expect?: number; sorted?: boolean }
 
 /** 不改動傳入的 trip；認不得、或資料救不回來的 op 回 null。label 是給使用者看的「改了什麼」。 */
@@ -93,7 +106,7 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   if ('reset' in op) {
     const v = op.value; if (isObj(v) && Array.isArray(v.days)) return op.on && op.on !== sum(trip) ? null : { trip: tidy(structuredClone(v) as Trip), label: null };
     // 還沒開始排就重來等於沒做；排過的換一趟，人和步調通常一樣，留著
-    if (trip && !trip.days.length) return { trip, label: '全新行程' }; const { days, ...rest } = trip?.brief ?? {}; return { trip: { days: [], ...(trip?.brief && { brief: rest }) }, label: '全新行程' };
+    if (trip && !trip.days.length) return { trip, label: ANEW }; const { days, ...rest } = trip?.brief ?? {}; return { trip: { days: [], ...(trip?.brief && { brief: rest }) }, label: ANEW };
   }
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
@@ -178,10 +191,14 @@ export class Turn {
   trip: Trip | null; touched = new Set<string>(); sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; /** 這一輪開始前的樣子 */ readonly start: Trip | null; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = this.start = trip; this.wasNew = !trip?.days.length; this.today = today; }
   apply(op: Op) { const r = act(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.add(r.label); this.expect = r.expect ?? (this.expect || (this.wasNew ? r.trip.brief?.days ?? 0 : 0)); this.sorted = !!r.sorted; return true; }
-  /** 還沒排，但條件都問過了：該動手，不該再問 */
-  get told() { return this.wasNew && !!this.start?.brief; }
+  /** 還沒排完，但條件都問過了：該動手，不該再問 */
+  get told() { return (this.wasNew || this.more) && !!this.start?.brief; }
   /** 使用者到目前為止說過的話 */
   heard = '';
+  /** 這一輪是把上次排到一半的排完：跟第一次一樣，沒寫滿就要催 */
+  private more = false;
+  /** 聽他說了什麼，now 是這一句 */
+  hear(before: Plain[], now: string) { this.heard = [...before.filter(m => m.role === 'user').map(m => m.content), now].join('\n'); const n = resume(now), have = this.trip?.days.length ?? 0; if (n !== null && have && !this.more) { this.more = true; this.expect = Math.min(MOST, have + n); } }
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
     if ('reset' in raw) return { reset: true };
@@ -211,18 +228,15 @@ export class Turn {
     if (this.expect > have) return `第 ${have + 1} 天${this.expect > have + 1 ? `到第 ${this.expect} 天` : ''}還沒寫。資料夠了就呼叫 set_day 寫第 ${have + 1} 天，不要寫在對話裡`;
     return this.rest.length ? `每天都寫好了，接著用 set_section 寫 ${this.rest.join('、')}` : '';
   }
-  /** 第一次排的行程還缺哪幾塊。每晚都有地方住，就不用再推薦住宿 */
-  get rest(): string[] {
-    const t = this.trip; if (!this.wasNew || !t?.days.length) return [];
-    return SECTIONS.filter(k => k !== 'disclaimer' && !t[k] && !(k === 'hotelAreas' && t.days.slice(0, -1).every(d => d.stay)));
-  }
+  /** 第一次排的行程還缺哪幾塊 */
+  get rest(): string[] { return (this.wasNew || this.more) && this.trip?.days.length ? missing(this.trip) : []; }
   /** 跑完還是沒寫滿，要老實跟使用者說 */
   get shortfall(): string {
     const have = this.trip?.days.length ?? 0; if (!have && !this.wasNew) return 'AI 沒有寫出新的行程，原本的還在。再試一次。';
-    return !this.idle && this.expect <= have ? '' : have ? `說好 ${this.expect} 天，AI 只寫到第 ${have} 天。跟它說「把剩下的寫完」就會接著寫。` : 'AI 只用講的，沒有真的排進行程。再試一次；常這樣的話，換大一點的模型。';
+    return !this.idle && this.expect <= have ? '' : have ? `說好 ${this.expect} 天，AI 只寫到第 ${have} 天。` : 'AI 只用講的，沒有真的排進行程。再試一次；常這樣的話，換大一點的模型。';
   }
   get did() {
     if (!this.touched.size || !this.trip?.days.length) return '';
-    return this.wasNew ? `完整行程（${this.trip.days.length} 天、${this.trip.days.reduce((a, d) => a + d.slots.length, 0)} 站）` : [...this.touched].join('、');
+    return this.wasNew || this.more || this.touched.has(ANEW) ? reach(this.trip, this.expect) : notes(this.touched, this.start?.days.length ?? 0);
   }
 }

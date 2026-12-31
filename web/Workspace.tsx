@@ -5,7 +5,7 @@ import { askOf, didOf, fold, slim, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
 import { flat } from '../shared/merge.ts';
-import { act, applyOp, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
+import { act, applyOp, notes, reach, restOf, resume, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { AskCard } from './Ask.tsx';
 import { Before } from './Before.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
@@ -83,7 +83,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     },
     onFinish: ({ message, messages, isError }) => {
       if (away.current) return; // 人先離開，主機還在寫
-      run.current = null; free.current?.();
+      const total = run.current?.expect ?? 0; run.current = null; free.current?.();
       setExpect(0); setStatus(''); setLost(false);
       if (look.current.at && look.current.at.sel !== '.day') lookAt(look.current.at);
       // AI 把每一天都拿掉了：原本的放回去。照空的存，這一份（連對話和帳）就會當成沒排成，從這台收掉
@@ -92,10 +92,12 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
         if (n.back.size) { const rows = rowsOf(id.current); unbook.current.set(message.id, { back: n.back, face: new Map([...n.back.keys()].map(k => [k, faceOf(rows.find(r => r.id === k))])) }); }
         messages = messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-cost'), { type: 'data-cost' as const, data: n.says.join('\n') }] } : m)); tell(messages);
       }
+      // 整趟一起排的，還沒排完就停了：講清楚排到哪，接著排的那句也先寫好，按一下就送
+      const t = live.current, whole = look.current.fresh && !!t, done = didOf(message), part = whole ? reach(t, total, !done) : done || notes(touched.current, old.trip?.days.length ?? 0); if (whole) offer(part, total, !isError);
       if (props.current.hidden) setTimeout(() => props.current.onDone(id.current, !isError)); if (!touched.current.size) { save(messages); return; }
       if (!mixed.current) undo.current.set(message.id, before.current); // 混著別人改的，退回去會連別人的一起退掉
       // 中途停止或斷線時伺服器來不及寫摘要，用畫面這邊記到的補上
-      const ms = didOf(message) ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts, { type: 'data-did' as const, data: [...touched.current].join('、') }] } : m));
+      const ms = part === done ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-did'), { type: 'data-did' as const, data: part }] } : m));
       if (ms !== messages) tell(ms);
       setDot(true); save(ms); if (!isError) tap(12);
     },
@@ -143,11 +145,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     put(id.current, ...mine.map(([k, old]): Row | Gone => old ?? { id: k, gone: true })); p.toast([mine.length > 0 && '已復原', stay.length > 0 && `「${stay.join('、')}」後來又改過，留著沒動`].filter(Boolean).join('。')); if (!mine.length) return;
     const ms = cur.current.said.map(m => (m.id === mid ? { ...m, parts: m.parts.map(x => (x.type === 'data-cost' ? { ...x, data: x.data.split('\n').map(l => (stay.some(s => l.includes(`：${s} `)) ? l : l.replace(/^(記好了|改好了|刪掉了)：/, '已復原：'))).join('\n') } : x)) } : m)); tell(ms); save(ms);
   };
+  /** 排到一半停了：接著排的那句話。一天都還沒有就從頭來；是出錯的話，旁邊就有「再試一次」 */
+  const offer = (part: string, total: number, calm: boolean) => { const t = live.current!, have = t.days.length, next = have ? (/^排到/.test(part) ? restOf(total - have) : '') : calm && t.brief ? '開始排' : ''; if (!next) return; const c = [next, ...state.current.chips.filter(x => x !== next)].slice(0, 4); state.current.chips = c; setChips(c); };
   /** 按停止：叫主機也停下來 */
   const stop = () => { if (run.current && !__ARTIFACT__) halt(run.current.id); void chat.stop(); };
-  /** was 是動手之前的樣子，復原會回到這裡 */
-  const begin = (was = live.current) => { noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example }; mixed.current = false; touched.current = new Set(); look.current.fresh = !live.current?.days.length; look.current.at = null; setChips([]); setDot(false); setCut(false);
-    const expect = look.current.fresh ? live.current?.brief?.days ?? 0 : 0; setExpect(expect);
+  /** was 是動手之前的樣子，復原會回到這裡。more 是接著排剩下的那幾天 */
+  const begin = (was = live.current, more: number | null = null) => { const have = live.current?.days.length ?? 0; noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example }; mixed.current = false; touched.current = new Set(); look.current.fresh = !have || more !== null; look.current.at = null; setChips([]); setDot(false); setCut(false);
+    const expect = have && more !== null ? have + more : look.current.fresh ? live.current?.brief?.days ?? 0 : 0; setExpect(expect);
     const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id).then(f => { free.current = f; });
   };
   const say = (text: string) => { asked.current = text; setPick(null); setDraft(''); void chat.sendMessage({ text }); }, talk = (text: string) => { begin(); say(text); };
@@ -157,7 +161,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const send = (t: string) => {
     if (apart) return p.toast('等另一個分頁改完再送'); if (busy || p.locked()) return; const text = pick ? `（針對${pick}）${t}` : t, today = todayISO(), now = live.current;
     // 排好了：整趟的條件變了（多一個人、有人吃素）就記著，其他交給模型
-    if (now?.days.length) { const value = amend(now.brief ?? {}, text, today), op = value && { set: 'brief', value }; if (op) { setTrip(applyOp(now, op)!.trip); link.current?.push(op); } begin(now); return say(text); }
+    if (now?.days.length) { const value = amend(now.brief ?? {}, text, today), op = value && { set: 'brief', value }; if (op) { setTrip(applyOp(now, op)!.trip); link.current?.push(op); } begin(now, resume(text)); return say(text); }
     const got = listen(text, today), told = rush(text) || (!asking(text) && Object.values(got).some(x => x !== ''));
     /** 前面只是打招呼、問問題的那幾句，認得的地名才算要去的 */
     const earlier = (t: string): Heard => { const x = listen(t, today); return wants(t, x) ? x : { ...x, where: known(t) }; };
@@ -175,7 +179,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return; const r = run.current; if (p.first) { started.current = true; send(p.first); }
-    else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
+    else if (r && __ARTIFACT__) { started.current = true; run.current = null; setCut(true); if (r.fresh && live.current?.days.length) offer(reach(live.current, r.expect, true), r.expect, false); save(p.rec.messages); } // 這版是頁面自己在寫，頁面被關掉就斷了
     else if (r) { started.current = true; void hold(r.id).then(f => { if (!f) { run.current = null; wait(r.id); return same.current(true, [], []); } free.current = f; void chat.resumeStream(); }); }
     else if (last?.role === 'user') setCut(true); // 上次最後一句沒寫成
   }, []);
@@ -199,12 +203,12 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     setTrip(r.trip); setExample(false); state.current.example = false; link.current?.push(op); save();
     if ('set' in op && op.set === 'startDate') { const n = verdict(r.trip).clash.length; p.toast(n ? `改好了，但有 ${n} 處衝突` : '出發日改好了'); }
   };
-  /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原 */
+  /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原。晚一點才查到的交通時間（more）不另外算一步，不然按「復原」退掉的是那一步，畫面上像沒反應 */
   const [hand, setHand] = useState(0);
-  const byHand = (ops: Op[], saw = live.current): Trip | null => {
+  const byHand = (ops: Op[], saw = live.current, more = false): Trip | null => {
     // 拖到一半別人改了的話，他看到的跟現在的不一樣：只換他真的動過的
     if (cur.current.held || !live.current || away.current) return null; const was = live.current; let t = was, s = saw; const good = ops.filter(o => { const r = act(s, o), x = r && (saw === was ? r : applyOp(t, o)); if (r) s = r.trip; if (x) t = x.trip; return x; }); if (!good.length) return null;
-    past.current = [...past.current.slice(-29), was]; setSteps(past.current.length); undo.current.clear(); setTrip(t); setExample(false); state.current.example = false; good.forEach(o => link.current?.push(o)); save(); return t;
+    if (!more) { past.current = [...past.current.slice(-29), was]; setSteps(past.current.length); } undo.current.clear(); setTrip(t); setExample(false); state.current.example = false; good.forEach(o => link.current?.push(o)); save(); return t;
   };
   const back = () => { if (cur.current.held) return; const t = past.current.pop(), on = sum(live.current); if (!t) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t, on }); save(); };
   /** 換回主機留著的那一份 */
@@ -226,7 +230,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     {p.warn}{(apart || other) && <div className="banner">{apart ? '另一個分頁正在請 AI 改行程，等它改完再動' : `${other}正在請 AI 改行程，等他改完再動`}</div>}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
-        <Log messages={chat.messages} trip={trip} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(apart ? [] : undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(apart ? [] : unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={() => { if (held || p.locked()) return; begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
+        <Log messages={chat.messages} trip={trip} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(apart ? [] : undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(apart ? [] : unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={chips.some(c => resume(c) !== null) ? undefined : () => { if (held || p.locked()) return; begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
           doubt={trip?.doubt ?? []} onSwap={a => send(`${a.map(x => `「${x}」`).join('')}查不到，換成查得到的地方`)}
           quiz={quiz && !busy ? <AskCard key={quiz.id} qs={askOf(quiz)!} h={form} set={setForm} onGo={() => { if (p.locked()) return; go(form, says(form, form.start ?? propose(form, todayISO()))); land(main); }} /> : null}
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />
