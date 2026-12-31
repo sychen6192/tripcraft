@@ -43,6 +43,10 @@ test('AI 沒寫出東西就不算一次；還在排隊就按停止也不算，�
   slow = true; const a = run(), b = run(), first = await raw(ming, 'POST', '/api/chat', { run: a, messages: say(), trip: sample() }), second = await raw(mei, 'POST', '/api/chat', { run: b, messages: say(), trip: sample() }); await wait(100); assert.equal(used(mei.id).n, 1);
   await call(mei, 'DELETE', '/api/chat/' + b); await second.text(); assert.equal(used(mei.id).n, 0, '還沒輪到'); await call(ming, 'DELETE', '/api/chat/' + a); await first.text(); slow = false; assert.equal(used(ming.id).n, 1, '已經在寫了'); assert.equal(used('all').n, all + 1);
 });
+test('排隊的看得到前面還有幾份；輪到了就換掉，不會寫完之前都掛著', async () => {
+  const ming = await signUp(), mei = await signUp(), a = run(); slow = true; const first = await raw(ming, 'POST', '/api/chat', { run: a, messages: say(), trip: sample() }), second = await raw(mei, 'POST', '/api/chat', { run: run(), messages: say(), trip: sample() }); await wait(100); slow = false; await call(ming, 'DELETE', '/api/chat/' + a);
+  const told = async (r: Response) => [...(await r.text()).matchAll(/"type":"data-status","data":"(.+?)"/g)].map(m => m[1]); assert.deepEqual(await told(second), ['前面還有 1 份，輪到你會自動開始', '正在想']); assert.deepEqual(await told(first), [], '不用排的就不講');
+});
 test('模型卡住：等太久就放棄，換下一個人；SDK 不會自己又問兩次', async () => {
   const me = await signUp(), before = llm.seen.length, t = Date.now(); let r!: Awaited<ReturnType<typeof ask>>; await logged(async () => { r = await ask(me, [{ hang: true }]); }); assert.match(r.error!, /太久沒有回應/); assert.equal(llm.seen.length, before + 1); assert.ok(Date.now() - t < 8000); assert.equal(used(me.id).n, 0); assert.equal((await ask(me)).status, 200);
 });

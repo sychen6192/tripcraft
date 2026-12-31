@@ -27,11 +27,13 @@ const tell = (did: string) => did && (/^完整行程/.test(did) ? did.replace(/^
 function Waiting({ label }: { label: string }) {
   const [s, set] = useState(0);
   useEffect(() => { const t = setInterval(() => set(x => x + 1), 1000); return () => clearInterval(t); }, []);
-  return <div className="wait"><Spin /><span>{label}{s > 4 && <small>{s} 秒</small>}</span></div>;
+  return <div className="wait"><Spin /><span>{label}{s > 4 && <small> {s} 秒</small>}</span></div>;
 }
-/** 第一次排的時候，手機看不到旁邊的行程頁，在這裡看它一天一天長出來 */
+/** 第一次排的時候，手機看不到旁邊的行程頁，在這裡看它一天一天長出來。後面還有很多天就併成一列：一天佔一列的話，小手機上正在寫的那一天會被擠出畫面 */
 function Growing({ trip, total }: { trip: Trip; total: number }) {
-  return <div className="grow">{drawable(trip) && <Route trip={trip} />}<ol>{Array.from({ length: total }, (_, i) => { const d = trip.days[i]; return <li key={i} className={d ? 'done' : i === trip.days.length ? 'on' : ''}><span className="n">{d ? <Icon n="check" /> : i + 1}</span><span className="t"><b>第 {i + 1} 天</b>{d && <small>{d.slots.map(s => s.name).filter(Boolean).join('、')}</small>}</span></li>; })}</ol></div>;
+  const now = trip.days.length, rest = total - now - 1, many = rest > 2;
+  return <div className="grow">{drawable(trip) && <Route trip={trip} />}<ol>{Array.from({ length: many ? now + 1 : total }, (_, i) => { const d = trip.days[i]; return <li key={i} className={d ? 'done' : i === now ? 'on' : ''}><span className="n">{d ? <Icon n="check" /> : i + 1}</span><span className="t"><b>第 {i + 1} 天</b>{d && <small>{d.slots.map(s => s.name).filter(Boolean).join('、')}</small>}</span></li>; })}
+    {many && <li><span className="n"><Icon n="other" /></span><span className="t"><b>第 {now + 2} 到 {total} 天</b></span></li>}</ol></div>;
 }
 /** 最後改的那一次，手機上直接看得到路線：整趟排好看全部，只改一天就看那一天 */
 function Picture({ did, trip, onOpen }: { did: string; trip: Trip | null; onOpen(): void }) {

@@ -51,17 +51,17 @@ function crosses(a: Spot, b: Spot, x: number, y: number, w: number, h: number): 
 }
 /** 接下來要去的那一站外面那一圈有多大，跟 styles.css 的 .halo 一樣 */
 const HALO = 15;
-/** 哪幾站寫得下名字：接下來要去的先挑，再來是每天的第一站，依序試右、左、上、下，會疊到別的字、站、線，或超出去的就不寫。
+/** 哪幾站寫得下名字：接下來要去的先挑，再來是每天的第一站，依序試右、左、上、下，會疊到別的字、站、線，或超出去的就不寫；圓點疊在一起的只寫一個。
     pts 已經是畫面上的位置，em 是一個字多大，r 是站的圓點多大，next 是畫得比較大的那一站 */
 export function tags(pts: Spot[], w: number, h: number, em: number, r = 6, next?: string): Tag[] {
-  const out: (Tag & { w: number })[] = [], tall = em * 1.2, size = (p: Spot) => (p.key === next ? HALO : r), rank = (p: Spot, i: number) => (p.key === next ? 0 : first(p, i) ? 1 : 2), lines = pts.flatMap((p, i) => (pts[i + 1]?.day === p.day ? [[p, pts[i + 1]] as const] : [])), first = (p: Spot, i: number) => pts[i - 1]?.day !== p.day;
+  const out: (Tag & { w: number; p: Spot })[] = [], tall = em * 1.2, size = (p: Spot) => (p.key === next ? HALO : r), rank = (p: Spot, i: number) => (p.key === next ? 0 : first(p, i) ? 1 : 2), lines = pts.flatMap((p, i) => (pts[i + 1]?.day === p.day ? [[p, pts[i + 1]] as const] : [])), first = (p: Spot, i: number) => pts[i - 1]?.day !== p.day;
   for (const p of [0, 1, 2].flatMap(n => pts.filter((p, i) => rank(p, i) === n))) {
-    const text = brief(p.name), len = wide(text) * em, gap = size(p) + 4; if (!text) continue;
+    const text = brief(p.name), len = wide(text) * em, gap = size(p) + 4; if (!text || out.some(o => Math.hypot(o.p.x - p.x, o.p.y - p.y) < r * 2)) continue; // 兩個點疊在一起，寫兩個名字也看不出哪個是哪個
     const at = [[p.x + gap, p.y - tall / 2], [p.x - gap - len, p.y - tall / 2], [p.x - len / 2, p.y - gap - tall + 2], [p.x - len / 2, p.y + gap - 2]].find(([x, y]) => x >= 4 && y >= 4 && x + len <= w - 4 && y + tall <= h - 4
       && !out.some(o => x < o.x + o.w + 6 && x + len + 6 > o.x && y < o.y + tall + 1 && y + tall + 1 > o.y)
       && !pts.some(q => { const r = size(q); return q.x > x - r - 1 && q.x < x + len + r + 1 && q.y > y - r && q.y < y + tall + r; })
       && !lines.some(([a, b]) => crosses(a, b, x - 2, y, len + 4, tall)));
-    if (at) out.push({ key: p.key, text, x: at[0], y: at[1], w: len });
+    if (at) out.push({ key: p.key, text, x: at[0], y: at[1], w: len, p });
   }
-  return out.map(({ w: _, ...t }) => t);
+  return out.map(({ key, text, x, y }) => ({ key, text, x, y }));
 }

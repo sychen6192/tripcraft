@@ -47,6 +47,7 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     if (/【使用者說】\n再加一天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
     if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
     if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
+    if (body.messages.some((m: any) => m.role === 'user' && /【使用者說】\n去環島/.test(String(m.content))) && step < island.length) return island[step];
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
     const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };
   } });
@@ -57,6 +58,12 @@ const kyoto: Step[] = [
   { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 2 天 1 夜', destination: '京都', startDate: '2027-04-02', dayCount: 2 } }] },
   { wait: 4000, calls: [{ name: 'set_day', args: { n: 1, day: { theme: '東山', slots: [{ name: '清水寺', period: 'morning', time: '09:00–11:00', lat: 34.9949, lng: 135.785 }] } } }] },
   { calls: [{ name: 'set_day', args: { n: 2, day: { theme: '伏見', slots: [{ name: '伏見稻荷大社', period: 'morning', time: '09:00–11:00', lat: 34.9671, lng: 135.7727 }] } } }] },
+];
+
+/** 天數多的：繞台灣一圈，十天。後面幾天慢慢寫，才來得及看長到一半的樣子 */
+const island: Step[] = [
+  { calls: [{ name: 'set_trip', args: { title: '環島 10 天 9 夜', destination: '台灣', startDate: '2027-04-02', dayCount: 10 } }] },
+  ...([['台北', 25.05, 121.52], ['宜蘭', 24.75, 121.75], ['花蓮', 23.99, 121.6], ['玉里', 23.33, 121.31], ['台東', 22.75, 121.15], ['墾丁', 21.95, 120.8], ['高雄', 22.63, 120.3], ['台南', 22.99, 120.2], ['嘉義', 23.48, 120.44], ['台中', 24.15, 120.67]] as const).map(([city, lat, lng], d): Step => ({ wait: d < 5 ? 0 : 1200, calls: [{ name: 'set_day', args: { n: d + 1, day: { theme: city, slots: ['車站', '老街', '夜市'].map((x, i) => ({ name: city + x, period: 'morning', time: `${10 + i * 3}:00–${11 + i * 3}:00`, lat: lat + [0, 0.05, -0.03][i], lng: lng + [0, 0.02, 0.06][i] })) } } }] })),
 ];
 
 /** 示範模式也聽得懂最基本的記帳：「晚餐 1200 我付，三個人分」「剛剛那筆改成 900」「花了多少」 */

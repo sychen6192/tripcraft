@@ -34,6 +34,8 @@ test('圖上的站名：太長的縮短；不疊到別的字、站、線，也�
   for (const slot of [0, 1, 2]) { const next = `2-${slot}`, pts = lay(spots(t, 2), 358, 156), at = pts[slot], out = tags(pts, 358, 156, em, 5, next); assert.equal(out[0].key, next); for (const o of out) { const long = [...o.text].length * em, dx = Math.max(o.x - at.x, 0, at.x - o.x - long), dy = Math.max(o.y - at.y, 0, at.y - o.y - em * 1.2); assert.ok(Math.hypot(dx, dy) >= 15, `${o.text} 碰到 ${at.name}`); } }
   // 兩站擠在一起，只寫得下一個：寫第一站
   const near = [['甲甲甲甲', 0], ['乙乙乙乙', 3]].map(([name, y], slot) => ({ key: `1-${slot}`, day: 1, slot, n: slot + 1, name, x: 50, y: 20 + +y })) as Spot[]; assert.deepEqual(tags(near, 120, 44, em).map(x => x.text), ['甲甲甲甲']);
+  // 整趟很遠的時候，同一個城市的站疊成一點：放得下也只寫一個。隔得開的兩個都寫
+  assert.deepEqual(tags(near, 358, 156, em, 5).map(x => x.text), ['甲甲甲甲']); assert.equal(tags(near.map((p, i) => ({ ...p, y: 40 + i * 20 })), 358, 156, em, 5).length, 2);
 });
 test('寫號碼的圖：太近的兩站各讓一步，看得出是幾號；本來就夠遠的不動，也不會擠到框外面', () => {
   const near = (a: Spot[]) => Math.min(...a.flatMap((p, i) => a.slice(i + 1).map(q => Math.hypot(p.x - q.x, p.y - q.y)))), pt = (x: number, y: number, i: number) => ({ key: `1-${i}`, day: 1, slot: i, n: i + 1, name: `${i}`, x, y });

@@ -192,7 +192,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const room = !(money && aboutMoney(said)) && ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
     // 沒寫出東西就不算一次：AI 連不上、還在排隊就按了停止。已經輪到了才按的要算，不然一直送一直停也是在花錢
     let began = false; const over = (r: Run, cut: boolean) => { if (r.gave) beat('ai', true); else if (began && !cut && !r.stop.signal.aborted) beat('ai', false); if (cut || (!r.gave && !(began && r.stop.signal.aborted))) refund(db, by, day); };
-    const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份在排，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } }), by, over);
+    const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } }), by, over);
     if (!named) c.req.raw.signal.addEventListener('abort', () => run.stop.abort()); // 沒給代號的接不回來，人走了就別寫了
     return runs.listen(run);
   });

@@ -11,7 +11,7 @@ const map = (p: Page) => p.getByRole('dialog', { name: '地圖' }), pins = '.lea
 test('首頁認得出是哪一趟：每一份都有自己的路線；旅途中最上面那份寫著接下來去哪，時間過了自己會換', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, undefined, DAY2 + '14:00:00+08:00'); await open(p); await fresh(p); await open(p, { title: '還沒查位置的 1 天', startDate: '2027-05-01', days: [{ slots: [{ name: '某個地方', time: '10:00–11:00' }, { name: '另一個地方', time: '12:00–13:00' }] }] }); await fresh(p);
   const [now, next] = [0, 1].map(i => p.locator('#list .open').nth(i)); await expect(now).toContainText('台南 3 天 2 夜'); await expect(now.locator('small').first()).toHaveText('旅途第 2 天・3/12（五）・3 天'); await expect(now.locator('small.next')).toHaveText('接下來 18:00　花園夜市');
-  await expect(now.locator('.way .pt')).toHaveCount(3); await expect(now.locator('.way .next .halo')).toHaveCount(1); // 旅途中只畫今天的，接下來那一站大一點
+  await expect(now.locator('.way .pt')).toHaveCount(3); await expect(now.locator('.way .halo')).toHaveCount(1); // 旅途中只畫今天的，接下來那一站大一點
   await expect(next.locator('.tile svg')).toHaveCount(1); await expect(next.locator('.way')).toHaveCount(0); // 沒有一站知道位置，放圖示，不是一張空的圖
   await later(p, '21:00'); await expect(now.locator('small.next')).toHaveText('明天 10:00　臺南國家美術館（原南美館 2 館）'); await expect(now.locator('.way .pt')).toHaveCount(9);
   await p.getByRole('button', { name: '編輯' }).click(); await expect(p.locator('#list span.tile')).toHaveCount(2); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390); expect(errors).toEqual([]); await c.close();
@@ -22,6 +22,13 @@ test('在對話裡看著路線長出來；排好留一張圖，按圖也打得�
   await ask(page, '第二天鬆一點'); await idle(page); await expect(pic).toHaveCount(1); // 沒有改到行程，圖還在上次改的那一則
   const end = page.getByRole('button', { name: '回到最後一句' }), left = () => page.locator('.chat .scroll-y').evaluate(b => Math.round(b.scrollHeight - b.scrollTop - b.clientHeight)); await expect(end).toHaveCount(0); await page.setViewportSize({ width: 390, height: 480 }); await expect.poll(left).toBeLessThan(4); await page.locator('.chat .scroll-y').evaluate(b => { b.scrollTop = 0; });
   await end.click(); await expect.poll(left).toBeLessThan(4); await expect(end).toHaveCount(0); expect(errors).toEqual([]);
+});
+test('天數多的，小手機上也一直看得到路線和正在寫的那一天；後面還沒輪到的併成一列', async ({ browser }) => {
+  const { c, p, errors } = await device(browser, HOME, { width: 320, height: 568 }), li = p.locator('.grow li'), days = () => li.locator('b').allTextContents(); await plan(p, '環島十天'); await expect(li.last()).toHaveText(/^第 \d+ 到 10 天$/);
+  /** 圖整張在、正在寫的那一天在圖的下面、沒有被擠到底下 */ const seen = () => p.locator('.chat .scroll-y').evaluate(b => { const [box, way, on] = [b, ...['.way', '.on'].map(s => b.querySelector('.grow ' + s)!)].map(e => e.getBoundingClientRect()); return way.top > box.top - 1 && on.top > way.bottom - 1 && on.bottom < box.bottom + 1; });
+  await expect(p.locator('.grow .done')).toHaveCount(6, { timeout: 20_000 }); expect((await days()).slice(-2)).toEqual(['第 7 天', '第 8 到 10 天']); await expect.poll(seen).toBe(true);
+  await expect(p.locator('.grow .done')).toHaveCount(8); expect((await days()).slice(-2)).toEqual(['第 9 天', '第 10 天']); await expect.poll(seen).toBe(true); // 剩兩天就不用併了
+  await idle(p); const names = await p.locator('.did .pic text').allTextContents(); expect(names.length).toBeGreaterThan(5); expect(new Set(names.map(x => x.slice(0, 2))).size, '疊成一點的只寫一個名字').toBe(names.length); expect(errors).toEqual([]); await c.close();
 });
 test('等第一天的時候，行程頁先擺出它會長成的樣子；排好就收掉', async ({ page }) => {
   await page.goto(HOME); await plan(page); await tab(page, '行程'); const wait = page.locator('.soon.on'); await expect(wait).toContainText('正在排'); await expect(wait.locator('.bone')).toHaveCount(3); await expect(cards(page)).not.toHaveCount(0); await expect(page.locator('.disclaimer')).toBeAttached();

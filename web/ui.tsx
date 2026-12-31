@@ -18,7 +18,7 @@ export const Dot = ({ n }: { n: 'minus' | 'plus' | 'on' | 'off' | 'clash' | 'lac
 
 /** 一列選單：左邊名稱，右邊現在的值。真的 select 透明地蓋在整列上，所以按哪裡都打得開，跳出來的是系統自己的選單 */
 export function Pick({ label, text, children, ...rest }: { label: ReactNode; /** 右邊顯示的字 */ text: ReactNode; children: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {
-  return <label className="fr"><span>{label}</span><span className="v" aria-hidden="true">{text}</span><Icon n="updown" /><select {...rest}>{children}</select></label>;
+  return <label className="fr"><span>{label}</span><span className="v" aria-hidden="true">{text}<Icon n="updown" /></span><select {...rest}>{children}</select></label>;
 }
 /** 一列日期或時間。手機上右邊的字自己寫，真的欄位跟 Pick 一樣透明地蓋在整列上：iPhone 會自己改日期欄位的寬度，框框會凸到螢幕外面，沒填的時候又是空白一塊。
     電腦看得到真的欄位，才能用鍵盤一格一格打 */

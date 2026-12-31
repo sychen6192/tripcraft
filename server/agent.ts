@@ -109,7 +109,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       // 地端模型讀長 prompt 時會安靜很久，Cloudflare Tunnel 這類代理 100 秒沒動靜就斷線
       const beat = setInterval(() => status(''), 20_000); let leave = () => {}, wrote = false;
       try {
-        leave = (await enter?.(status)) ?? leave;
+        leave = (await enter?.(status)) ?? leave; if (shown) status('正在想'); // 輪到了就把排隊那句換掉，不然寫完之前都掛著
         if (book && aboutMoney(text) && (await book(text))) return void writer.write({ type: 'finish' });
         let turn = mode === 'tools' && !textOnly.has(id) ? await withTools() : null;
         if (!turn) {

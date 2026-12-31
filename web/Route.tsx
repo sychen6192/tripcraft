@@ -23,7 +23,8 @@ export function Route({ trip, tile, day, nums, next }: { trip: Trip; tile?: bool
     <g style={{ transform: `translate(${at.x}px,${at.y}px) scale(${at.s})` }}>
       {at.pts.map((p, i, a) => i > 0 && a[i - 1].day !== p.day && <path key={'h' + p.day} className="hop" d={`M${a[i - 1].x} ${a[i - 1].y}L${p.x} ${p.y}`} />)}
       {days.map(d => <path key={d} className="ln" {...ink(d)} d={'M' + at.pts.filter(p => p.day === d).map(p => `${p.x} ${p.y}`).join('L')} />)}
-      {at.pts.map(p => { const dot = `M${p.x} ${p.y}h.01`; return <g key={p.key} className={p.key === next ? 'next' : undefined}>{p.key === next && <path className="halo" {...ink(p.day)} d={dot} />}{!tile && <path className="ring" d={dot} />}<path className="pt" {...ink(p.day)} d={dot} /></g>; })}
+      {/* 底下的圈全部畫完才畫點：同一個城市的幾站疊在一起，會合成一點，不會每一點旁邊都露出一道月牙 */}
+      {(['halo', 'ring', 'pt'] as const).flatMap(c => [...at.pts].sort((a, b) => +(a.key === next) - +(b.key === next)).filter(p => (c === 'halo' ? p.key === next : c === 'pt' || !tile)).map(p => <path key={c + p.key} className={p.key === next ? c + ' next' : c} {...(c !== 'ring' && ink(p.day))} d={`M${p.x} ${p.y}h.01`} />))}
     </g>
     {nums && at.on.map(p => <text key={p.key} className="no" dy=".36em" style={{ transform: `translate(${p.x}px,${p.y}px)` }}>{nums === 'day' ? p.slot + 1 : p.n}</text>)}
     {at.tags.map(t => <text key={'t' + t.key} dy=".95em" style={{ transform: `translate(${t.x}px,${t.y}px)` }}>{t.text}</text>)}
