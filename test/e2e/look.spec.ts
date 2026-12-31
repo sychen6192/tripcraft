@@ -81,7 +81,7 @@ test('電腦上行程和地圖並排：按哪一站的號碼，地圖就打開�
   await p.locator('#s2-1').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveText('4'); await p.locator('.top').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveCount(0);
   await p.locator('.leaflet-popup').getByRole('link', { name: '行程說明' }).click(); await expect(p.locator('#s2-3')).toBeFocused();
   // 只用鍵盤也看得了地圖：停在它上面，方向鍵就會動，讀螢幕的軟體也說得出這是什麼
-  const chart = p.getByRole('region', { name: '地圖，方向鍵移動、加減號縮放' }), x = async () => (await p.locator(pins).first().boundingBox())!.x, x0 = await x(); await chart.focus(); await p.keyboard.press('ArrowRight'); await expect.poll(async () => Math.round((await x()) - x0)).toBe(-80); expect(errors).toEqual([]); await c.close();
+  const chart = p.getByRole('region', { name: '地圖，方向鍵移動、加減號縮放' }), x = async () => (await p.locator(pins).first().boundingBox())!.x, x0 = await x(), m = (await chart.boundingBox())!, edge = () => p.screenshot({ clip: { x: m.x + m.width / 2 - 20, y: m.y, width: 40, height: 6 } }), plain = await edge(); await p.locator('.map-days button').last().focus(); await p.keyboard.press('Tab'); await expect(chart).toBeFocused(); expect((await edge()).equals(plain), '看得出游標停在地圖上').toBe(false); await p.keyboard.press('ArrowRight'); await expect.poll(async () => Math.round((await x()) - x0)).toBe(-80); expect(errors).toEqual([]); await c.close();
 });
 test('手機讀到哪一天，地圖就打開哪一天；按「行程說明」回到那一站', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await open(page); await tab(page, '行程'); const far = page.getByRole('button', { name: '打開地圖' }), sheet = map(page), day = (name: string) => sheet.getByRole('button', { name, exact: true });
@@ -169,16 +169,25 @@ test('系統字調到最大、站名又很長：「接下來」那一條切在�
   await p.addStyleTag({ content: 'html{font-size:28px!important}' }); await frames(p); const bar = await box('.going'), read = await box('#p-trip .scroll-y'), tip = await box('.toast'); expect(bar.height).toBeLessThan(180); expect((await box('.going .t')).width, '寫得下八個字').toBeGreaterThan(28 * 8); expect(read.height).toBeGreaterThan(240); expect(tip.bottom).toBeLessThanOrEqual(bar.top); await expect(p.locator('.going small')).toHaveText(/，到 11:15$/);
   for (const name of ['打開地圖', '導航']) { const b = p.locator('.going').getByRole(name === '導航' ? 'link' : 'button', { name }); await expect(b).toBeInViewport({ ratio: 1 }); await b.click({ trial: true }); } expect(errors).toEqual([]); await c.close();
 });
-test('用鍵盤走一遍行程頁：停在哪裡都看得到，不會被「地圖」、別的圖釘蓋住；上面那排只露一半的會整個捲出來', async ({ browser }) => {
+test('用鍵盤走一遍行程頁：停在哪裡都看得到，不會被「地圖」、別的圖釘蓋住，框也是完整的；上面那排只露一半的會整個捲出來', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, { width: 320, height: 568 }); await open(p); await tab(p, '行程'); const go = (name: string) => p.locator('.jump').getByRole('button', { name, exact: true }).click();
-  await go('地圖'); await expect(p.locator(pins)).toHaveCount(9); await go('總覽'); await expect(p.getByRole('button', { name: '打開地圖' })).toBeVisible(); await expect(p.locator('.toast')).toHaveCount(0, { timeout: 12_000 }); await p.locator('.jump button').first().focus(); const hid: string[] = []; let steps = 0;
+  await go('地圖'); await expect(p.locator(pins)).toHaveCount(9); await go('總覽'); await expect(p.getByRole('button', { name: '打開地圖' })).toBeVisible(); await expect(p.locator('.toast')).toHaveCount(0, { timeout: 12_000 }); await p.locator('.jump button').first().focus(); const hid: string[] = [], cut: string[] = [], seen = new Map<string, number>(); let steps = 0;
+  /** 框的四邊各挑五個點，看那裡是不是框的顏色。右邊會淡出去的那幾排不算右邊 */
+  const sides = async (b: { x: number; y: number; w: number; h: number }, off: number, ink: string) => { const at = { x: Math.max(0, Math.floor(b.x) - 8), y: Math.max(0, Math.floor(b.y) - 8) }, shot = await p.screenshot({ clip: { ...at, width: Math.min(320, b.x + b.w + 8) - at.x, height: Math.min(568, b.y + b.h + 8) - at.y } });
+    return p.evaluate(async ([png, b, at, off, ink]) => {
+      const pic = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))])), g = new OffscreenCanvas(pic.width, pic.height).getContext('2d')!; g.drawImage(pic, 0, 0); const [r, gr, bl] = ink.match(/\d+/g)!.map(Number), d = off + 1;
+      const is = (x: number, y: number) => [-1, 0, 1].some(k => [-1, 0, 1].some(l => { const [R, G, B, A] = g.getImageData(Math.round(x - at.x) + k, Math.round(y - at.y) + l, 1, 1).data; return A > 0 && Math.abs(R - r) + Math.abs(G - gr) + Math.abs(B - bl) < 90; })), five = [0.3, 0.4, 0.5, 0.6, 0.7];
+      const has = (f: (t: number) => [number, number]) => five.filter(t => is(...f(t))).length >= 4; return [has(t => [b.x + b.w * t, b.y - d]) || '上', has(t => [b.x + b.w * t, b.y + b.h + d]) || '下', has(t => [b.x - d, b.y + b.h * t]) || '左', has(t => [b.x + b.w + d, b.y + b.h * t]) || '右'].filter(x => x !== true).join('');
+    }, [shot.toString('base64'), b, at, off, ink] as const); };
   for (; steps < 220; steps++) {
     const now = await p.evaluate(() => {
-      const deep = (r: Document | ShadowRoot, f: (r: Document | ShadowRoot) => Element | null): Element | null => { const e = f(r), s = e?.shadowRoot; return (s && deep(s, f)) || e; }, e = deep(document, r => r.activeElement)!, b = e.getBoundingClientRect(); if (e === document.body) return null; // 走完了
-      return [(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 20), Math.round(b.top), [0.15, 0.5, 0.85].every(x => { const t = deep(document, r => r.elementFromPoint(b.left + b.width * x, b.top + b.height / 2)); return !!t && (e.contains(t) || t.contains(e)); })] as const;
-    }); if (!now) break; if (!now[2]) hid.push(`${now[0]}@${now[1]}`); await p.keyboard.press('Tab');
+      const deep = (r: Document | ShadowRoot, f: (r: Document | ShadowRoot) => Element | null): Element | null => { const e = f(r), s = e?.shadowRoot; return (s && deep(s, f)) || e; }, at = deep(document, r => r.activeElement)!, e = at.matches('.tick input') ? at.nextElementSibling! /* 打勾的框畫在字那一整列 */ : at, b = e.getBoundingClientRect(); if (e === document.body) return null; // 走完了
+      const s = getComputedStyle(e), row = e.closest('.jump,.map-days'); return { name: (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 20), kind: `${e.tagName}.${e.getAttribute('class')}`, b: { x: b.x, y: b.y, w: b.width, h: b.height }, off: parseFloat(s.outlineOffset), ink: s.outlineStyle === 'solid' && s.outlineWidth === '2px' ? s.outlineColor : '', fade: !!row, seen: [0.15, 0.5, 0.85].every(x => { const t = deep(document, r => r.elementFromPoint(b.left + b.width * x, b.top + b.height / 2)); return !!t && (e.contains(t) || t.contains(e) || t === at); }) };
+    }); if (!now) break; if (!now.seen) hid.push(`${now.name}@${Math.round(now.b.y)}`);
+    const times = seen.get(now.kind) ?? 0; if (now.ink && times < 2) { seen.set(now.kind, times + 1); const miss = (await sides(now.b, now.off, now.ink)).replace(now.fade ? /[左右]/g : '', ''); if (miss) cut.push(`${now.name} 少了${miss}邊`); }
+    await p.keyboard.press('Tab');
   }
-  expect(hid).toEqual([]); expect(steps).toBeGreaterThan(100); expect(errors).toEqual([]); await c.close();
+  expect(hid).toEqual([]); expect(cut).toEqual([]); expect(seen.size).toBeGreaterThan(15); expect(steps).toBeGreaterThan(100); expect(errors).toEqual([]); await c.close();
 });
 test('清單多一列、少一列，其他的滑過去，不是用跳的；開了減少動態就直接換好', async ({ browser }) => {
   for (const reducedMotion of ['no-preference', 'reduce'] as const) {

@@ -42,9 +42,9 @@ button{cursor:pointer;background:none;border:0;padding:0}button,label,a,input,se
 button:active:not(:disabled){opacity:.5}
 a{color:var(--link)}
 small{font-size:var(--t-foot);line-height:1.4;font-weight:400}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}:where(button:focus-visible,a:focus-visible,summary:focus-visible){border-radius:8px}
 /* 貼著邊、或在會捲的那一排裡的，框要畫在裡面，不然會被切掉 */
-.open:focus-visible,.jump button:focus-visible,.chips button:focus-visible,.days button:focus-visible,.what:focus-visible,.sure:focus-visible,.tabs button:focus-visible,.scroll-y:focus-visible,.fr:has(select:focus-visible,.ck input:focus-visible),.cur:has(select:focus-visible){outline:2px solid var(--link);outline-offset:-3px}.open:focus-visible,.jump button:focus-visible,.what:focus-visible,.sure:focus-visible,.tabs button:focus-visible,.fr:focus-within,.cur{border-radius:14px}
+.open:focus-visible,.icon:focus-visible,.act:not(.out):focus-visible,.sheet header button:focus-visible,.jump button:focus-visible,.chips button:focus-visible,.days button:focus-visible,.what:focus-visible,.sure:focus-visible,.tabs button:focus-visible,.scroll-y:focus-visible,.fr:has(select:focus-visible,.ck input:focus-visible),.cur:has(select:focus-visible){outline:2px solid var(--link);outline-offset:-3px}.open:focus-visible,.jump button:focus-visible,.what:focus-visible,.sure:focus-visible,.tabs button:focus-visible,.fr:focus-within,.cur{border-radius:14px}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 /* 圓底的小圖示：拿掉、加、勾起來、衝突、缺 */
 .i[class*=dot-]{--on:#fff;stroke:var(--on);stroke-width:2.2}.i[class*=dot-] circle{fill:currentColor;stroke:none}.dot-minus,.dot-clash{color:light-dark(#d70015,#e5372f)}.dot-plus{color:light-dark(#1d7a34,#2b8a43)}.dot-on{color:var(--blue)}.dot-lack{color:var(--c-food)}
@@ -149,7 +149,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .page h1{font-size:var(--t-large);font-weight:700;line-height:1.2}
 .cols{display:grid;gap:32px;margin-top:24px;grid-template-columns:minmax(0,1fr)}
 .cols h2,.led h2,.before h2{margin:0 0 8px;font-size:var(--t-3);font-weight:700;line-height:1.35}
-.head{display:flex;align-items:center;justify-content:space-between;gap:12px}.head .link{min-width:44px;justify-content:flex-end;margin:-8px 0 0}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px}.head .link{min-width:44px;justify-content:flex-end;margin:-8px 0 0}.head .link:focus-visible{position:relative;z-index:3}
 .cols .rows+.rows{margin-top:16px}.cols .where{margin-top:8px;padding-left:16px}
 @media(min-width:880px){.page .dock::before,.money .dock::before{display:none}.page{max-width:728px;padding-top:9vh}.page h1{font-size:calc(44px + var(--more));text-align:center}.page .dock{margin-top:28px;padding:0;background:none}.page .dock>*{max-width:none}.cols{margin-top:44px;gap:36px}}
 
@@ -242,7 +242,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 /* 上面那排跟標題列一樣三塊：取消、標題、完成 */
 .sheet header{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);align-items:center;position:sticky;top:0;z-index:3;background:var(--ground);margin:0 -16px 8px;padding:6px 4px}
 .sheet h2{font-size:min(var(--t-body),24px);font-weight:600;line-height:1.3;text-align:center}
-.sheet header button{min-height:44px;padding:0 12px;color:var(--link);font-size:min(var(--t-body),24px)}.sheet header button:disabled{color:var(--dim);cursor:default}.sheet header .r{text-align:right}.sheet header .r button{font-weight:600}
+.sheet header button{min-height:44px;padding:0 12px;color:var(--link);font-size:min(var(--t-body),24px)}.sheet header button:disabled{color:var(--dim);cursor:default}.sheet header button:focus-visible{border-radius:14px}.sheet header .r{text-align:right}.sheet header .r button{font-weight:600}
 .sheet h3{margin:24px 0 7px;padding-left:16px;font-size:var(--t-sub);font-weight:400;line-height:1.35;color:var(--dim)}.sheet header+h3,.sheet header+section>h3,.form h3{margin-top:0}
 .sheet .btn{margin-top:20px}.sheet .btn:not(.main){background:var(--card)}.sheet .btn+.btn{margin-top:12px}.sheet :is(.hint,.bad){margin-top:7px;padding:0 16px}.sheet .lead{padding:0 16px}.sheet .in>*+.rows:not(h3+.rows){margin-top:24px}.lead.mid{padding:12px 16px 4px;text-align:center}.sheet .lead+.stops{margin-top:12px}
 @keyframes dim{from{opacity:0}}@keyframes up{from{transform:translateY(100%)}}@keyframes pop{from{opacity:0;transform:scale(.96)}}

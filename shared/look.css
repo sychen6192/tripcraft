@@ -28,7 +28,8 @@ html[data-theme="blossom"] { --accent: var(--pink); --d1: var(--pink); --d2: var
 
 body { font: 400 17px/1.55 system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; -webkit-font-smoothing: antialiased; text-wrap: pretty; }
 button, a, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 2px solid var(--accent); border-radius: 8px; }
+/* 只畫框，不改形狀：圓的、膠囊形的停上去還是原來的樣子 */
+:focus-visible { outline: 2px solid var(--accent); }
 .skip { padding: 10px 16px; }
 small, .fine { font-size: 14px; }
 .sec { margin-top: 44px; }
@@ -95,10 +96,15 @@ small, .fine { font-size: 14px; }
 @media (pointer: coarse) and (max-width: 1023px) { .is-rest #map { touch-action: pan-x pan-y; } }
 /* 深色時底圖也要暗，不然路線跟它一樣亮，看不清楚：明暗反過來，色相再轉回來，水還是藍的。看不懂 light-dark() 的整頁都是淺色，就不要動 */
 @supports (color: light-dark(#fff, #000)) { @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.1) contrast(.82) saturate(.75); } } }
+/* 四邊留一點，停上去的框才不會被切掉 */
+.map-days { margin: -5px -5px 5px; padding: 5px; }
 .map-days button { min-height: 44px; border: 0; background: var(--bg-card); font-weight: 600; }
 .map-days button[data-day="0"][aria-pressed="true"] { background: var(--text); color: var(--bg); }
 
+/* 鍵盤停在地圖上：框畫在最上面，不會被圓角裁掉、被圖磚蓋住 */
+#map:focus-visible { outline: 0; } #map:focus-visible::after { content: ""; position: absolute; inset: 0; z-index: 1001; border: 3px solid var(--accent); border-radius: var(--radius); pointer-events: none; }
 #map .leaflet-bar { overflow: hidden; border: 0; border-radius: 12px; box-shadow: 0 1px 6px rgb(0 0 0 / .2); }
+#map .leaflet-bar a:focus-visible { outline-offset: -3px; border-radius: 12px; } #map .route-pin:focus-visible { border-radius: 50%; }
 #map .leaflet-bar a { width: 44px; height: 44px; border-color: var(--border); background: var(--lift); color: var(--text); font-size: 22px; line-height: 42px; }
 #map .leaflet-bar a.leaflet-disabled { color: var(--edge); }
 #map .leaflet-popup-content-wrapper { border-radius: 14px; } #map .leaflet-popup-content-wrapper, #map .leaflet-popup-tip { background: var(--lift); color: var(--text); box-shadow: 0 4px 18px rgb(0 0 0 / .22); }
@@ -121,7 +127,7 @@ small, .fine { font-size: 14px; }
 .line > li { padding-left: 42px; }
 .line > li::before { left: 13px; width: 2px; background: var(--rail); }
 .line > .leg--walk::before { left: 12px; width: 4px; background: radial-gradient(circle, var(--edge) 1.1px, transparent 1.5px) 0 0 / 4px 8px repeat-y; }
-.leg__go { padding-block: 11px; margin-block: -11px; font-weight: 600; text-decoration: none; }
+.leg__go { padding: 11px 6px; margin: -11px -6px; font-weight: 600; text-decoration: none; } .leg__go:focus-visible { outline-offset: -4px; border-radius: 12px; }
 .stop__no { left: 0; top: 16px; width: 28px; height: 28px; border: 0; box-shadow: 0 0 0 4px var(--bg); font-size: 14px; font-weight: 700; }
 .stop__no:empty { left: 7px; top: 22px; width: 14px; height: 14px; }
 .side__ico { left: 0; width: 28px; height: 28px; border: 0; background: var(--bg-card); box-shadow: 0 0 0 4px var(--bg); color: var(--text-dim); }
@@ -142,7 +148,7 @@ small, .fine { font-size: 14px; }
 .is-now .stop__time::after { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .side h4 { font-weight: 600; }
 .side__kind { font-weight: 500; }
-.side__map { padding-block: 11px; margin-block: -11px; font-weight: 600; text-decoration: none; }
+.side__map { padding: 11px 8px 11px 16px; margin: -11px -8px -11px 0; font-weight: 600; text-decoration: none; } .side__map:focus-visible { outline-offset: -4px; border-radius: 12px; }
 .side--ride .card--side { border: 0; }
 
 /* 票券、住宿、行前須知 */
