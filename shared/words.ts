@@ -114,6 +114,9 @@ function lines(t: Trip | null): Line[] {
 export const hollow = (t: Trip | null) => [t?.title ?? '', ...lines(t).map(l => l.text)].filter(s => empty(s).length);
 /** 最樸素的標題：台南 3 天 2 夜 */
 export const titled = (where: string, days?: number) => where + (days ? ` ${days} 天${days > 1 ? ` ${days - 1} 夜` : ''}` : '');
+const LONG = new RegExp(`(?<!第\\s*)(?<![\\d一二兩三四五六七八九十])\\s*${COUNT}\\s*天(?:\\s*${COUNT}\\s*夜)?`);
+/** 天數變了，標題裡的「10 天 9 夜」跟著換。本來寫的就不是那個天數，就是他自己取的名字，不動 */
+export const retitle = (title: string, was: number, now: number) => title.replace(LONG, (all, d, n) => (count(d) !== was || (n && count(n) !== was - 1) ? all : n ? titled('', now) : ` ${now} 天`)).trim();
 const nums = (s: string): string[] => s.match(/\d+(?:[.,:]\d+)*/g) ?? [], han = (s: string) => [...s].filter(c => /[\u3400-\u9fff]/.test(c)), bare = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '');
 /** 重寫的句子能不能用。數字一個不能少也不能多，引號裡的要在，不能越寫越長，講的要是同一件事，也不能換成另一句空話 */
 function fair(l: Line, raw: string): string | null {

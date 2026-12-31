@@ -7,7 +7,7 @@ import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
 import { sha1 } from './sha1.ts';
-import { COUNT, count, empty, neat, tw } from './words.ts';
+import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
@@ -107,6 +107,8 @@ export function resume(s: string, t: Trip | null): number | null {
 }
 /** 第一次排的行程還缺哪幾塊。每晚都有地方住，就不用再推薦住宿 */
 const missing = (t: Trip): string[] => SECTIONS.filter(k => k !== 'disclaimer' && !t[k] && !(k === 'hotelAreas' && t.days.slice(0, -1).every(d => d.stay)));
+/** 沒排完的行程，最後面那一列要講的：還差幾天；每天都有了，就是還沒寫的那幾塊。以前的行程不知道總共幾天，只能說還沒排完 */
+export const wants = (t: Trip) => { const n = due(t), a = missing(t); return n ? `還有 ${n} 天沒排` : t.goal && a.length ? `${a.map(k => LABEL[k]).join('、')}還沒寫` : '還沒排完'; };
 /** 整趟一起排的那一輪排到哪了，chat.ts 的 told 換成人話。total 是總共幾天，不知道就是 0；cut 是中途停的，每天都有了，後面的可能還沒寫 */
 export const reach = (t: Trip, total: number, cut = false) => { const have = t.days.length; return total > have || !have || (cut && (!total || missing(t).length)) ? `排到第 ${have} 天` + (total ? `（總共 ${Math.max(total, have)} 天）` : '') : `完整行程（${have} 天、${t.days.reduce((a, d) => a + d.slots.length, 0)} 站）`; };
 /** 改行程的那一輪動了什麼。log 是照順序記下來的每一個修改，had 是原本有幾天。拿掉一天、插進一天，後面的號碼都會動，所以從頭走一遍：
@@ -154,7 +156,9 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate') shift(t, x); t[k] = x; }
     label = LABEL[k] || null;
   } else return null;
-  return { trip: tidy(t), label, expect, sorted };
+  const out = tidy(t), long = (x: Trip | null) => x?.goal ?? x?.days.length ?? 0, was = long(trip), now = long(out); if (was && now && was !== now && out.title) out.title = retitle(out.title, was, now);
+  if (!out.theme && trip?.title && trip.days.length && out.title !== trip.title) out.theme = engine.pickTheme(trip.title); // 沒挑配色的照標題配一個；標題後來改了，顏色不要跟著變
+  return { trip: out, label, expect, sorted };
 }
 
 /** 套上去，順便在 op 記下那天原本的樣子。要給別人套的都從這裡走，不然同時改同一天會蓋掉對方。模型自己寫的 was 不算 */

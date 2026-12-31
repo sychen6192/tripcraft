@@ -5,7 +5,9 @@ import { bare } from '../shared/brief.ts';
 import { told } from '../shared/chat.ts';
 import { settle } from '../shared/ask.ts';
 import { buildTurn } from '../shared/prompt.ts';
-import { applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, Turn, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, Turn, wants, type Op, type Trip } from '../shared/trip.ts';
+import { retitle } from '../shared/words.ts';
+import { engine } from '../shared/engine.ts';
 import { sample } from './mock-llm.ts';
 
 const day = (name: string) => ({ slots: [{ name, period: 'morning', time: '09:00–10:00', lat: 22.9975, lng: 120.2025 }] });
@@ -39,6 +41,20 @@ test('「接著排」：都排好的行程不要多排；以前的行程沒記�
 test('輸入框上面那幾句：還差幾天照現在的行程，不是停下來那一刻記的', () => {
   const t = half(6, 10); assert.deepEqual(offers(t, ['第二天鬆一點']), ['把剩下的 4 天寫完', '第二天鬆一點']); assert.deepEqual(offers(t, ['把剩下的 2 天寫完', '把剩下的寫完', 'a', 'b', 'c', 'd']), ['把剩下的 4 天寫完', 'a', 'b', 'c']);
   assert.deepEqual(offers(half(10, 10), ['把剩下的 2 天寫完', '把剩下的寫完']), ['把剩下的寫完']); assert.deepEqual(offers(half(2), ['把剩下的 3 天寫完']), ['把剩下的 3 天寫完'], '以前存的，沒記總共幾天，留著'); assert.deepEqual(offers(null, ['開始排']), ['開始排']);
+});
+test('天數變了，標題裡的「10 天 9 夜」跟著換；自己取的名字、本來就對不上的不動', () => {
+  for (const [title, was, now, want] of [['環島 10 天 9 夜', 10, 6, '環島 6 天 5 夜'], ['環島10天9夜', 10, 6, '環島 6 天 5 夜'], ['台南三天兩夜', 3, 4, '台南 4 天 3 夜'], ['3 天 2 夜台南慢慢走', 3, 2, '2 天 1 夜台南慢慢走'], ['大阪 5 天', 5, 4, '大阪 4 天'], ['台南 2 天 1 夜', 2, 1, '台南 1 天'], ['十二天十一夜環歐', 12, 13, '13 天 12 夜環歐'], ['第 3 天的回憶', 3, 4, '第 3 天的回憶'], ['媽媽生日', 3, 4, '媽媽生日'], ['台南 3 天 2 夜', 4, 5, '台南 3 天 2 夜'], ['台南 3 天 3 夜', 3, 4, '台南 3 天 3 夜'], ['第三天就回家', 3, 2, '第三天就回家']] as const) assert.equal(retitle(title, was, now), want, title);
+  const t = play(half(6, 10), { set: 'title', value: '環島 10 天 9 夜' }), title = (...ops: Op[]) => play(t, ...ops).title; assert.equal(title({ set: 'dayCount', value: 6 }), '環島 6 天 5 夜'); assert.equal(title({ set: 'dayCount', value: 6 }, { set: 'dayCount', value: 10 }), '環島 10 天 9 夜', '按錯了退回來'); assert.equal(title({ remove: 'day', n: 2 }), '環島 9 天 8 夜');
+  assert.equal(title({ set: 'day', n: 7, value: day('七') }), '環島 10 天 9 夜', '把說好的寫出來，總共還是十天'); assert.equal(title({ set: 'title', value: '環島 7 天 6 夜' }, { set: 'dayCount', value: 7 }), '環島 7 天 6 夜', '模型自己先改好標題了'); assert.equal(title({ set: 'title', value: '環島 10 天 9 夜' }), '環島 10 天 9 夜');
+  const old = tidy(sample()); assert.equal(old.title, '台南 3 天 2 夜'); assert.equal(play(old, { insert: 'day', n: 4, value: day('四') }).title, '台南 4 天 3 夜', '以前的行程沒記總共幾天，照現在有幾天'); assert.equal(play(null, { set: 'title', value: '台南 3 天 2 夜' }, { set: 'day', n: 1, value: day('一') }, { set: 'day', n: 2, value: day('二') }).title, '台南 3 天 2 夜', '一天一天寫出來的時候不能動');
+});
+test('標題換了，配色不會跟著變；一天都還沒有的時候還沒看過，不用守', () => {
+  const t = play(half(6, 10), { set: 'title', value: '環島 10 天 9 夜' }), look = (t: Trip) => t.theme || engine.pickTheme(t.title), was = look(t); assert.equal(t.theme, engine.pickTheme('環島')); const none = { ...t, theme: undefined } as Trip, tint = look(none);
+  assert.notEqual(engine.pickTheme('環島 6 天 5 夜'), tint, '這兩個標題本來會配到不同的顏色，才測得出來'); for (const op of [{ set: 'dayCount', value: 6 }, { set: 'title', value: '環島 6 天 5 夜' }] as Op[]) assert.equal(look(play(none, op)), tint); assert.equal(look(play(t, { set: 'title', value: '換個名字' })), was); assert.equal(play(none, { set: 'dayCount', value: 9 }, { set: 'theme', value: engine.THEMES[2] }).theme, engine.THEMES[2], '自己挑的還是照他的');
+  assert.equal(play(null, { set: 'title', value: '台南' }, { set: 'title', value: '台南 3 天 2 夜' }).theme, undefined);
+});
+test('行程頁最後那一列：還差幾天；每天都有了，就講還沒寫的那幾塊', () => {
+  const t = half(6, 10), { tips, budget, ...most } = play(tidy(sample()), { set: 'dayCount', value: 3 }); assert.equal(wants(t), '還有 4 天沒排'); assert.equal(wants(play(t, { set: 'dayCount', value: 6 })), '行前須知、交通票券、住宿、預算、待辦、提醒還沒寫'); assert.equal(wants(most as Trip), '預算、提醒還沒寫'); assert.equal(wants(half(6)), '還沒排完');
 });
 test('一輪動了哪幾天：號碼會跟著動，連拿三次第 2 天是拿掉第 2 到 4 天', () => {
   const say = (had: number, ...log: string[]) => told(notes(log, had));
