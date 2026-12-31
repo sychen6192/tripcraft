@@ -117,10 +117,10 @@ test('站跟站只差幾十公尺、或在同一棟樓：每個號碼都在自�
 test('電腦上行程和地圖並排：按哪一站的號碼，地圖就打開哪一站；游標移到哪一站，哪一個圖釘變大', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, WIDE); await open(p); await expect(p.locator(pins)).toHaveCount(9); const [days, box] = [(await p.locator('.trip__days').boundingBox())!, (await p.locator('.map-box').boundingBox())!]; expect(days.x + days.width).toBeLessThanOrEqual(box.x); await expect(p.getByRole('button', { name: '打開地圖' })).toHaveCount(0);
   const no = p.getByRole('button', { name: '在地圖上看「花園夜市」' }); await no.click(); await expect(p.locator('.leaflet-popup')).toContainText('花園夜市'); await expect(p.locator(pins)).toHaveCount(3); await expect(p.locator('.map-days [aria-pressed=true]')).toHaveText(/Day 2/); await expect(no).toBeInViewport();
-  // 小視窗整個看得到，沒有被推到地圖外面
-  await expect.poll(() => p.locator('#map').evaluate(m => { const a = m.getBoundingClientRect(), b = m.querySelector('.leaflet-popup-content-wrapper')!.getBoundingClientRect(); return b.left >= a.left && b.right <= a.right && b.top >= a.top; })).toBe(true);
+  // 小視窗整個看得到，沒有被推到地圖外面。等它停下來：還在移的時候去按裡面的連結，工具會先把地圖的框捲一下，那一刻量到的位置是歪的
+  const still = () => expect.poll(() => p.locator('#map').evaluate(async m => { const at = () => m.querySelector('.leaflet-popup-content-wrapper')!.getBoundingClientRect(), from = at(); await new Promise(ok => setTimeout(ok, 100)); const a = m.getBoundingClientRect(), b = at(); return b.x === from.x && b.y === from.y && b.left >= a.left && b.right <= a.right && b.top >= a.top; })).toBe(true); await still();
   // 一般筆電的寬度：地圖不能太窄，不然小視窗一開就蓋滿；「整天路線、請 AI 改、自己排」跟日期同一行
-  await size(p, [1440, 900]); expect((await p.locator('#map').boundingBox())!.width).toBeGreaterThan(400); expect(await p.locator('#day-2').evaluate(d => { const [a, b] = ['.day__date', '.eds'].map(s => d.querySelector(s)!.getBoundingClientRect()); return b.top < a.bottom && b.left > a.right - 1; })).toBe(true); await size(p, [WIDE.width, WIDE.height]);
+  await size(p, [1440, 900]); expect((await p.locator('#map').boundingBox())!.width).toBeGreaterThan(400); expect(await p.locator('#day-2').evaluate(d => { const [a, b] = ['.day__date', '.eds'].map(s => d.querySelector(s)!.getBoundingClientRect()); return b.top < a.bottom && b.left > a.right - 1; })).toBe(true); await size(p, [WIDE.width, WIDE.height]); await still();
   await p.locator('#s2-1').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveText('4'); await p.locator('.top').hover(); await expect(p.locator('.route-pin__num.hot')).toHaveCount(0);
   await p.locator('.leaflet-popup').getByRole('link', { name: '行程說明' }).click(); await expect(p.locator('#s2-3')).toBeFocused();
   // 只用鍵盤也看得了地圖：停在它上面，方向鍵就會動，讀螢幕的軟體也說得出這是什麼

@@ -105,7 +105,7 @@
 - 面板要先放游標、再開始滑（`Sheet.tsx`）。iPhone 看游標進去那一刻那一格在哪，決定整頁往上推多少；邊滑邊放會推過頭，標題和那一格都不見。這裡沒有真的 iPhone，測試用 `helpers.ts` 的 `iphone` 假裝它的鍵盤和日期欄位。
 - 面板的 `useEffect` 不要直接回傳瀏覽器函式的結果（例如 `scrollIntoView`，新的 Chrome 會回一個 Promise），React 會把它當成收尾的函式來呼叫，整頁就壞了。
 - 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
-- CI 那台的字型比較寬（DejaVu、文泉驛），字寬一變，哪一顆剛好露一半就不一樣。這裡過、CI 沒過的，先用它的字型跑一次再說：做一份 `fonts.conf` 把 Inter 擋掉，測試前面加 `FONTCONFIG_FILE=…`。
+- CI 那台的字型比較寬（DejaVu、文泉驛），字寬一變，哪一顆剛好露一半就不一樣。這裡過、CI 沒過的，先用它的字型跑一次再說：做一份 `fonts.conf` 把 Inter 擋掉，測試前面加 `FONTCONFIG_FILE=…`。還是過的話，別的都停掉，只跑那一條、`--repeat-each=50`：機器閒的時候快，按下去那一刻畫面可能還在動，Playwright 沒按到會先捲一下再按，馬上量位置就是歪的。要量位置的，先等它停下來。
 - `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
 
 ## 改完要跑
