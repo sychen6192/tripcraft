@@ -1,6 +1,6 @@
 // 一眼看得懂、對得到：路線圖、地圖、接下來去哪，還有清單怎麼動。為什麼要這樣，寫在 DESIGN.md。
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { again, ask, cards, device, done, fresh, HOME, idle, plan, quiet, signIn, signUp, stored, swipe, tab, trip } from './helpers.ts';
+import { again, ask, cards, device, done, fresh, HOME, idle, plan, quiet, signIn, signUp, stored, swipe, tab, ten, trip, whole } from './helpers.ts';
 
 const WIDE = { width: 1280, height: 800 }, DAY2 = '2027-03-13T';
 const open = async (p: Page, x: unknown = trip) => { await p.locator('#file').setInputFiles({ name: 'trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) }); await expect(p.locator('.toast')).toHaveText('匯入好了'); };
@@ -245,6 +245,16 @@ test('系統字調到最大、站名又很長：「接下來」那一條切在�
   const { c, p, errors } = await device(browser, HOME, { width: 320, height: 568 }, DAY2 + '10:30:00+08:00'); await open(p, long); await tab(p, '行程'); const box = (s: string) => p.locator(s).evaluate(e => e.getBoundingClientRect().toJSON() as DOMRect); expect((await box('.going')).height).toBeLessThan(84);
   await p.addStyleTag({ content: 'html{font-size:28px!important}' }); await frames(p); const bar = await box('.going'), read = await box('#p-trip .scroll-y'), tip = await box('.toast'); expect(bar.height).toBeLessThan(180); expect((await box('.going .t')).width, '寫得下八個字').toBeGreaterThan(28 * 8); expect(read.height).toBeGreaterThan(240); expect(tip.bottom).toBeLessThanOrEqual(bar.top); await expect(p.locator('.going small')).toHaveText(/，到 11:15$/);
   for (const name of ['打開地圖', '導航']) { const b = p.locator('.going').getByRole(name === '導航' ? 'link' : 'button', { name }); await expect(b).toBeInViewport({ ratio: 1 }); await b.click({ trial: true }); } expect(errors).toEqual([]); await c.close();
+});
+test('天數多的：讀到哪天，地圖上面那排亮著的那一顆都看得到；用鍵盤走，每一顆都整顆捲出來', async ({ browser }) => {
+  const { c, p, errors } = await device(browser, HOME, { width: 1440, height: 900 }), row = p.locator('.map-days'), on = row.locator('[aria-pressed=true]'), seen = async (name: string) => { await expect.poll(() => whole(row, name), name).toBe(true); }; await open(p, ten);
+  for (const n of [8, 10, 2, 7]) { await p.locator('.jump').getByRole('button', { name: `Day ${n}`, exact: true }).click(); await expect(on).toHaveText(`Day ${n}`); await seen(`Day ${n}`); }
+  // 改了那一天，整頁重畫，還是看得到
+  await p.locator('#day-7').getByRole('button', { name: '自己排' }).click(); await p.locator('.stops .card>.icon').first().click(); await done(p); await expect(p.locator('#day-7 .stop')).toHaveCount(2); await expect(on).toHaveText('Day 7'); await seen('Day 7');
+  // 焦點在行程頁裡面從一顆換到下一顆，外面聽不到，要在裡面自己捲
+  await row.getByRole('button', { name: '全部' }).focus(); for (const [key, all] of [['Tab', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], ['Shift+Tab', [9, 8, 7, 6, 5, 4, 3, 2, 1]]] as const) for (const n of all) { await p.keyboard.press(key); expect(await p.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.textContent)).toBe(`Day ${n}`); await seen(`Day ${n}`); }
+  // 手機上按只露一半的那一顆，按完整顆看得到
+  await size(p, [390, 844]); await tab(p, '行程'); await from(p, '.map-days', 60); await row.evaluate(e => { e.scrollLeft = 0; }); expect(await whole(row, 'Day 4')).toBe(false); await row.getByRole('button', { name: 'Day 4', exact: true }).click({ position: { x: 12, y: 22 } }); await expect(on).toHaveText('Day 4'); await seen('Day 4'); expect(errors).toEqual([]); await c.close();
 });
 test('用鍵盤走一遍行程頁：停在哪裡都看得到，不會被「地圖」、別的圖釘蓋住，框也是完整的；上面那排只露一半的會整個捲出來', async ({ browser }) => {
   const { c, p, errors } = await device(browser, HOME, { width: 320, height: 568 }); await open(p); await tab(p, '行程'); const go = (name: string) => p.locator('.jump').getByRole('button', { name, exact: true }).click();

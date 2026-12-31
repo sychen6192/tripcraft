@@ -33,5 +33,16 @@ export const PAN = `(function () {
   document.addEventListener('click', function (e) { rest(!box.contains(e.target)); });
   new IntersectionObserver(function (x) { if (!x[x.length - 1].isIntersecting) rest(true); }).observe(box);
 })();`;
+/** 分享頁、匯出檔天數多的：讀到哪天，地圖上面那排亮著的那一顆自己捲到看得到的地方；用鍵盤走到只露一半的，整顆捲出來。app 裡的是 ui.tsx 的 center、whole */
+export const ROW = `(function () {
+  var row = document.querySelector('.map-days');
+  if (row && window.MutationObserver) new MutationObserver(function () {
+    var b = row.querySelector('[aria-pressed="true"]');
+    if (b) row.scrollLeft = b.offsetLeft - row.offsetLeft - (row.clientWidth - b.offsetWidth) / 2;
+  }).observe(row, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
+  document.addEventListener('focusin', function (e) {
+    try { if (e.target.matches(':focus-visible') && e.target.parentNode.matches('.nav__in, .map-days')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (x) {}
+  });
+})();`;
 /** 分享頁、匯出檔自己是整頁，1rem 要自己設成系統的內文大小。app 裡面是外殼的 styles.css 在管 */
 export const ROOT = 'html { font-size: 106.25%; }\n@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }\n';

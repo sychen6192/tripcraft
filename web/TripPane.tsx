@@ -9,7 +9,7 @@ import { MapSheet } from './MapSheet.tsx';
 import { verdict, type Pop } from './Panels.tsx';
 import { saveFile } from './platform.ts';
 import { TripView, type Section } from './trip-view.ts';
-import { calm, Empty, Icon, land, type Say } from './ui.tsx';
+import { center, Empty, Icon, land, type Say } from './ui.tsx';
 import { useHere } from './useHere.ts';
 
 export type Focus = { sel: string; i: number; at: number };
@@ -43,7 +43,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   useEffect(() => { if (p.focus && p.visible && p.focus.at !== seen.current) { seen.current = p.focus.at; view.current!.flash(p.focus.sel, p.focus.i); } }, [p.focus, p.visible, trip]);
   // 讀到哪一塊，上面那排就亮哪個，並且捲到看得見的地方
   const wait = useRef(0), follow = () => { wait.current ||= requestAnimationFrame(() => { wait.current = 0; look(); }); };
-  useEffect(() => { const n = nav.current, b = n?.querySelector<HTMLElement>('[aria-current]'); if (n && b) n.scrollTo({ left: b.offsetLeft - n.clientWidth / 2 + b.offsetWidth / 2, behavior: calm() ? 'auto' : 'smooth' }); }, [at]);
+  useEffect(() => center(nav.current, true), [at]);
 
   const placed = !__ARTIFACT__ && has && spots(trip!).length > 0, maps = placed && !p.busy, going = has ? here?.next ?? here?.now : undefined;
   /** 關掉地圖，游標本來會回到打開它的那顆。那顆不見了（轉橫、那一站過了、被旅伴拿掉）就放在正在讀的那一天 */

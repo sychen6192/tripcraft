@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
@@ -46,6 +46,10 @@ export const idle = (p: Page) => expect(p.locator('.wait')).toHaveCount(0, { tim
 
 export const trip = sample();
 export const days = trip.days.map(({ date, ...d }: any) => d);
+/** 十天的行程，那三天輪著用 */
+export const ten = { ...trip, title: '台南 10 天 9 夜', days: Array.from({ length: 10 }, (_, i) => structuredClone(days[i % 3])) };
+/** 橫著捲的那一排裡，這一顆是不是整顆露出來。兩邊淡出去的那一截不算看得到 */
+export const whole = (row: Locator, name: string) => row.locator('a,button').filter({ hasText: new RegExp(`^${name}$`) }).evaluate(n => { const a = n.getBoundingClientRect(), r = n.parentElement!.getBoundingClientRect(); return a.left >= r.left + 9 && a.right <= r.right - 31; });
 export const ops = (...o: object[]) => '<trip-ops>\n' + o.map(x => JSON.stringify(x)).join('\n') + '\n</trip-ops>';
 
 export const HOME = 'http://127.0.0.1:8899/'; let n = 0;

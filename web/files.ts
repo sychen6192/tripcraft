@@ -7,12 +7,12 @@ import contract from '../skill/references/page-contract.md?raw';
 import guide from '../skill/references/research-guide.md?raw';
 import okinawa from '../skill/samples/okinawa-4d3n.trip.json';
 import tainan from '../skill/samples/tainan-3d2n.trip.json';
-import { PAN } from '../shared/look.ts';
+import { PAN, ROW } from '../shared/look.ts';
 import type { Trip } from '../shared/trip.ts';
 
 export { contract, guide, look, template };
 /** 匯出檔內聯的腳本，前兩段跟 skill 的 build.js 接法一樣 */
-export const script = [mapJs, pageJs, PAN].join('\n');
+export const script = [mapJs, pageJs, PAN, ROW].join('\n');
 export const skillVersion = version.split(' ')[0];
 const sample = (trip: unknown, note: string) => ({ title: (trip as Trip).title!, note, trip: trip as Trip });
 export const samples: { title: string; note: string; trip: Trip }[] = [

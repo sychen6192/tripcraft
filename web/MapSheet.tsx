@@ -6,6 +6,7 @@ import type { Trip } from '../shared/trip.ts';
 import { Route } from './Route.tsx';
 import { Sheet } from './Sheet.tsx';
 import { drawMap, dressed, layersOf, openPin, pinOf } from './trip-view.ts';
+import { center } from './ui.tsx';
 
 /** 行程改過之後的同一個地方。第幾天、第幾站都可能變了，只改名字、或只校正位置的也還是它；去兩次的先找同一天的，同一天去兩次就找同一個時間、離原本最近的那一站 */
 const same = (all: Point[], p?: Point) => { const like = (x: Point) => (x.name === p!.name ? 2 : 0) + (x.lat === p!.lat && x.lng === p!.lng ? 2 : 0) + (x.day === p!.day ? 1 : 0) + (x.time && x.time === p!.time ? .5 : 0) - Math.abs(x.slot - p!.slot) / 100; return p && all.filter(x => like(x) > 1).sort((a, b) => like(b) - like(a))[0]; };
@@ -31,7 +32,7 @@ export function MapSheet({ trip, day, pin, onGo, onClose }: { trip: Trip; day: n
   }, [JSON.stringify(points), again]);
   // 載太久要講，不然會以為這張就是地圖；沒有網路的，連上了自己再載一次
   useEffect(() => { if (live) return; const t = setTimeout(() => setSlow(true), 3000); if (live === false) window.addEventListener('online', retry); return () => { clearTimeout(t); window.removeEventListener('online', retry); }; }, [live]);
-  useLayoutEffect(() => { const b = strip.current!, x = b.querySelector<HTMLElement>('[aria-pressed=true]')!; b.scrollLeft = x.offsetLeft - (b.clientWidth - x.offsetWidth) / 2; }, [at]);
+  useLayoutEffect(() => center(strip.current), [at]);
   return <Sheet title="地圖" onClose={onClose} tall>
     <div className="days" ref={strip} role="group" aria-label="看哪一天">{[0, ...days].map(d => <button key={d} type="button" aria-pressed={d === at} onClick={() => { setWant(d); map.current?.showDay(d); }}>{d ? `第 ${d} 天` : '全部'}</button>)}</div>
     <div className="chart" data-live={live ? '' : undefined}><Route trip={trip} day={at || undefined} nums="all" next={asked && `${asked.day}-${asked.slot}`} /><div ref={host} /><p className="hint" role="status">{live === false ? '地圖載不到，先看路線' : !live && slow ? '地圖還在載，先看路線' : ''}</p></div>

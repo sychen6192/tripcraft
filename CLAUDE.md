@@ -39,6 +39,7 @@
 ## 容易踩到的
 
 - `web/trip-view.ts` 把樣板放進 shadow root，再給 `page.js` 一個只看得到行程頁的 `document`、`window`，讓它以為自己是整頁。它新用到什麼瀏覽器功能，這裡的假物件就要補。給它的 `Date` 也是假的，見下面「旅途中」那一條。
+- 焦點在行程頁裡面從一個換到下一個，外面的 `focusin` 聽不到（兩邊都在 shadow root 裡，事件不會出來）。掛在 `document` 上的，行程頁也要用的話，`trip-view.ts` 要自己再掛一次，`ui.tsx` 的 `whole` 就是。
 - 行程頁裡面按下去的，React 不知道是「按」（`window.event` 在 shadow root 裡是空的），`setState` 會晚一格才畫。接著就要放游標、量位置的，用 `flushSync` 包起來，`TripPane.tsx` 的 `onGo` 就是：面板還沒收，游標先過去，收的時候又被它搬回來。
 - 路線圖（`web/Route.tsx`）兩種部署都有，不要讓它用到地圖套件。每天的顏色由 `shared/look.ts` 的 `dayInk` 從 `look.css` 的字裡讀，那幾個變數要維持 `light-dark(#…, #…)` 的寫法；`test/look.test.ts` 會對，也會算它畫在每種底色上看不看得清楚。
 - 地圖一律用 `trip-view.ts` 的 `drawMap` 畫，不要直接叫 `engine.initTravelMap`：中文的說明、打開哪一站就把它的號碼浮上來、關掉小視窗後游標回到那一站，框變了重新擺好，都在那裡。Leaflet 自己聽的是視窗（`trackResize`），關掉了：地圖藏著的時候視窗變了，它量到 0，再出現就擺歪。手機上頁面裡那張不接單指（`TripView` 的 `grip`），分享頁和匯出檔的是 `shared/look.ts` 的 `PAN`，接在 skill 的程式後面；兩邊都要用真的觸控事件測（`helpers.ts` 的 `swipe`），`mouse.wheel` 測不出來。小視窗的叉叉也是 `#` 開頭的連結（`#close`），接「行程說明」的時候不要連它一起接。
@@ -104,6 +105,7 @@
 - 面板要先放游標、再開始滑（`Sheet.tsx`）。iPhone 看游標進去那一刻那一格在哪，決定整頁往上推多少；邊滑邊放會推過頭，標題和那一格都不見。這裡沒有真的 iPhone，測試用 `helpers.ts` 的 `iphone` 假裝它的鍵盤和日期欄位。
 - 面板的 `useEffect` 不要直接回傳瀏覽器函式的結果（例如 `scrollIntoView`，新的 Chrome 會回一個 Promise），React 會把它當成收尾的函式來呼叫，整頁就壞了。
 - 圖示和分享封面由 `scripts/icons.ts` 產生，改完跑 `npm run icons`，產出的檔案一起 commit。
+- CI 那台的字型比較寬（DejaVu、文泉驛），字寬一變，哪一顆剛好露一半就不一樣。這裡過、CI 沒過的，先用它的字型跑一次再說：做一份 `fonts.conf` 把 Inter 擋掉，測試前面加 `FONTCONFIG_FILE=…`。
 - `scripts/install.sh` 靠 systemd 和 Docker，本機多半測不到；CI 的 `install` 會真的裝、更新、公開分享頁、移除一次，只有 Tailscale 是假的（`test/fake-tailscale`）。
 
 ## 改完要跑

@@ -60,6 +60,10 @@ export const main = () => document.querySelector<HTMLElement>(matchMedia('(point
 export const covered = () => { const v = window.visualViewport, h = v && v.scale < 1.05 ? innerHeight - v.height : 0; return h > 120 ? h : 0; };
 /** 系統設了減少動態 */
 export const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+/** 橫著捲的那幾排（跳到哪一天、地圖看哪一天）：亮著的那一顆放到中間 */
+export const center = (row: HTMLElement | null, glide = false) => { const x = row?.querySelector('[aria-current],[aria-pressed=true]'); if (!row || !x) return; const a = x.getBoundingClientRect(), r = row.getBoundingClientRect(); row.scrollTo({ left: row.scrollLeft + a.left - r.left - (r.width - a.width) / 2, behavior: glide && !calm() ? 'smooth' : 'auto' }); };
+/** 用鍵盤走到只露一半的那一顆，瀏覽器不會自己捲，這裡補上。聽的是 focusin；行程頁在 shadow root 裡，焦點在裡面換，外面聽不到，那邊自己掛一次 */
+export const whole = (e: Event) => { const n = e.composedPath()[0], row = n instanceof HTMLElement && n.matches('button:focus-visible') ? n.parentElement : null; if (row && row.scrollWidth > row.clientWidth + 1) (n as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
 /** 跟 styles.css 的 --quick、--glide 同一組，給程式自己動的東西用 */
 export const QUICK = { duration: 200, easing: 'cubic-bezier(.32,.72,0,1)' } as const;
 /** 手上輕輕震一下：拿起來、換了一格、記好了。Android 才有，網頁叫不動 iPhone 的；減少動態的人也不震 */

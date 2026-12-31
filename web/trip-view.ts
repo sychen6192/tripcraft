@@ -7,6 +7,7 @@ import { due, todayISO, wants, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
 import { keeper, LINE } from './keep.ts';
 import { ls, PAGE_KEY, stow } from './store.ts';
+import { center, whole } from './ui.tsx';
 
 export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; /** 沒排完，可以接著排。按了接著排；不排了，就這幾天 */ rest: boolean; onRest(): void; onEnough(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
@@ -112,6 +113,8 @@ export class TripView {
       if (to[0] === '#') { e.preventDefault(); this.show(to); }
       else if (a?.classList.contains('btn--hero')) { e.preventDefault(); this.onIcs?.(); }
     });
+    // 地圖上面那排：讀到哪天就亮哪天，天數多的，亮著的那一顆要自己捲到看得到的地方
+    this.root.addEventListener('focusin', whole); new MutationObserver(all => { if (all.some(m => (m.target as Element).matches('.map-days [aria-pressed=true]'))) center(this.q('.map-days'), true); }).observe(this.root, { subtree: true, attributeFilter: ['aria-pressed'] });
   }
   private q<T extends Element = HTMLElement>(s: string) { return this.root.querySelector<T>(s); }
   private qa(s: string) { return [...this.root.querySelectorAll<HTMLElement>(s)]; }
@@ -172,7 +175,7 @@ export class TripView {
   private mark(el: HTMLElement) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 
   render(t: Trip, o: ViewOpts) {
-    const body = this.q('.body')!, scroller = this.host.parentElement!, top = scroller.getBoundingClientRect().top, on = this.root.activeElement, row = !!on?.closest('.left'), own = on?.closest('[id]:not(#days)')?.id, says = (n: Element) => n.getAttribute('aria-label') ?? n.textContent;
+    const body = this.q('.body')!, scroller = this.host.parentElement!, top = scroller.getBoundingClientRect().top, on = this.root.activeElement, row = !!on?.closest('.left'), own = on?.closest('[id]:not(#days)')?.id, says = (n: Element) => n.getAttribute('aria-label') ?? n.textContent, days = this.q('.map-days')?.scrollLeft;
     // 記住正在看哪一天，上方長出新區塊時畫面才不會跳
     const at = this.qa('.day').map((d, i) => [i, d.getBoundingClientRect().top - top]).filter(([, y]) => y < 200).at(-1);
     this.host.dataset.theme = t.theme || engine.pickTheme(t.title); this.onIcs = o.onIcs; this.trip = t; this.stop();
@@ -202,7 +205,7 @@ export class TripView {
       this.pins(engine.collectPoints(t), o); const full = make('button', 'full', '', () => o.onMap(this.day)); full.setAttribute('aria-label', '打開大張地圖'); full.setAttribute('aria-haspopup', 'dialog'); full.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"/></svg>';
       this.q('.map-wrap')?.prepend(full); this.q('.map-sketch')?.addEventListener('click', () => { if (touch()) o.onMap(this.day); }); // 圖磚還沒載到、載不到的，點示意圖也一樣
     }
-    this.chose = false; this.q('.map-days')?.addEventListener('click', () => { this.chose = true; }); this.script(t, o);
+    const strip = this.q('.map-days'); if (strip && days) strip.scrollLeft = days; this.chose = false; strip?.addEventListener('click', () => { this.chose = true; }); this.script(t, o);
     if (at) { const d = this.qa('.day')[at[0]]; if (d) scroller.scrollTop += d.getBoundingClientRect().top - top - at[1]; }
     // 整頁換過了，游標要回到原來那一顆。那顆按完就不見的（「真的有」「就排 6 天」），放在它那一塊、或正在讀的那一天
     if (on) { const box = row ? this.q('.left') : own ? this.root.getElementById(own) : null, to = (box?.matches('input') ? box : null) ?? [...(box ?? body).querySelectorAll<HTMLElement>('a,button')].find(n => says(n) === says(on)) ?? box ?? this.qa('.day')[at?.[0] ?? 0]; if (to && !to.matches('a,button,input')) to.tabIndex = -1; to?.focus({ preventScroll: true }); }

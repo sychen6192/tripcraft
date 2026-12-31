@@ -96,8 +96,10 @@ small, .fine { font-size: 14px; }
 @media (pointer: coarse) and (max-width: 1023px) { .is-rest #map { touch-action: pan-x pan-y; } }
 /* 深色時底圖也要暗，不然路線跟它一樣亮，看不清楚：明暗反過來，色相再轉回來，水還是藍的。看不懂 light-dark() 的整頁都是淺色，就不要動 */
 @supports (color: light-dark(#fff, #000)) { @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.1) contrast(.82) saturate(.75); } } }
-/* 四邊留一點，停上去的框才不會被切掉 */
-.map-days { margin: -5px -5px 5px; padding: 5px; }
+/* 四邊留一點，停上去的框才不會被切掉。左邊多伸出去 16，捲過去的在那裡淡掉，不會被硬切一刀；第一顆還在原來的地方 */
+.map-days { --fade: linear-gradient(90deg, transparent, #000 10px calc(100% - 32px), transparent); margin: -5px -5px 5px -16px; padding: 5px 5px 5px 16px; -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+/* 鍵盤走到哪一顆，那一顆整顆捲出來，不要停在淡掉的地方 */
+.nav__in a, .map-days button { scroll-margin-inline: 16px 36px; }
 .map-days button { min-height: 44px; border: 0; background: var(--bg-card); font-weight: 600; }
 .map-days button[data-day="0"][aria-pressed="true"] { background: var(--text); color: var(--bg); }
 

@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { again, ask, cards, device, fresh, HOME, idle, mail, plan, quiet, setDate, signIn, signUp, stored, swipe, tab, trip } from './helpers.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { again, ask, cards, device, fresh, HOME, idle, mail, plan, quiet, setDate, signIn, signUp, stored, swipe, tab, ten, trip, whole } from './helpers.ts';
 
 const share = (p: Page) => p.getByRole('button', { name: '分享', exact: true }).click();
 
@@ -56,6 +56,12 @@ test('分享頁只准跑自己的程式：地圖套件照樣載得進來，混�
   await g.goto(url); await expect(cards(g)).toHaveCount(9); await expect(g.locator('.stop').first()).toContainText('window.bad=1'); await g.locator('.stop').first().scrollIntoViewIfNeeded(); await expect(g.locator('.photo')).toBeHidden(); await g.locator('.map-wrap').scrollIntoViewIfNeeded(); await expect(g.locator('.leaflet-marker-icon')).toHaveCount(9); expect(got.sort()).toEqual(['/leaflet/dist/leaflet.css', '/leaflet/dist/leaflet.js']); expect(errors).toEqual([]);
   // 就算真的塞進了頁面，瀏覽器也不跑
   expect(await g.evaluate(() => { const s = document.createElement('script'); s.textContent = 'window.bad=1'; document.head.append(s); document.body.insertAdjacentHTML('beforeend', '<img src="x" onerror="window.bad=1"><a href="javascript:window.bad=1" id="js">a</a>'); return new Promise(ok => setTimeout(() => ok((window as unknown as { bad?: number }).bad ?? 0), 400)); })).toBe(0); await a.c.close(); await c.close();
+});
+test('分享頁天數多的：讀到哪天，地圖上面那排亮著的那一顆都看得到；用鍵盤走，上面那排和這排每一顆都整顆捲出來', async ({ browser }) => {
+  const a = await device(browser); await signUp(a.p, '小明'); const url = await link(a.p, ten); await a.c.close(); const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1180, height: 820 } }), g = await c.newPage(), errors = await quiet(g); await library(g); await g.goto(url); const [top, row] = ['.nav__in', '.map-days'].map(s => g.locator(s)), on = row.locator('[aria-pressed=true]');
+  for (const n of [8, 10, 2]) { await g.locator(`#day-${n}`).evaluate(e => { document.documentElement.style.scrollBehavior = 'auto'; e.scrollIntoView({ block: 'start' }); }); await expect(on).toHaveText(`Day ${n}`); await expect.poll(() => whole(row, `Day ${n}`), `Day ${n}`).toBe(true); }
+  const walk = async (box: Locator, sel: string) => { const names = (await box.locator(sel).allTextContents()).map(x => x.trim()); await box.locator(sel).first().focus(); for (const name of names.slice(1)) { await g.keyboard.press('Tab'); await expect(box.locator(sel).filter({ hasText: new RegExp(`^${name}$`) })).toBeFocused(); await expect.poll(() => whole(box, name), name).toBe(true); } return names.length; };
+  expect(await walk(row, 'button')).toBe(11); await g.setViewportSize({ width: 700, height: 820 }); expect(await walk(top, 'a')).toBeGreaterThan(12); expect(errors).toEqual([]); await c.close();
 });
 test('手機看分享頁往下滑，手指落在地圖上也滑得過去；先點一下地圖，單指才是拖地圖，捲走就還回去。平板分成兩欄，旁邊那張直接拖', async ({ browser }) => {
   const a = await device(browser); await signUp(a.p, '小明'); const url = await link(a.p, trip); await a.c.close();
