@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent as Drag } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent as Drag, type RefObject } from 'react';
 import { addSlot, dayLabel, editSlot, fitDay, moveSlot, removeSlot, span, timeText } from '../shared/edit.ts';
 import { LONG, SHORT } from '../shared/fit.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
+import { useFlow } from './flow.ts';
+import { drawable, Route } from './Route.tsx';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Icon, land, Pick, PickWhen, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Icon, land, Pick, PickWhen, tap, wrong, type Say } from './ui.tsx';
 
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
 const long = (m: number) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`);
@@ -19,23 +21,22 @@ function useIds(names: string[], day: number): number[] {
   w.day = day; w.list = names.map((name, i) => ({ name, id: ids[i] })); return ids;
 }
 /** 拖著一列走，其他列讓位；放手才算數 */
-function useSort(done: (from: number, to: number) => void) {
-  const ul = useRef<HTMLUListElement>(null);
+function useSort(ul: RefObject<HTMLUListElement | null>, flow: ReturnType<typeof useFlow>, done: (from: number, to: number) => void) {
   const grab = (e: Drag<HTMLElement>, i: number) => {
     if (e.button) return; e.preventDefault(); const grip = e.currentTarget, rows = [...ul.current!.querySelectorAll<HTMLElement>('li.row')], row = rows[i], box = ul.current!.closest('.sheet')!, y0 = e.clientY, s0 = box.scrollTop;
-    const at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top, mid: b.top + b.height / 2, h: b.height }; }); let to = i, y = y0; grip.setPointerCapture(e.pointerId); row.classList.add('lift');
+    const at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top, mid: b.top + b.height / 2, h: b.height }; }); let to = i, y = y0; grip.setPointerCapture(e.pointerId); row.classList.add('lift'); tap();
     const draw = () => {
-      const dy = y - y0 + box.scrollTop - s0, mid = at[i].mid + dy; to = i; at.forEach((r, k) => { if (k < i && mid < r.mid) to = Math.min(to, k); if (k > i && mid > r.mid) to = Math.max(to, k); });
+      const dy = y - y0 + box.scrollTop - s0, mid = at[i].mid + dy, was = to; to = i; at.forEach((r, k) => { if (k < i && mid < r.mid) to = Math.min(to, k); if (k > i && mid > r.mid) to = Math.max(to, k); }); if (to !== was) tap(4);
       const step = i + 1 < at.length ? at[i + 1].top - at[i].top : i ? at[i].top - at[i - 1].top : 0;
       rows.forEach((r, k) => { r.style.transform = k === i ? `translateY(${dy}px)` : k > i && k <= to ? `translateY(${-step}px)` : k < i && k >= to ? `translateY(${step}px)` : ''; });
     };
     // 拖到邊邊時自己捲
     const roll = setInterval(() => { const b = box.getBoundingClientRect(), d = y < b.top + 70 ? -8 : y > b.bottom - 70 ? 8 : 0; if (d) { box.scrollTop += d; draw(); } }, 16);
     const move = (v: PointerEvent) => { y = v.clientY; draw(); };
-    const end = (v: PointerEvent) => { clearInterval(roll); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); row.classList.remove('lift'); rows.forEach(r => (r.style.transform = '')); if (v.type === 'pointerup' && to !== i) done(i, to); };
+    const end = (v: PointerEvent) => { clearInterval(roll); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); flow.hold(); row.classList.remove('lift'); rows.forEach(r => (r.style.transform = '')); if (v.type === 'pointerup' && to !== i) done(i, to); requestAnimationFrame(flow.settle); };
     grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
   };
-  return { ul, grab };
+  return grab;
 }
 
 export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的時候面板可能關掉又重開了，查回來要照現在的改，不是當時的 */ now(): Trip | null; n: number; busy: boolean; canUndo: boolean; onDay(n: number): void; /** saw 是他動手的時候看到的 */ onOps(ops: Op[], saw?: Trip): Trip | null; onUndo(): void; onClose(): void; toast: Say }) {
@@ -51,13 +52,14 @@ export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的
   };
   const act = (ops: Op[], days = [n]) => { if (!ops.length) return; void real(p.onOps(ops, trip), days); };
   const move = (i: number, to: number) => { if (to < 0 || to >= day.slots.length) return; act(moveSlot(trip, n, i, to)); setSay(`「${day.slots[i].name}」移到第 ${to + 1} 站`); };
-  const { ul, grab } = useSort(move);
+  const ul = useRef<HTMLUListElement>(null), flow = useFlow(() => ul.current?.parentElement, '.stops>li,.stops~.add', n), grab = useSort(ul, flow, move);
   // 天數多的時候，選到的那天可能在右邊看不到的地方。只動這一排，面板不要跟著捲
   useLayoutEffect(() => { const b = strip.current, x = b?.querySelector('[aria-pressed=true]'); if (!b || !x) return; const a = x.getBoundingClientRect(), r = b.getBoundingClientRect(); if (a.left < r.left || a.right > r.right) b.scrollLeft += a.left - r.left - (r.width - a.width) / 2; }, [n]);
   if (!day) return null;
-  return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} side={<button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo}>復原</button>}>
+  return <Sheet title={dayLabel(trip, n)} onClose={p.onClose} tall side={<button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo}>復原</button>}>
     <div className="days" ref={strip} role="group" aria-label="換一天">{trip.days.map((_, i) => <button key={i} type="button" aria-pressed={i + 1 === n} onClick={() => { setOpen(null); p.onDay(i + 1); }}>第 {i + 1} 天</button>)}</div>
     {p.busy && <p className="lead">AI 正在改，等它寫完</p>}
+    {drawable(trip, n) && <div className="lay"><Route trip={trip} day={n} nums="day" /></div>}
     <ul className="stops" ref={ul} inert={p.busy}>{day.slots.map((s, i) => { const t = span(s), k = ids[i]; return <li key={k} className="row">
       {i > 0 && s.transport?.mode && <p className="leg">{s.transport.mode}{s.transport.duration ? `，${s.transport.duration}` : ''}</p>}
       <div className="card">

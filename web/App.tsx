@@ -199,13 +199,14 @@ function slide(how: 'push' | 'pop', go: () => void) {
 }
 
 /** 跟系統的標題列、分頁列一樣的小動作：內容捲到底下去了才露出那條線；手機打字時鍵盤會跳出來，分頁列收起來。
-    打完晚一點再放回來：按「送出」時輸入框先失去焦點，分頁列馬上出現的話，手指放開會按到它 */
+    打完晚一點再放回來：按「送出」時輸入框先失去焦點，分頁列馬上出現的話，手指放開會按到它。
+    橫著捲的那幾排（跳到哪一天、選第幾天），用鍵盤走到只露一半的那一顆，瀏覽器不會自己捲，這裡補上 */
 function chrome() {
   const el = document.documentElement, /* 面板裡的不算，分頁列本來就被它蓋住 */ typing = (n: EventTarget | null) => n instanceof HTMLElement && n.matches('textarea,input:not([type=checkbox],[type=date],[type=time],[type=file])') && !n.closest('dialog'); let t = 0;
-  const down = (e: Event) => { const n = e.target; if (n instanceof HTMLElement && n.classList.contains('scroll-y')) n.toggleAttribute('data-down', n.scrollTop > 0); }, on = (e: Event) => { if (!typing(e.target) || !matchMedia('(pointer:coarse)').matches) return; clearTimeout(t); el.dataset.typing = ''; }, off = () => { clearTimeout(t); t = window.setTimeout(() => { if (!typing(document.activeElement)) delete el.dataset.typing; }, 180); };
+  const down = (e: Event) => { const n = e.target; if (n instanceof HTMLElement && n.classList.contains('scroll-y')) n.toggleAttribute('data-down', n.scrollTop > 0); }, on = (e: Event) => { if (!typing(e.target) || !matchMedia('(pointer:coarse)').matches) return; clearTimeout(t); el.dataset.typing = ''; }, whole = (e: Event) => { const n = e.composedPath()[0], b = n instanceof HTMLElement && n.matches('button:focus-visible') ? n.parentElement : null; if (b && b.scrollWidth > b.clientWidth + 1) (n as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, off = () => { clearTimeout(t); t = window.setTimeout(() => { if (!typing(document.activeElement)) delete el.dataset.typing; }, 180); };
   const press = () => {}; // iPhone 的 Safari 要有人在聽 touchstart，按下去的樣子（:active）才會出現
-  document.addEventListener('scroll', down, { capture: true, passive: true }); document.addEventListener('focusin', on); document.addEventListener('focusout', off); document.addEventListener('touchstart', press, { passive: true });
-  return () => { document.removeEventListener('scroll', down, { capture: true }); document.removeEventListener('focusin', on); document.removeEventListener('focusout', off); document.removeEventListener('touchstart', press); };
+  document.addEventListener('scroll', down, { capture: true, passive: true }); document.addEventListener('focusin', on); document.addEventListener('focusin', whole); document.addEventListener('focusout', off); document.addEventListener('touchstart', press, { passive: true });
+  return () => { document.removeEventListener('scroll', down, { capture: true }); document.removeEventListener('focusin', on); document.removeEventListener('focusin', whole); document.removeEventListener('focusout', off); document.removeEventListener('touchstart', press); };
 }
 
 /** 放在最上層，面板開著的時候也看得到。能復原的留久一點。唸給讀螢幕的軟體聽的是畫面上另外一份一直都在的，這裡不要再唸一次 */

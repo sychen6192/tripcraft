@@ -10,6 +10,13 @@ export function withFallback(css: string): string {
 /** 系統字調大時跟著變大（--more 在 look.css，沒調就是 0）。圓圈裡、地圖上的號碼不動，會爆出來 */
 const FIXED = /\.(no|stop__no|side__ico|map-pin|map-scale|route-pin|leaflet-(bar|control))(?![a-z])/;
 export const bigger = (css: string) => css.replace(/([^{};]+)\{([^{}]*)\}/g, (all, sel: string, body: string) => (FIXED.test(sel) ? all : `${sel}{${body.replace(/font-size:\s*([\d.]+px|clamp\([^)]*\))/g, 'font-size: calc($1 + var(--more, 0px))').replace(/font:\s*400 (\d+px)\//, 'font: 400 calc($1 + var(--more, 0px))/')}}`));
+const inks = new Map<string, Record<string, string>>();
+/** 第幾天是什麼顏色，從 look.css 讀，才不會有兩份要對。前面那個只有淺色的，給看不懂 light-dark() 的舊瀏覽器 */
+export function dayInk(css: string, theme: string, day: number): [light: string, both: string] {
+  let all = inks.get(theme); const read = (sel: string) => Object.fromEntries([...(css.split(sel + ' {')[1]?.split('}')[0] ?? '').matchAll(/(--[\w-]+):\s*([^;]+)/g)].map(m => [m[1], m[2]]));
+  if (!all) inks.set(theme, (all = { ...read('html[data-theme]'), ...read(`html[data-theme="${theme}"]`) }));
+  const both = all[/--\w+/.exec(all[`--d${((day - 1) % 7) + 1}`])![0]]; return [/#\w+/.exec(both)![0], both];
+}
 /** 接在 skill 樣板自己的樣式後面 */
 export function dress(template: string, look: string): string {
   if (!template.includes('</style>\n</head>')) throw new Error('skill 的樣板改了，look.ts 要跟著改：找不到樣式的結尾');

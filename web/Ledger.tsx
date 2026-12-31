@@ -7,16 +7,19 @@ import { fillRates, myId, newCard, pull, put, rateFor, setRate, useBook } from '
 import { saveFile } from './platform.ts';
 import { Sheet } from './Sheet.tsx';
 import { AddWho, Spend, toNum } from './Spend.tsx';
+import { useFlow } from './flow.ts';
 import { useSwipe } from './swipe.ts';
 import { Face } from './Account.tsx';
-import { Bad, Icon, Toggle, wrong, type Say } from './ui.tsx';
+import { Bad, Empty, Icon, Toggle, useRise, wrong, type Say } from './ui.tsx';
 
 /** 上面那幾格的大數字 */
-const Sum = ({ n }: { n: number }) => { const s = cash(n); return <b style={{ '--n': s.length } as CSSProperties}>{s}</b>; };
+const Sum = ({ n }: { n: number }) => { const s = cash(n), rise = useRise(); return <b key={s} ref={rise} style={{ '--n': s.length } as CSSProperties}>{s}</b>; };
+/** 一條橫的，滿的是 1。長度變了會滑過去 */
+const Bar = ({ v }: { v: number }) => <i style={{ '--v': Math.min(1, v) } as CSSProperties} />;
 /** 手動加的名字；有帳號的人用的是帳號的代號 */
 const byHand = (w: Who) => w.id.startsWith('p_');
 export function Ledger(p: { id: string; trip: Trip; on: boolean; canSave: boolean; toast: Say }) {
-  const rows = useBook(p.id), my = useCloud().me, me = myId(p.id), [edit, setEdit] = useState<Cost | 'new' | null>(null), [open, setOpen] = useState<{ cap: true } | { who: Who } | { cur: string } | { paid: Paid } | null>(null), due = useRef<HTMLElement>(null), swipe = useSwipe<HTMLDivElement>();
+  const rows = useBook(p.id), my = useCloud().me, me = myId(p.id), [edit, setEdit] = useState<Cost | 'new' | null>(null), [open, setOpen] = useState<{ cap: true } | { who: Who } | { cur: string } | { paid: Paid } | null>(null), due = useRef<HTMLElement>(null), swipe = useSwipe<HTMLDivElement>(), box = useRef<HTMLDivElement>(null); useFlow(() => box.current, '.led>*,.day-c li', p.id);
   useEffect(() => { if (p.on) void pull(p.id).then(() => fillRates(p.id)); }, [p.id, p.on, me]);
   const crew = people(rows, me), group = crew.length > 1, sum = sumUp(rows, me), t = todayISO(), cap = capOf(rows, me), left = cap === null ? 0 : cap - sum.spent, name = (id: string) => nameOf(rows, id, me);
   const moves = group ? settle(balances(rows)) : [], net = moves.reduce((n, m) => n + (m.to === me ? m.amt : m.from === me ? -m.amt : 0), 0);
@@ -28,20 +31,20 @@ export function Ledger(p: { id: string; trip: Trip; on: boolean; canSave: boolea
   /** 刪掉一筆。反悔就把原本那張放回去 */
   const drop = (r: Cost | Paid) => { put(p.id, { id: r.id, gone: true }); p.toast(r.k === 'cost' ? `刪掉「${r.name}」了` : '刪掉這筆還錢了', () => put(p.id, r)); };
 
-  return <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><div className="scroll-y"><div className="led" ref={swipe}>
+  return <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><div className="scroll-y" ref={box}><div className="led" ref={swipe}>
     <div className="sums">
-      <button type="button" onClick={() => setOpen({ cap: true })}><small>你花了</small><Sum n={sum.spent} />{cap !== null ? <><i className={left < 0 ? 'meter over' : 'meter'}><i style={{ width: `${Math.min(100, (sum.spent / cap) * 100)}%` }} /></i><small>{left < 0 ? `超過 ${cash(-left)}` : `還剩 ${cash(left)}`}</small><small>預算 {cash(cap)}</small></> : <small className="go-set">設預算</small>}</button>
+      <button type="button" onClick={() => setOpen({ cap: true })}><small>你花了</small><Sum n={sum.spent} />{cap !== null ? <><i className={left < 0 ? 'meter over' : 'meter'}><Bar v={sum.spent / cap} /></i><small>{left < 0 ? `超過 ${cash(-left)}` : `還剩 ${cash(left)}`}</small><small>預算 {cash(cap)}</small></> : <small className="go-set">設預算</small>}</button>
       {group ? <button type="button" onClick={() => due.current?.scrollIntoView({ block: 'center' })}><small>{net < 0 ? '你要給別人' : '別人要給你'}</small><Sum n={Math.abs(net)} /><small className={moves.length && net ? 'go-set' : ''}>{moves.length ? net ? '看怎麼結清' : '你的都結清了' : '現在誰都不欠誰'}</small></button>
         : <div><small>今天</small><Sum n={sumUp(rows, me, { from: t, to: t }).spent} /><small>{days.get(t)?.length ? `${days.get(t)!.length} 筆` : '還沒有花費'}</small></div>}
     </div>
     {twin && <div className="ask"><p>「{twin.real.name}」加入了，跟你手動加的那個是同一個人嗎？</p><div className="two"><button type="button" className="btn" onClick={() => merge(twin.w, twin.real)}>是同一個人</button><button type="button" className="btn" onClick={() => put(p.id, { ...twin.w, name: twin.w.name + '（另一位）' })}>不是</button></div></div>}
     {sum.blank > 0 && <p className="hint">有 {sum.blank} 筆還沒有匯率，沒算進去</p>}
-    {!days.size && <p className="none">在對話裡說「晚餐 1200 我付」也能記。</p>}
+    {!days.size && <div className="none"><Empty icon="money" title="還沒記過帳">在對話裡說「晚餐 1200 我付」也能記。</Empty></div>}
     {[...days].sort(([a], [b]) => (a < b ? 1 : -1)).map(([d, list]) => <section key={d} className="day-c"><h2><span>{whenText(p.trip, d)}</span><span>{cash(sumUp(rows, me, { from: d, to: d }).spent)}</span></h2><ul className="rows">{list.sort((a, b) => b.at - a.at).map(r => <li key={r.id}><div className="slide">{r.k === 'cost'
       ? <button type="button" className="open" onClick={() => setEdit(r)}><span className="cat" data-k={r.cat}><Icon n={r.cat} /></span><span className="t"><b>{r.name}</b><small>{group ? r.mine ? <><Icon n="lock" />自己的，只有你看得到</> : howSplit(rows, r, me) : r.name !== CATS[r.cat] && CATS[r.cat]}</small></span><span className="v"><b>{cash(r.amt, r.cur)}</b>{r.cur !== BASE && <small>{r.rate === null ? '還沒有匯率' : cash(inBase(r)!)}</small>}</span></button>
       : <button type="button" className="open" onClick={() => setOpen({ paid: r })}><span className="cat" data-k="paid"><Icon n="to" /></span><span className="t"><b>{name(r.from)}給{name(r.to)}</b><small>還錢</small></span><span className="v"><b>{cash(r.amt)}</b></span></button>}</div><button className="wipe" type="button" tabIndex={-1} aria-hidden="true" onClick={() => drop(r)}>刪除</button></li>)}</ul></section>)}
     {group && days.size > 0 && <section ref={due}><h2>結清</h2>{moves.length ? <ul className="rows moves">{moves.map(m => <li key={m.from + m.to}><span>{name(m.from)}<Icon n="to" />{name(m.to)}</span><b>{cash(m.amt)}</b><button type="button" className="btn" onClick={() => paid(m)}>給了</button></li>)}</ul> : <p className="hint">現在誰都不欠誰。</p>}</section>}
-    {sum.cats.length > 1 && <section><h2>你花在哪</h2><ul className="rows bars">{sum.cats.map(([k, v]) => <li key={k} data-k={k}><span>{CATS[k]}</span><i><i style={{ width: `${(v / sum.cats[0][1]) * 100}%` }} /></i><b>{cash(v)}</b></li>)}</ul></section>}
+    {sum.cats.length > 1 && <section><h2>你花在哪</h2><ul className="rows bars">{sum.cats.map(([k, v]) => <li key={k} data-k={k}><span>{CATS[k]}</span><i><Bar v={v / sum.cats[0][1]} /></i><b>{cash(v)}</b></li>)}</ul></section>}
     <section><h2>一起分帳的人</h2><ul className="rows crew">{crew.map(w => <li key={w.id}>{w.id === me ? <span className="open">{my ? <Face who={my} bare /> : <span className="face"><Icon n="user" /></span>}<span className="t">你</span></span> : <button type="button" className="open" onClick={() => setOpen({ who: w })}><Face who={w} bare /><span className="t">{w.name}</span>{w.out && <span className="soon">不分了</span>}<Icon n="next" /></button>}</li>)}<li><AddWho label="加人" rows={rows} onAdd={w => put(p.id, w)} /></li></ul></section>
     {curs.length > 0 && <section><h2>匯率</h2><ul className="rows rates">{curs.map(c => { const r = rateRow(rows, c); return <li key={c}><span>{r ? `${cash(1, c)} = NT$${rateText(r.rate)}` : `${cash(1, c)} 還沒有匯率`}<small>{r ? r.own ? '你填的' : `${+r.date.slice(5, 7)}/${+r.date.slice(8)} 的參考匯率` : ''}</small></span><button type="button" className="link" onClick={() => setOpen({ cur: c })}>{r ? '改' : '填匯率'}</button></li>; })}</ul></section>}
     {p.canSave && costs(rows).length > 0 && <div className="rows"><button type="button" className="open do" onClick={() => void csv()}><span className="t">匯出成表格</span><Icon n="down" /></button></div>}

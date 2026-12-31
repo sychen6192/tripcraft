@@ -16,6 +16,11 @@ export type Spec = string | [Spec] | { [key: string]: Spec };
 /** day 從 1 起算、slot 是當天第幾個（從 0）、n 是全程編號 */
 export interface Point { lat: number; lng: number; name: string; time: string; day: number; slot: number; n: number; mode: string; query: string }
 
+/** Leaflet 的圖層。每一站的 alt 是「號碼. 名稱」 */
+export interface Layer { options?: { alt?: string }; openPopup?(): void; isPopupOpen?(): boolean; setZIndexOffset?(n: number): void; getElement?(): HTMLElement | undefined }
+/** 畫好的地圖 */
+export interface TravelMap { map: { remove(): void; eachLayer(f: (l: Layer) => void): void; on(name: string, f: () => void): void }; /** 只看第幾天，0 是全部 */ showDay(d: number): void }
+
 export const engine = {
   /** 行程頁的內文，加上它用到的圖示。型別不對的欄位不畫 */
   pageBody: (t: Trip): string => { const html = render.renderBody(schema.checkShape(t).clean); return icons.sprite(html) + html; },
@@ -38,13 +43,19 @@ export const engine = {
   parseStart: parse.parseStart as (time: unknown) => number | null,
   /** 起訖都有寫才有值，分鐘 */
   parseTimeRanges: parse.parseTimeRanges as (time: unknown) => [number, number][],
+  /** 只寫了開始的，當作一個小時 */
+  parseRange: parse.parseRange as (time: unknown) => [number, number] | null,
+  /** 一天裡每一站的起訖。過了半夜的接著往上加，凌晨一點是 1500 */
+  dayRanges: parse.dayRanges as (slots: { time?: string }[]) => ([number, number] | null)[],
   parseDurationMinutes: parse.parseDurationMinutes as (s: unknown) => number | null,
 
   /** 「步行」「計程車」這些字是哪一種；看不出來是空字串 */
   travelModeOf: map.travelModeOf as (mode: unknown) => '' | 'walking' | 'driving' | 'bicycling' | 'transit',
   collectPoints: map.collectPoints as (t: Trip) => Point[],
+  /** 從現在的位置導航過去，手機有裝地圖就開地圖 */
+  navLink: map.buildNavLink as (lat: number, lng: number, name: string) => string,
   /** 整串點都在同一個時區才推得出來，不然是空字串 */
   inferTimezone: map.inferTimezone as (p: { lat: number; lng: number }[]) => string,
   pickBaseLayers: map.pickBaseLayers as (p: Point[]) => object[],
-  initTravelMap: map.initTravelMap as (el: HTMLElement, p: Point[], o: object) => { map: { remove(): void }; showDay(d: number): void },
+  initTravelMap: map.initTravelMap as (el: HTMLElement, p: Point[], o: object) => TravelMap,
 };

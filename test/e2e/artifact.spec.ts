@@ -46,7 +46,7 @@ test('改行程：衝突自動修，畫面捲到改過的那天', async ({ page 
   await page.locator('.home .open').first().click(); await expect(page.locator('.log')).toContainText('（針對第 2 天）舊的對話'); await tab(page, '對話'); // 第一版的存檔格式也要讀得進來
   const bad = structuredClone(days[1]); bad.slots[0].closedDays = '週六休';
   await script(page, { text: '換好了。' + ops({ set: 'day', n: 2, value: bad }) }, { text: '那間週六公休，改回來了。' + ops({ set: 'day', n: 2, value: days[1] }) });
-  await ask(page, '換一間'); await idle(page); await expect(page.locator('.log')).toContainText('改回來了'); expect((await calls(page))[1].last).toContain('公休');
+  await ask(page, '換一間'); await idle(page); await expect(page.locator('.log')).toContainText('改回來了'); expect((await calls(page))[1].last).toContain('公休'); await expect(page.locator('.pic')).toHaveCount(1); await expect(page.locator('.log .bot').last().locator('.pic .no')).toHaveText(['1', '2', '3']); // 只改一天，就只畫那一天的路線
   await tab(page, '行程'); await expect(page.locator('.day.flash')).toContainText('Day 2'); await expect(page.locator('.day').nth(1)).toBeInViewport();
 });
 test('出錯可以重試、可以停止、惡意內容不會執行', async ({ page }) => {

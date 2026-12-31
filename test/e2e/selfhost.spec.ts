@@ -51,7 +51,7 @@ test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', as
   const html = await grab('下載網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html');
   expect((await grab('下載行事曆')).suggestedFilename()).toBe('台南 3 天 2 夜.ics');
   await page.keyboard.press('Escape'); await setDate(page, '2027-03-15'); await expect(page.locator('.act.err')).toContainText('衝突');
-  await again(page); await expect(page.locator('.home .open', { hasText: '2027/03/15' })).toBeVisible();
+  await again(page); await expect(page.locator('.home .open', { hasText: /3\/15（一）/ })).toBeVisible();
   await page.locator('#file').setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: readFileSync(await html.path()) }); await expect(cards(page)).toHaveCount(9);
   await fresh(page); await expect(page.locator('#list .open')).toHaveCount(2); await erase(page); await expect(page.locator('.toast')).toContainText('刪掉「台南 3 天 2 夜」了'); await expect(page.locator('#list .open')).toHaveCount(1);
 });

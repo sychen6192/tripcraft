@@ -1,10 +1,11 @@
-import { createContext, Fragment, useEffect, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createContext, Fragment, useCallback, useEffect, useRef, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 
 const PATHS = {
   back: 'm15 5-7 7 7 7', next: 'm9 5 7 7-7 7', write: 'M12 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-5M18.1 3.9a1.5 1.5 0 0 1 2.1 2.1l-8 8-3 .9.9-3z', plus: 'M12 5v14M5 12h14', send: 'M12 19V5M6 11l6-6 6 6', down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   globe: 'M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0', x: 'M6 6l12 12M18 6 6 18',
   food: 'M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 12.5V21M17 21V3c-2 1-3 3.5-3 6.5V13h3', ride: 'M7 4h10a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2M5 11h14M9 14.5v.01M15 14.5v.01M8.5 18 7 21M15.5 18l1.5 3', stay: 'M3 19V6M3 15h18v4M21 15v-2a4 4 0 0 0-4-4h-6v6M7 12a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 7 12', fun: 'M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4zM14.5 6.5v2M14.5 11v2M14.5 15.5v2', shop: 'M6 8h12l1 12H5zM9 8V7a3 3 0 0 1 6 0v1', other: 'M5 12h.01M12 12h.01M19 12h.01', lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3', to: 'M4 12h15M13 6l6 6-6 6',
   check: 'M5 12.5 10 17l9-10', warn: 'M12 4 2.8 19.5h18.4zM12 10v4.5M12 17v.2', cal: 'M6 6h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2M4 11h16M8 3.5V8M16 3.5V8', stop: 'M8 8h8v8H8z', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 20.5c0-4 3.5-6 7.5-6s7.5 2 7.5 6', people: 'M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 19.5c0-3.5 3-5 6.5-5s6.5 1.5 6.5 5M16 4.8a3.4 3.4 0 0 1 0 6.4M18 14.9c2.2.7 3.5 2.2 3.5 4.6', file: 'M13.5 3.5H7A1.8 1.8 0 0 0 5.2 5.3v13.4A1.8 1.8 0 0 0 7 20.5h10a1.8 1.8 0 0 0 1.8-1.8V8.8zM13.5 3.5v5.3h5.3', grip: 'M4.5 8.5h15M4.5 12h15M4.5 15.5h15', updown: 'm7 9.5 5-5 5 5M7 14.5l5 5 5-5', more: 'm6 9.5 6 6 6-6', find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13M15.3 15.3 20 20', info: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17M12 11v5.5M12 7.8v.01',
+  pin: 'M12 21c-3.7-3.4-6.5-7.2-6.5-11a6.5 6.5 0 0 1 13 0c0 3.8-2.8 7.6-6.5 11zM12 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8',
   chat: 'M12 4.2c-4.9 0-8.8 3.2-8.8 7.2 0 2.3 1.2 4.3 3.1 5.6-.1 1-.6 2-1.4 2.8 1.7-.1 3.2-.7 4.4-1.6.9.2 1.8.3 2.7.3 4.9 0 8.8-3.2 8.8-7.1S16.9 4.2 12 4.2z', trip: 'M5.7 8.3h12.6a2.2 2.2 0 0 1 2.2 2.2v6.8a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2v-6.8a2.2 2.2 0 0 1 2.2-2.2z', money: 'M5.6 5.6h12.8a2.4 2.4 0 0 1 2.4 2.4v8a2.4 2.4 0 0 1-2.4 2.4H5.6A2.4 2.4 0 0 1 3.2 16V8a2.4 2.4 0 0 1 2.4-2.4z', share: 'M12 15V4M8 7.5l4-4 4 4M6 11H5v9h14v-9h-1', link: 'M9 15 15 9M10 6l1-1a4.2 4.2 0 0 1 6 6l-1 1M14 18l-1 1a4.2 4.2 0 0 1-6-6l1-1',
 };
 export const Icon = ({ n }: { n: keyof typeof PATHS }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[n]} fill={n === 'stop' ? 'currentColor' : undefined} strokeWidth={n === 'other' ? 3.2 : undefined} /></svg>;
@@ -28,6 +29,8 @@ export function PickWhen({ label, text, ...rest }: { label: ReactNode; /** 右�
 export function Toggle({ label, ...rest }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return <label className="fr"><span>{label}</span><input type="checkbox" role="switch" className="sw" {...{ switch: '' }} {...rest} /></label>;
 }
+/** 兩三個選一個，底下那塊白的會滑過去。at 是選到第幾個，還沒選是 -1 */
+export const Half = ({ at, children, ...rest }: { at: number; children: ReactNode[] } & HTMLAttributes<HTMLDivElement>) => <div className="half" data-on={at < 0 ? undefined : ''} style={{ '--n': children.length, '--i': Math.max(at, 0) } as CSSProperties} {...rest}>{children}</div>;
 if ('switch' in HTMLInputElement.prototype) document.documentElement.dataset.switch = '';
 /** 還沒有東西的時候放在中間的那一塊 */
 export const Empty = ({ icon, title, children }: { icon: keyof typeof LINES; title: string; children?: ReactNode }) => <div className="empty"><TabIcon n={icon} on={false} /><h2>{title}</h2>{children && <p>{children}</p>}</div>;
@@ -54,6 +57,15 @@ export const main = () => document.querySelector<HTMLElement>(matchMedia('(point
 export const covered = () => { const v = window.visualViewport, h = v && v.scale < 1.05 ? innerHeight - v.height : 0; return h > 120 ? h : 0; };
 /** 系統設了減少動態 */
 export const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+/** 跟 styles.css 的 --quick、--glide 同一組，給程式自己動的東西用 */
+export const QUICK = { duration: 200, easing: 'cubic-bezier(.32,.72,0,1)' } as const;
+/** 手上輕輕震一下：拿起來、換了一格、記好了。Android 才有，網頁叫不動 iPhone 的；減少動態的人也不震 */
+export const tap = (ms = 8) => { if (navigator.userActivation?.hasBeenActive && !calm()) navigator.vibrate?.(ms); };
+/** 新進來的東西從底下一點點浮上來。掛在 ref 上：這一塊剛打開時本來就有的不動，後來才多的才動 */
+export function useRise() {
+  const live = useRef(false); useEffect(() => { live.current = true; }, []);
+  return useCallback((e: HTMLElement | null) => { if (e && live.current && !calm()) e.animate({ opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, QUICK); }, []);
+}
 
 function inline(s: string): ReactNode[] {
   const out: ReactNode[] = []; let last = 0;

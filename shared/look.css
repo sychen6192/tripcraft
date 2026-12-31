@@ -6,6 +6,7 @@ html[data-theme] {
   color-scheme: light dark;
   --bg: light-dark(#f2f2f7, #000000); --bg-card: light-dark(#ffffff, #1c1c1e); --text: light-dark(#000000, #ffffff); --text-dim: light-dark(#6c6c70, #98989f);
   --border: light-dark(#c6c6c8, #38383a); --rail: light-dark(#d8d8dc, #38383a); --fill: light-dark(#eeeef0, #2c2c2e); --edge: light-dark(#86868b, #7c7c80);
+  --lift: light-dark(#ffffff, #2c2c2e); /* 浮在地圖上的：小視窗、放大縮小。深色時要比地圖亮一階，不然看不出邊 */
   --accent: light-dark(#0062eb, #409cff); --accent-ink: light-dark(#ffffff, #000000); --accent-soft: light-dark(#eeeef0, #2c2c2e);
   --ok: light-dark(#1d7a34, #30db5b); --ok-soft: light-dark(#e8f4eb, #16331e); --warn: light-dark(#b84a00, #ffb340); --warn-soft: light-dark(#fdf1e7, #3a2a12);
   --hero: light-dark(#f2f2f7, #000000); --hero-ink: light-dark(#000000, #ffffff); --day-ink: light-dark(#ffffff, #000000);
@@ -39,6 +40,8 @@ small, .fine { font-size: 14px; }
 
 /* 按鈕：灰底加主色的字，不描邊 */
 .btn { max-width: 100%; min-height: 44px; border: 0; background: var(--fill); color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+/* 一站好幾顆，最常按的是導航：只有第一顆用主色，其他的退後一步 */
+.links .btn ~ .btn { color: var(--text); }
 .btn--hero { margin-top: 20px; background: var(--bg-card); color: var(--accent); }
 @media (hover: hover) { .btn:hover { filter: brightness(.94); } }
 .badge, .pill { border-radius: 8px; font-weight: 600; }
@@ -87,16 +90,21 @@ small, .fine { font-size: 14px; }
 .disclaimer { margin-top: 16px; padding: 0 2px; background: none; font-size: 14px; }
 
 /* 地圖 */
-.map-wrap { border: 0; } .map-note { display: none; }
-@media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: brightness(.78) saturate(.85); } }
+.map-wrap { border: 0; container-type: inline-size; } .map-note { display: none; }
+/* 深色時底圖也要暗，不然路線跟它一樣亮，看不清楚：明暗反過來，色相再轉回來，水還是藍的。看不懂 light-dark() 的整頁都是淺色，就不要動 */
+@supports (color: light-dark(#fff, #000)) { @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.1) contrast(.82) saturate(.75); } } }
 .map-days button { min-height: 44px; border: 0; background: var(--bg-card); font-weight: 600; }
 .map-days button[data-day="0"][aria-pressed="true"] { background: var(--text); color: var(--bg); }
 
 #map .leaflet-bar { overflow: hidden; border: 0; border-radius: 12px; box-shadow: 0 1px 6px rgb(0 0 0 / .2); }
-#map .leaflet-bar a { width: 44px; height: 44px; border-color: var(--border); background: var(--bg-card); color: var(--text); font-size: 22px; line-height: 42px; }
+#map .leaflet-bar a { width: 44px; height: 44px; border-color: var(--border); background: var(--lift); color: var(--text); font-size: 22px; line-height: 42px; }
 #map .leaflet-bar a.leaflet-disabled { color: var(--edge); }
-#map .leaflet-popup-content-wrapper { border-radius: 14px; } #map .leaflet-popup-content-wrapper, #map .leaflet-popup-tip { background: var(--bg-card); color: var(--text); box-shadow: 0 4px 18px rgb(0 0 0 / .22); }
-#map .leaflet-popup-content a { color: var(--accent); }
+#map .leaflet-popup-content-wrapper { border-radius: 14px; } #map .leaflet-popup-content-wrapper, #map .leaflet-popup-tip { background: var(--lift); color: var(--text); box-shadow: 0 4px 18px rgb(0 0 0 / .22); }
+/* 小視窗不能比地圖寬，右邊留給「關閉」，站名才不會碰到它。連結中間本來就隔一個全形空白，間距靠它。連結不要換成 inline-flex 之類的：那樣空白有時會跑到下一行最前面，看起來像縮排 */
+#map .leaflet-popup-content { max-width: calc(100cqw - 66px); margin: 13px 34px 13px 20px; line-height: 1.5; } #map .leaflet-popup-content a { padding-block: 10px; margin-right: 4px; color: var(--accent); font-weight: 600; line-height: 40px; text-decoration: none; white-space: nowrap; }
+/* 窄的地圖上，放大縮小剛好在左上角，會蓋住小視窗的站名。打開一站的時候先收起來，關掉就回來 */
+@container (max-width: 560px) { #map:has(.leaflet-popup) .leaflet-control-zoom { visibility: hidden; } }
+#map .leaflet-popup-content a:active { opacity: .5; } #map a.leaflet-popup-close-button { top: 4px; right: 4px; width: 32px; height: 32px; color: var(--text-dim); font-size: 20px; line-height: 32px; }
 #map .leaflet-control-attribution { padding: 3px 8px; border-top-left-radius: 8px; background: var(--bg-card); color: var(--text-dim); font-size: 12px; } #map .leaflet-control-attribution a { color: var(--text-dim); }
 
 /* 每一天：時間軸只留細線，顏色集中在號碼上 */

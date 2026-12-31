@@ -4,7 +4,7 @@ import { calm, covered, Said } from './ui.tsx';
 /** 面板。手機從底下滑上來，往下拉就關；電腦上預設在正中間，corner 的貼在右上角，像從按鈕長出來的。
     上面那排跟系統一樣：要填的表單左邊取消、右邊送出（go），改了就算數的右邊是完成，左邊可以放別的（side）。step 是一步一步走的，只有取消。
     dirty：填到一半，關掉之前先問 */
-export function Sheet(p: { title: string; onClose(): void; children: ReactNode; corner?: boolean; go?: { form: string; label: string }; step?: boolean; side?: ReactNode; dirty?: boolean }) {
+export function Sheet(p: { title: string; onClose(): void; children: ReactNode; corner?: boolean; go?: { form: string; label: string }; step?: boolean; side?: ReactNode; dirty?: boolean; /** 固定拉到最高：裡面換一天、少一站的時候，上面那排不會跟著跳 */ tall?: boolean }) {
   const d = useRef<HTMLDialogElement>(null), said = useContext(Said), [ask, setAsk] = useState(false), latest = useRef(p); latest.current = p;
   // 先離開正在打的那一格：有些欄位是離開時才存
   const shut = useCallback(() => { (document.activeElement as HTMLElement | null)?.blur(); latest.current.onClose(); }, []), want = useCallback(() => (latest.current.dirty ? setAsk(true) : shut()), []);
@@ -12,7 +12,7 @@ export function Sheet(p: { title: string; onClose(): void; children: ReactNode; 
   // 先放游標，再開始滑（data-in）：iPhone 看游標進去那一刻，那一格在哪，來決定整頁要往上推多少。還在螢幕底下就放，會推過頭，標題和那一格都跑到螢幕外面
   useLayoutEffect(() => { const el = d.current!; el.showModal(); (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector('h2'))?.focus(); el.dataset.in = ''; return () => { away(el); el.close(); }; }, []);
   useBoard(d); usePull(d, want);
-  return <dialog className={`sheet${p.corner ? ' corner' : ''}`} ref={d} aria-label={p.title} onCancel={e => { if (e.target === d.current) { e.preventDefault(); want(); } }} onClose={e => e.target === d.current && p.onClose()} onClick={e => e.target === d.current && want()}><div className="in">
+  return <dialog className={`sheet${p.corner ? ' corner' : ''}${p.tall ? ' tall' : ''}`} ref={d} aria-label={p.title} onCancel={e => { if (e.target === d.current) { e.preventDefault(); want(); } }} onClose={e => e.target === d.current && p.onClose()} onClick={e => e.target === d.current && want()}><div className="in">
     <header><span className="l">{p.go || p.step ? <button type="button" onClick={want}>取消</button> : p.side}</span><h2 tabIndex={-1}>{p.title}</h2><span className="r">{p.go ? <button type="submit" form={p.go.form}>{p.go.label}</button> : !p.step && <button type="button" onClick={want}>完成</button>}</span></header>{p.children}
   </div><p className="sr" role="status">{said}</p>{ask && <Drop say="還沒存，要丟掉嗎？" no="繼續填" yes="丟掉" onNo={() => setAsk(false)} onYes={shut} />}</dialog>;
 }
@@ -55,7 +55,7 @@ function useBoard(d: RefObject<HTMLDialogElement | null>) {
 function usePull(d: RefObject<HTMLDialogElement | null>, close: () => void) {
   useEffect(() => {
     const el = d.current!, phone = matchMedia('(max-width:640px)'); let from: { x: number; y: number } | null = null, on = false, y = 0, at = 0, fast = 0;
-    const start = (e: TouchEvent) => { const t = e.target as Element; on = false; from = phone.matches && e.touches.length === 1 && !t.closest('.grip,.drop') && (el.scrollTop <= 0 || t.closest('header')) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; };
+    const start = (e: TouchEvent) => { const t = e.target as Element; on = false; from = phone.matches && e.touches.length === 1 && !t.closest('.grip,.drop,.chart') && (el.scrollTop <= 0 || t.closest('header')) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; };
     const move = (e: TouchEvent) => {
       if (!from) return; const dx = e.touches[0].clientX - from.x, dy = e.touches[0].clientY - from.y; if (!dx && !dy) return;
       if (!on) { if (dy <= 0 || Math.abs(dx) > dy) { from = null; return; } on = true; y = 0; at = e.timeStamp; el.classList.add('pull'); }

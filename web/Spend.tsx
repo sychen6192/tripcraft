@@ -4,7 +4,7 @@ import { BASE, cash, CATS, costs, CUR, curName, curOf, divide, guess, hints, nam
 import { todayISO, validISO, type Trip } from '../shared/trip.ts';
 import { blank, fillRates, newCard, put, rateFor } from './money.ts';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Icon, Pick, PickWhen, Toggle, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Half, Icon, Pick, PickWhen, tap, Toggle, wrong, type Say } from './ui.tsx';
 
 /** 「12,600」「１２６００」都收 */
 export const toNum = (s: string) => { const v = Number(s.normalize('NFKC').replace(/[,\s]/g, '')); return s.trim() && isFinite(v) && v > 0 ? v : 0; };
@@ -39,7 +39,7 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
     if (parts && !mine) { if (left < 0) return no('parts', `加起來多了 ${cash(-left, money)}`); if (left > 0 && empty.length !== 1) return no('parts', `加起來還差 ${cash(left, money)}`); split = Object.fromEntries(to.map(i => [i, empty[0] === i ? left : toNum(parts[i] ?? '')])); }
     if (!validISO(date)) return no('date', '選一個日期');
     const r = money === BASE ? 1 : rate; put(p.id, { k: 'cost', id: c?.id ?? newCard(), name: name.trim() || CATS[kind], amt: n, cur: money, rate: r, date, cat: kind, by: mine ? me : by, to: mine ? [me] : to, ...(split && { parts: split }), ...(mine && { mine: true as const }), at: c?.at ?? Date.now() });
-    if (r === null) void fillRates(p.id); p.toast(c ? '改好了' : '記好了'); p.onClose();
+    if (r === null) void fillRates(p.id); tap(); p.toast(c ? '改好了' : '記好了'); p.onClose();
   };
   // 每個人要出多少，照帳本的算法先算給他看
   const each = !mine && !parts && n && rate ? divide(Math.round(n * rate), to, by) : null, half = (on: boolean, label: string, icon: 'people' | 'lock') => <button type="button" aria-pressed={mine === on} onClick={() => setMine(on)}><Icon n={icon} />{label}</button>;
@@ -55,7 +55,7 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
     </div><Bad id="sp-date" say={say('date')} />
       {list.length > 0 && <div className="chips" role="group" aria-label="從行程帶入">{list.map(h => <button key={h.name} type="button" onClick={() => { setName(h.name); setCat(h.cat); }}>{h.name}</button>)}</div>}</div>
     {!group ? <div><div className="rows"><AddWho label="跟別人一起分" rows={rows} onAdd={add} /></div>{blank(p.id) && <p className="hint">還沒載到一起分帳的人，這筆先記成自己的</p>}</div> : <>
-      <div><div className="half" role="group" aria-label="這筆怎麼算">{half(false, '一起分', 'people')}{half(true, '自己的', 'lock')}</div>{mine && <p className="hint">只有你看得到</p>}</div>
+      <div><Half at={mine ? 1 : 0} role="group" aria-label="這筆怎麼算">{half(false, '一起分', 'people')}{half(true, '自己的', 'lock')}</Half>{mine && <p className="hint">只有你看得到</p>}</div>
       {!mine && <>
         <div className="rows"><Pick label="誰付的" text={nameOf(rows, by, me)} value={by} onChange={e => setBy(e.target.value)}>{crew.map(w => <option key={w.id} value={w.id}>{nameOf(rows, w.id, me)}</option>)}</Pick>
           {to.length > 1 && <Toggle label="每個人不一樣" checked={!!parts} onChange={e => { setParts(e.target.checked ? {} : null); ok(); }} />}</div>

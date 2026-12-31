@@ -19,7 +19,7 @@ import { Panels, verdict, type Pop } from './Panels.tsx';
 import { heed, newId, store, type Rec, type Run } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
-import { calm, Empty, land, main, type Say } from './ui.tsx';
+import { calm, Empty, land, main, tap, type Say } from './ui.tsx';
 
 export type Session = { /** 是哪一次打開的 */ key: string; id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void; /** 還沒得到回答、也還沒有行程可以存的那句話 */ left: string };
 export type Tab = 'chat' | 'trip' | 'money';
@@ -97,7 +97,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       // 中途停止或斷線時伺服器來不及寫摘要，用畫面這邊記到的補上
       const ms = didOf(message) ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts, { type: 'data-did' as const, data: [...touched.current].join('、') }] } : m));
       if (ms !== messages) tell(ms);
-      setDot(true); save(ms);
+      setDot(true); save(ms); if (!isError) tap(12);
     },
   });
   const busy = chat.status === 'submitted' || chat.status === 'streaming', /** 現在不能改 */ held = busy || apart;
@@ -226,7 +226,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     {p.warn}{(apart || other) && <div className="banner">{apart ? '另一個分頁正在請 AI 改行程，等它改完再動' : `${other}正在請 AI 改行程，等他改完再動`}</div>}
     <main className="app" data-mode="work" data-tab={tab}>
       <section className="chat" id="p-chat" role={p.wide ? undefined : 'tabpanel'} aria-label="對話">
-        <Log messages={chat.messages} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(apart ? [] : undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(apart ? [] : unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={() => { if (held || p.locked()) return; begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
+        <Log messages={chat.messages} trip={trip} busy={busy} status={status} lost={lost} growing={growing} error={cut ? '剛才那句沒寫完。' : chat.error && (/[\u4e00-\u9fff]/.test(chat.error.message) ? chat.error.message : '連線斷了，剛才那句沒寫完。')} wide={p.wide} undoable={new Set(apart ? [] : undo.current.keys())} onUndo={doUndo} onSeeTrip={() => see('trip')} unbook={new Set(apart ? [] : unbook.current.keys())} onUnbook={undoBook} onSeeMoney={() => see('money')} onRetry={() => { if (held || p.locked()) return; begin(); asked.current = textOf(chat.messages.findLast(m => m.role === 'user')!); chat.clearError(); void chat.regenerate(); }}
           doubt={trip?.doubt ?? []} onSwap={a => send(`${a.map(x => `「${x}」`).join('')}查不到，換成查得到的地方`)}
           quiz={quiz && !busy ? <AskCard key={quiz.id} qs={askOf(quiz)!} h={form} set={setForm} onGo={() => { if (p.locked()) return; go(form, says(form, form.start ?? propose(form, todayISO()))); land(main); }} /> : null}
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { bigger, dress, withFallback } from '../shared/look.ts';
+import { bigger, dayInk, dress, withFallback } from '../shared/look.ts';
 import { engine } from '../shared/engine.ts';
 
 const read = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
@@ -39,7 +39,29 @@ test('系統字調大：行程頁每個字級都跟著變大，圓圈裡和地�
 });
 test('行程頁的顏色：六種主色、每天的號碼，深淺色都過 WCAG AA', () => {
   const css = read('shared/look.css'), base = colors(css, 'html[data-theme]');
-  for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base); check(c, ['text bg', 'text bg-card', 'text-dim bg', 'text-dim bg-card', 'text fill', 'accent bg', 'accent bg-card', 'accent fill', 'accent-ink accent', 'ok bg', 'warn bg-card', 'warn warn-soft', 'ok ok-soft', ...[1, 2, 3, 4, 5, 6, 7].map(n => `day-ink d${n}`)], 4.5, t + ' '); assert.equal(new Set([1, 2, 3, 4, 5, 6, 7].map(n => c[0]['--d' + n])).size, 7, t + ' 每天的顏色不能重複'); }
+  for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base); check(c, ['text bg', 'text bg-card', 'text-dim bg', 'text-dim bg-card', 'text fill', 'accent bg', 'accent bg-card', 'accent fill', 'accent-ink accent', 'text lift', 'text-dim lift', 'accent lift', 'ok bg', 'warn bg-card', 'warn warn-soft', 'ok ok-soft', ...[1, 2, 3, 4, 5, 6, 7].map(n => `day-ink d${n}`)], 4.5, t + ' '); assert.equal(new Set([1, 2, 3, 4, 5, 6, 7].map(n => c[0]['--d' + n])).size, 7, t + ' 每天的顏色不能重複'); }
+});
+test('路線圖：一天一個顏色，跟行程頁的號碼是同一個；畫在哪種底色上都看得清楚', () => {
+  const css = read('shared/look.css'), shell = read('web/styles.css'), base = colors(css, 'html[data-theme]'), root = colors(shell, ':root'), sheet = colors(shell, '.sheet,.drop', root), tile = colors(shell, 'span.tile').map(c => c['--at']); assert.ok(tile.every(Boolean), '首頁小方塊的底色換了寫法');
+  for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base); for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) { const [light, both] = dayInk(css, t, n), [a, b] = [...both.matchAll(/#\w+/g)].map(m => long(m[0])), k = `--d${((n - 1) % 7) + 1}`; assert.deepEqual([a, b, long(light)], [c[0][k], c[1][k], c[0][k]], `${t} 第 ${n} 天`);
+    for (const [i, ink] of [a, b].entries()) { for (const under of [tile[i], root[i]['--card'], root[i]['--soft'], sheet[i]['--card']]) assert.ok(ratio(ink, over(under, '#ffffff')) >= 3, `${t} 第 ${n} 天畫在 ${under} 上：${ratio(ink, under).toFixed(2)}`); assert.ok(ratio(ink, ['#ffffff', '#000000'][i]) >= 4.5, '站上的號碼'); } } }
+});
+/** 一個顏色過了 CSS 濾鏡之後變成什麼，照規格算 */
+const lens = (h: string, filter: string) => {
+  let v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  for (const [, name, n] of filter.matchAll(/([\w-]+)\(([\d.]+)/g)) {
+    const a = +n, gray = 0.213 * v[0] + 0.715 * v[1] + 0.072 * v[2], tint = (k: number) => (x: number) => gray + k * (x - gray), ways: Record<string, (x: number) => number> = { invert: x => a + x * (1 - 2 * a), brightness: x => x * a, contrast: x => (x - 0.5) * a + 0.5, saturate: tint(a), 'hue-rotate': tint(-1) };
+    assert.ok(ways[name] && (name !== 'hue-rotate' || a === 180), `${name}(${n}) 還不會算`); v = v.map(x => Math.min(1, Math.max(0, ways[name](x))));
+  }
+  return '#' + v.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+};
+test('地圖：深色時底圖也暗下來，每一天的路線、底圖上的路名都看得清楚', () => {
+  const css = read('shared/look.css'), base = colors(css, 'html[data-theme]'), dark = /@supports \(color: light-dark\([^{]+\{ @media \(prefers-color-scheme: dark\) \{ \.leaflet-tile-pane \{ filter: ([^;]+);/.exec(css)![1];
+  // 國土測繪、地理院、OpenStreetMap 的陸地，再來是公園和水
+  for (const under of ['#fbfaf5', '#ffffff', '#f2efe9', '#c8facc', '#aad3df']) for (const [i, land] of [under, lens(under, dark)].entries()) {
+    for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base)[i]; for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.ok(ratio(c['--d' + n], land) >= 3, `${t} 第 ${n} 天的路線在 ${under}${i ? '（深色）' : ''} 上：${ratio(c['--d' + n], land).toFixed(2)}`); }
+    assert.ok(ratio(i ? lens('#222222', dark) : '#222222', land) >= 4.5, `路名在 ${under} 上`);
+  }
 });
 test('去過的那一站不能只是變淡：樣板用半透明，對比只剩 2.4，這裡改成換顏色', () => {
   assert.match(read('skill/assets/template.html'), /\.is-done \.card \{ opacity: 0\.6; \}/, '樣板改了，look.css 那兩條可能用不到了'); assert.match(read('shared/look.css'), /\.is-done \.card \{ opacity: 1; \}\n\.is-done :is\([^)]+\) \{ color: var\(--text-dim\); \}/);

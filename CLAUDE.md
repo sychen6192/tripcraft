@@ -10,7 +10,7 @@
 - **模型不寫 HTML**：模型只給資料。行程頁的版面、內文、行為都是 skill 的原檔（`template.html`、`render.js`、`page.js`），這邊不另外寫一份。
 - **`skill/` 不手改**：它是 [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔，`npm run sync:skill` 會整批蓋掉。要改版面、檢核規則、資料契約，去那個 repo 改完再同步回來；這邊特有的行為包在外面。
 - **不綁模型**：只靠 OpenAI Chat Completions。`text` 模式要一直能用，它是小模型和 artifact 的退路。
-- **兩種部署的差別集中在三個檔**：`web/transport.ts`、`web/platform.ts`，還有只給自架版的 `web/cloud.ts`、`web/follow.ts`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
+- **兩種部署的差別集中在三個檔**：`web/transport.ts`、`web/platform.ts`，還有只給自架版的 `web/cloud.ts`、`web/follow.ts`、`web/MapSheet.tsx`。artifact 版必須是單檔、不載外部圖磚、不打外部網址，`test/e2e/static.ts` 用同樣嚴的 CSP 把關。
 - **同步就是重播 Op**：畫面先套用，`cloud.ts` 的 `Live` 再把 Op 整批送上去；伺服器照到達順序套用、`rev` 加一、廣播。所以 `applyOp` 在兩邊的結果一定要一樣，不能看時間、亂數或瀏覽器狀態。
 - **同一天兩個人都改過，要合在一起**：改一天是「整天換掉」的寫法，所以每一個都帶著 `was`（改之前有哪幾站、這次動了哪幾欄），`shared/merge.ts` 照它只換真的動過的，也靠它認出「第 3 天」現在是第幾天。要送給別人的 Op 從 `trip.ts` 的 `act` 出來，它會補上 `was`，不要自己拼。沒有人同時改的時候，結果必須跟直接換掉一模一樣，`test/merge.test.ts` 用亂數在對。復原是整份換掉，所以帶 `on`（按下去那一刻的 `sum`），別人又改過就不算數。
 - **`/t/<token>` 有連結就能看，其他都不行**：分享頁放在密碼和登入前面，從 `SHARE_URL` 進來的只給這一種頁面。別在 `/t/` 底下放別的東西。那一頁的 CSP 只認得自己那幾段程式的雜湊（`page.ts` 的 `RUNS`），所以裡面的程式要每一份都一樣，會變的寫在 `data-` 裡。
@@ -33,12 +33,16 @@
 - **隱私權頁要跟程式一致**：`server/legal.ts` 照設定產生。多接一個外部服務、多存一種資料，那兩頁就要跟著改，`SINCE` 換成改的那天。用不到的個人資料不要存。
 - **沒有密碼**：登入只靠信裡的連結和數字（`server/ticket.ts`），或 Tailscale、Google、LINE。能不能開帳號在寄信之前就要看好。信裡的連結只能指向 `PUBLIC_URL` 或自己家裡的位址，不能用別人送來的網址。登入連結不是這台要的，先問「用誰登入」（`/api/whose`），不然別人傳一個他自己的連結來，按下去就變成他的帳號。放不了連結的時候，畫面、紀錄和 `doctor` 都要講出來，不要悄悄只寄數字。
 - 介面和文件用繁體中文、台灣用語、全形標點，講人話。提示能不寫就不寫：按鈕看得懂的，旁邊不要再解釋一次。
-- **畫面照 `DESIGN.md`**：它是 ui-ux-pro-max 的 Apple Native Experience 對到這個 app 的做法，要加畫面先看那張對照表，用現成的零件（`.rows`、`.fr`、`Pick`、`PickWhen`、`Toggle`、`Sheet`、`Drop`、`Empty`），不要另外畫一種。顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
+- **畫面照 `DESIGN.md`**：它是 ui-ux-pro-max 的 Apple Native Experience 對到這個 app 的做法，要加畫面先看那張對照表，用現成的零件（`.rows`、`.fr`、`Pick`、`PickWhen`、`Toggle`、`Half`、`Sheet`、`Drop`、`Empty`、`Route`），不要另外畫一種。顏色只用 `web/styles.css` 開頭那幾個變數；行程頁的外觀在 `shared/look.css`，蓋在 skill 的樣板上，不改樣板。
 - **AI 寫的字也要過濾**：進行程的都經過 `shared/words.ts`（簡轉繁、台灣用語、標點、空話），對話開頭和收尾的客套話也在那裡拿掉。寫作的規矩在 `shared/prompt.ts`，兩邊要一致：不准寫的空話只列在 `CLICHE`，兩份提示詞共用，多加一個就要讓 `EMPTY` 抓得到，測試會對。模型改不出來的時候，寧可留著空話，也不要把同一句裡的事實一起刪掉。
 
 ## 容易踩到的
 
 - `web/trip-view.ts` 把樣板放進 shadow root，再給 `page.js` 一個只看得到行程頁的 `document`、`window`，讓它以為自己是整頁。它新用到什麼瀏覽器功能，這裡的假物件就要補。
+- 行程頁裡面按下去的，React 不知道是「按」（`window.event` 在 shadow root 裡是空的），`setState` 會晚一格才畫。接著就要放游標、量位置的，用 `flushSync` 包起來，`TripPane.tsx` 的 `onGo` 就是：面板還沒收，游標先過去，收的時候又被它搬回來。
+- 路線圖（`web/Route.tsx`）兩種部署都有，不要讓它用到地圖套件。每天的顏色由 `shared/look.ts` 的 `dayInk` 從 `look.css` 的字裡讀，那幾個變數要維持 `light-dark(#…, #…)` 的寫法；`test/look.test.ts` 會對，也會算它畫在每種底色上看不看得清楚。
+- 地圖一律用 `trip-view.ts` 的 `drawMap` 畫，不要直接叫 `engine.initTravelMap`：中文的說明、打開哪一站就把它的號碼浮上來、關掉小視窗後游標回到那一站，都在那裡。小視窗的叉叉也是 `#` 開頭的連結（`#close`），接「行程說明」的時候不要連它一起接。
+- 旅途中的「現在在哪、接下來去哪」有兩個地方在算：`shared/today.ts`（首頁、底下那一條）和 skill 的 `page.js`（行程頁裡的「現在」）。看的都是這台裝置的時間，改了要兩邊對一次。
 - `sync:skill` 之後先看 `npm test` 的「skill 的頁面還有這個 app 掛東西的地方」：哪個 class 或字串不見了，`trip-view.ts`、`export.ts` 就要跟著改。再跑 e2e。
 - 引擎只有檢核訊息是給模型看的，畫面上要經過 `plain()` 換成人話。上游加了新訊息，看一下有沒有露出欄位名稱。
 - 改 `ask.ts` 的聽法，在 `test/ask.test.ts` 加一句真的有人會講的話。聽不準就當作沒講、再問一次，聽錯比多問一題麻煩。農曆節日是寫死的表（瀏覽器算的會差一天），只到 2036 年。
@@ -85,6 +89,7 @@
 - 真的 `<select>` 是透明地蓋在整列上（`Pick`），旁邊看到的字是另外寫的。加新的選單用 `Pick`，不要自己放一個 `<select>`；日期、時間用 `PickWhen`，不要自己放 `<input type="date">`，iPhone 會把它撐到螢幕外面。
 - 台灣人多半在 LINE 裡點連結，會開在 LINE 自己的瀏覽器：Google 不讓人在裡面登入，存在裡面的行程，換到 Safari、Chrome 也看不到。所以會進到 app 的連結（邀請、分享頁的「複製一份」）都帶著 `platform.ts` 的 `OUTSIDE`，LINE 看到就改用外面的瀏覽器打開；`inside` 認得出現在是不是在別的 App 裡。多一種會進 app 的連結，也要帶。
 - 往左滑的那一列（`swipe.ts`）認的是 `li:has(>.wipe)`，會動的內容要包在 `.slide` 裡。
+- 清單多一列、少一列用 `web/flow.ts` 的 `useFlow` 滑過去。它在 render 的時候量舊位置，畫好再量新的，所以每一列的 `key` 要認得出是同一個東西；換一天、換一份是整批換掉，`of` 要跟著換。滑的那一下清單先不裁（`data-flow`），會動的列、區塊要自己帶底色，不然字會疊在一起。
 - 「自己排」打開的時候，後面的行程頁先不重畫（`TripPane` 的 `under`）。二十天的行程整頁重畫，慢的手機要一秒多。
 - 面板要先放游標、再開始滑（`Sheet.tsx`）。iPhone 看游標進去那一刻那一格在哪，決定整頁往上推多少；邊滑邊放會推過頭，標題和那一格都不見。這裡沒有真的 iPhone，測試用 `helpers.ts` 的 `iphone` 假裝它的鍵盤和日期欄位。
 - 面板的 `useEffect` 不要直接回傳瀏覽器函式的結果（例如 `scrollIntoView`，新的 Chrome 會回一個 Promise），React 會把它當成收尾的函式來呼叫，整頁就壞了。
