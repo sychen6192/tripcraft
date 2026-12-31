@@ -25,7 +25,7 @@ const EXTRA = `
 .nav,.skip,.foot{display:none}
 .hero,.wrap{padding-left:var(--pl);padding-right:var(--pr)}.hero{padding-top:22px}.wrap{padding-bottom:88px}
 .day,.sec,.stop,.map-box{scroll-margin-top:12px}
-@container trip (min-width:${WIDE}px){.wrap{max-width:1240px;padding-bottom:48px;column-gap:28px}.hero__in{max-width:1208px}.trip{grid-template-columns:minmax(0,640px) minmax(320px,1fr);gap:28px}.map-box{top:16px;display:flex;flex-direction:column;height:max(150px,calc(var(--see) - 32px))}.map-days{flex:none}.map-wrap{flex:1;height:auto;min-height:0}}
+@container trip (min-width:${WIDE}px){.wrap{max-width:1240px;padding-bottom:48px;column-gap:28px}.hero__in{max-width:1208px}.trip{grid-template-columns:minmax(0,1.3fr) minmax(320px,1fr);gap:28px}.map-box{top:16px;display:flex;flex-direction:column;height:max(150px,calc(var(--see) - 32px))}.map-days{flex:none}.map-wrap{flex:1;height:auto;min-height:0}}
 /* 手機上頁面裡這張只是看個大概，放大縮小在大的那張上面。打開一站的時候讓開，不要蓋住站名 */
 :host([data-peek]) .map-box .leaflet-control-zoom,.full{display:none}@media screen{:host([data-peek]) .full{display:grid}}
 .full{position:absolute;z-index:1001;top:10px;right:10px;width:44px;height:44px;place-items:center;border-radius:12px;background:var(--lift);color:var(--text);box-shadow:0 1px 6px rgb(0 0 0 / .2)}.full:active{opacity:.55}.full svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -40,7 +40,7 @@ button.stop__no{padding:0;cursor:pointer;line-height:1}button.stop__no::after{co
 .ed{min-height:44px;padding:4px 15px;border-radius:999px;background:var(--bg-card);color:var(--text);font-size:15px;font-weight:600;line-height:1.3}.links .ed{background:var(--fill)}
 @media (hover:hover){.ed:hover{filter:brightness(.94)}}.ed:active,.btn:active{opacity:.55}
 .day__date{flex-grow:1}.eds{order:1;display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.eds .day__route{padding:4px 15px;border-radius:999px;background:var(--bg-card);color:var(--text)}.day__progress{margin-left:0}
-.trip__days{container:days/inline-size}@container days (min-width:560px){.eds{order:0;margin-top:0}}
+.trip__days{container:days/inline-size}@container days (min-width:540px){.eds{order:0;margin-top:0}}
 .flash{border-radius:var(--radius);animation:flash 1.8s ease-out}
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
