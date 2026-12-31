@@ -131,18 +131,22 @@ const erasing = new Map<string, Promise<unknown>>();
 /** 刪雲端的那份。先記著再刪：登入過期了、連不上、刪到一半頁面被關掉，他下次連上會接著刪 */
 function wipe(id: string): Promise<void> {
   const who = owner(); undead(id, who); ls.set(GONE, JSON.stringify([...gone(), [id, who]])); if (!state.me) return Promise.resolve();
-  const run = api('trips/' + id, 'DELETE', undefined, true).catch(e => { if (e.status !== 404) throw e; }).then(() => undead(id, who)), end = run.catch(() => {}).then(() => { if (erasing.get(id) === end) erasing.delete(id); nudge(); }); erasing.set(id, end); return run;
+  const run = api('trips/' + id, 'DELETE', undefined, true).catch(e => { if (e.status !== 404) throw e; }).then(() => undead(id, who)), end = run.then(() => true, () => false).then(ok => { if (erasing.get(id) === end) erasing.delete(id); nudge(ok); }); erasing.set(id, end); return run;
 }
 hooks.erase = id => { if (owner()) void wipe(id).catch(() => {}); };
-let pulling: { still: () => boolean; run: Promise<number> } | null = null, retry = 0; /** 主機說不行的，再送也一樣 */ const refused = new Set<string>();
+let pulling: { still: () => boolean; run: Promise<number>; /** 對到一半又有人叫：剛連上、剛切回來。這一次是之前就出發的，不算 */ more?: boolean } | null = null, retry = 0, when = 0; /** 主機說不行的，再送也一樣 */ const refused = new Set<string>();
 /** 開著的，和在背後寫到一半的。它們的修改由 Live 自己送 */
 const held = (id: string) => [...Live.on].some(l => l.id === id); hooks.held = id => [...Live.on].some(l => l.id === id && l.rev);
 /** 還有沒送上去的：離線時改的、剛好碰到主機壞掉的。正在寫的由收的那個分頁送 */
 const behind = () => !!state.me && (dead().length > 0 || store.all().some(r => !held(r.id) && !r.run && (r.rev ? !!r.pending?.length || !!r.owe : !!r.trip?.days.length && !refused.has(r.id))));
-/** 還沒送的、沒對成的，過一會兒自己再試，不用等他切走再切回來。沒網路的話，連上的時候本來就會對一次 */
-const due = () => behind() || (!!state.me && state.missed), nudge = () => { clearTimeout(retry); if (navigator.onLine && due()) retry = window.setTimeout(() => { if (due()) void pull().catch(() => {}); }, state.full ? 60_000 : 20_000); };
-/** 回傳這次新傳上去幾份。換人了要重新對，不能等前一個人的 */
-export function pull(): Promise<number> { if (pulling?.still()) return pulling.run; const same = still(), end = (missed: boolean) => { if (same() && state.missed !== missed) set({ missed }); }, now: typeof pulling = (pulling = { still: same, run: sync().then(n => { end(false); return n; }, e => { end(true); throw e; }).finally(() => { if (pulling === now) pulling = null; nudge(); }) }); return now.run; }
+/** 還沒送的、沒對成的，過一會兒自己再試，不用等他切走再切回來。沒網路的話，連上的時候本來就會對一次。
+ *  soon：刪掉一份、有空間了，或剛才那次是有空間之前就出發的，馬上再試，不要讓他等 */
+const due = () => behind() || (!!state.me && state.missed), nudge = (soon = false) => {
+  const at = Date.now() + (soon ? 300 : state.full ? 60_000 : 20_000); if (retry && !soon && when <= at && navigator.onLine && due()) return; // 已經排了更早的
+  clearTimeout(retry); retry = 0; if (navigator.onLine && due()) { when = at; retry = window.setTimeout(() => { retry = 0; if (due()) void pull().catch(() => {}); }, at - Date.now()); }
+};
+/** 回傳這次新傳上去幾份。換人了要重新對，不能等前一個人的。inner 是對的時候自己叫的，不用再來一次 */
+export function pull(inner = false): Promise<number> { if (pulling?.still()) { if (!inner) pulling.more = true; return pulling.run; } const same = still(), end = (missed: boolean) => { if (same() && state.missed !== missed) set({ missed }); }, now: typeof pulling = (pulling = { still: same, run: sync().then(n => { end(false); return n; }, e => { end(true); throw e; }).finally(() => { if (pulling === now) pulling = null; nudge(now!.more); }) }); return now.run; }
 /** 很多份的話，主機分幾次給。got 是前面幾次拿到的：這台沒有收下的也算，不然會一直拿到同一批。moved 是主機換過資料庫（從備份還原），這次對雲端才發現的 */
 async function sync(got: Record<string, readonly [number, number]> = {}, turns = 25, moved = false): Promise<number> {
   if (!state.me) return 0; const mine = store.all(), same = still(), on = <T,>(x: Promise<T>) => x.finally(() => { if (!same()) throw new Failed('', 0); }), /** 這次的先放著，做下一件。沒連上就都不用試了 */ skip = (e: Failed) => { if (e.status === 0) throw e; };
@@ -318,7 +322,7 @@ export class Live {
     } catch (e) { this.lost(e); if (!hopeless(e) && !this.over) { clearTimeout(this.later); this.later = window.setTimeout(this.wake, again(e) * 3); } }
   }
   private keep(write = true) { const r = store.get(this.id); if (r && !this.old && !(this.over && held(this.id))) /* 關掉之後才到的回應，不要蓋掉重新打開的那一個 */ store[write ? 'put' : 'hold']({ ...r, trip: this.now, rev: this.rev || r.rev, pending: [...this.pending], took: recent(this.known) }); }
-  private lost(e: unknown) { if (forgot(e) && store.get(this.id)) void pull().catch(() => {}); else if (e instanceof Failed && (e.status === 404 || e.status === 403)) this.end(); }
+  private lost(e: unknown) { if (forgot(e) && store.get(this.id)) void pull(true).catch(() => {}); else if (e instanceof Failed && (e.status === 404 || e.status === 403)) this.end(); }
   /** 跟剛才不一樣才換。一樣也換的話，慢的手機整頁白畫一次，復原也會白白作廢 */
   private show(was: string, by = '') { const t = this.now; if (!this.over && t && flat(t) !== was) this.on.trip(t, by); }
   /** 這幾個主機收了：算進 base，從還沒送的拿掉。x 有整份的話直接換成那一份 */

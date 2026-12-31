@@ -1,6 +1,6 @@
 // 修改不會不見：雲端存不下、回應掉在路上、離線改了很多、登入在別台被登出、還沒存上去就登出
 import { expect, test, type Page } from '@playwright/test';
-import { again, cards, cloud, days, device, done, edit, fresh, HOME, mail, quiet, ready, stored, tab, tardy } from './helpers.ts';
+import { again, cards, cloud, days, device, done, edit, erase, fresh, HOME, idle, mail, plan, quiet, ready, stored, tab, tardy } from './helpers.ts';
 
 const online = (p: Page) => p.evaluate(() => dispatchEvent(new Event('online')));
 /** 直接改這台存著的那份，假裝是上次關掉時的樣子 */
@@ -10,6 +10,12 @@ test('雲端存滿了：原因一直掛著，修改留在這台；有空間了�
   const { c, p, errors } = await ready(browser), say = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。'; await p.route('**/api/trips/*/ops', r => r.fulfill({ status: 413, json: { error: say } }));
   await edit(p, '赤崁樓'); await expect(p.locator('.banner')).toHaveText(say); await expect(p.getByRole('alert')).toHaveText(say); await expect(cards(p)).toHaveCount(8); await again(p); await p.locator('.home .open', { hasText: '台南' }).first().click(); await tab(p, '行程'); await expect(cards(p)).toHaveCount(8); await expect(p.locator('.banner')).toHaveText(say); await fresh(p); await expect(p.locator('.home .banner, .chat > .banner')).toHaveText(say);
   expect((await cloud(p)).days[0].slots).toHaveLength(3); await p.unroute('**/api/trips/*/ops'); await online(p); await expect(p.locator('.banner')).toHaveCount(0); await stored(p); expect((await cloud(p)).days[0].slots).toHaveLength(2); expect(errors.filter(e => !/413/.test(e))).toEqual([]); await c.close();
+});
+test('雲端存滿了，照著說的刪掉一份：剩下的當場就存上去。正在對的時候才有空間、又連上一次，也不用再等一分鐘', async ({ browser }) => {
+  const { c, p } = await ready(browser), say = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。', banner = p.locator('.banner'), first = () => p.locator('#list .open').first().click(); let full = true, asked = 0, go = () => {}; const wait = new Promise<void>(ok => { go = ok; });
+  await fresh(p); await plan(p); await idle(p); await tab(p, '行程'); await stored(p); await p.route('**/api/trips/*/ops', r => (full ? r.fulfill({ status: 413, json: { error: say } }) : r.continue())); await p.route('**/api/trips/*', async r => { if (r.request().method() === 'DELETE') full = false; await r.fallback(); });
+  await edit(p, '赤崁樓'); await expect(banner).toHaveText(say); await fresh(p); await p.route('**/api/trips/sync', async r => { asked++; await wait; await r.continue(); }); await online(p); await expect.poll(() => asked).toBe(1); full = false; await online(p); go(); await expect(banner).toHaveCount(0); await stored(p);
+  full = true; await first(); await tab(p, '行程'); await edit(p, '林百貨'); await expect(banner).toHaveText(say); await fresh(p); await erase(p, 1); await p.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }); /* 人走開就真的刪 */ await stored(p); await expect(banner).toHaveCount(0); expect((await cloud(p)).days[0].slots).toHaveLength(1); await c.close();
 });
 test('送到了、回應掉在路上，又改了別的：兩個都存上去，一個也沒重複', async ({ browser }) => {
   const { c, p } = await ready(browser), keys: string[][] = []; let lost = 0; await p.route('**/api/trips/*/ops', async r => { keys.push(r.request().postDataJSON().ops.map((o: { k: string }) => o.k)); if (lost++) return r.continue(); await r.fetch(); await r.abort(); });
