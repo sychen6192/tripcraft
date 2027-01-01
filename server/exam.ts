@@ -53,7 +53,7 @@ export async function seek(q: Ask, t: Trip, places: Places, known: Known = {}): 
   // 查過的先擺好位置，才知道沒查過的在哪一帶；查過、不知道在哪的就先拿掉
   const days = t.days.map(d => ({ ...d, slots: d.slots.filter(s => !on(s.name) || had[s.name!].at).map(s => { const at = on(s.name) ? had[s.name!].at : undefined; return { name: as(s.name) ?? s.name, ...(at && { lat: at[0], lng: at[1] }) }; }), dining: ((d.dining ?? []) as { place?: string }[]).filter(m => !on(m.place)).map(m => ({ place: as(m.place) ?? m.place })) })), old = Object.keys(had).map(name => ({ name }));
   const turn = new Turn({ destination: q.where, days: [{ slots: old }] }, todayISO()); turn.trip = { ...t, days, proof: Object.fromEntries(old.map(o => [o.name, { on: todayISO() }])) };
-  const c = checker(turn, { maps: 9999, webs: 0, more: 9999 }); for (const d of days) { const now = (await c.day(d)).day; if (now) d.slots = now.slots as typeof d.slots; }
+  const c = checker(turn, { maps: 9999, webs: 0, more: 9999, shut: 0 }); for (const d of days) { const now = (await c.day(d)).day; if (now) d.slots = now.slots as typeof d.slots; }
   await c.settled(5 * 60_000); for (const n of left) { const { ok, at, proof } = c.got(as(n) ?? n); if (ok !== undefined) had[n] = { ok, ...(ok && at && { at: [at.lat, at.lng] }), ...(proof?.from && { proof }), ...(as(n) && { as: as(n) }) }; }
   return left.filter(n => !on(n)).length;
 }

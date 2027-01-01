@@ -51,7 +51,7 @@ function Terms(p: { terms: Term[]; blind: string[]; busy: boolean; onFine(says: 
 /** 一處的營業時間聽誰的。沒開的、沒根據的先讓他去查；兩邊寫的不一樣就選一邊 */
 function Picks({ r, near, busy, on }: { r: Row; near?: string; busy: boolean; on: Pick }) {
   const two = r.state === 'differ' && !r.bad;
-  return <span className="picks">{two ? <button type="button" disabled={busy} onClick={e => on(r, 'theirs', e)}>照{r.p?.from === 'tour' ? '觀光署' : '地圖'}改</button> : <a href={'https://www.google.com/search?' + new URLSearchParams({ q: [r.name, near, '營業時間'].filter(Boolean).join(' ') })} target="_blank" rel="noopener">去查</a>}<button type="button" disabled={busy} onClick={e => on(r, 'mine', e)}>{r.bad ? '確認過有開' : two ? '不用改' : '確認過了'}</button></span>;
+  return <span className="picks">{two ? <button type="button" disabled={busy} onClick={e => on(r, 'theirs', e)}>照{r.p?.from === 'tour' ? '觀光署' : '地圖'}改</button> : <a href={r.page ?? 'https://www.google.com/search?' + new URLSearchParams({ q: [r.name, near, '營業時間'].filter(Boolean).join(' ') })} target="_blank" rel="noopener">{r.page ? '看那一頁' : '去查'}</a>}<button type="button" disabled={busy} onClick={e => on(r, 'mine', e)}>{r.bad ? '確認過有開' : two ? '不用改' : '確認過了'}</button></span>;
 }
 /** 對過的講幾處就好，要他看一下的一處一處列。可以再去地圖上查的時候，那顆放最上面，查完下面會少掉一大半 */
 function Hours(p: { trip: Trip; busy: boolean; canLook: boolean; looking: [number, number] | null; seek: string; onLook(): void; on: Pick } & Omit<Todo, 'shut'>) {

@@ -14,6 +14,7 @@ export interface Proof {
   /** 那邊原本怎麼寫；沒有就是查到了這個地方，可是那邊沒寫幾點開。網頁的是它證實了哪一句，行程改了字就不算 */ hours?: string; /** 去哪裡看：地圖上的代號（way/123），或網址 */ ref?: string;
   /** 街、公園、海邊，本來就沒有幾點關 */ free?: true;
   /** 輪椅進不進得去、有沒有素的。地圖上有寫、店家清單分得出來才有，拿來看他的條件有沒有照做（met.ts） */ wheel?: Wheel; veg?: Veg;
+  /** 整修、閉館：哪天到哪天，哪一頁寫的（server/closed.ts）。跟平常幾點開分開記 */ shut?: [from: string, to: string, url: string];
   /** 有人確認過：哪天確認的、要去的是哪一天（去兩次就有兩天，用逗號隔開）、那時候寫幾點開。換了一天、改了字就要再確認 */ me?: [on: string, day: string, said: string];
 }
 export type Proofs = Record<string, Proof>;
@@ -27,15 +28,15 @@ const MOST = 600, iso = (x: unknown): string | undefined => (engine.isISODate(x)
 export function trimProof(x: unknown, here: ReadonlySet<string>): Proofs | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return;
   const all = Object.entries(x as Obj).filter(([name, p]) => here.has(name) && p && typeof p === 'object').slice(0, MOST).flatMap(([name, p]: [string, Obj]): [string, Proof][] => {
-    const on = iso(p.on), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, 3) as Proof['me']) : undefined;
-    const o: Proof = { ...(from && { from }), ...(on && { on }), ...(hours && { hours }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(['yes', 'limited', 'no'].includes(p.wheel) && { wheel: p.wheel as Wheel }), ...(['yes', 'only', 'no'].includes(p.veg) && { veg: p.veg as Veg }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
+    const on = iso(p.on), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), shut = Array.isArray(p.shut) && iso(p.shut[0]) && iso(p.shut[1]) && p.shut[0] <= p.shut[1] && /^https?:\/\/\S+$/.test(text(p.shut[2], 300) ?? '') ? (p.shut.slice(0, 3) as Proof['shut']) : undefined, me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, 3) as Proof['me']) : undefined;
+    const o: Proof = { ...(from && { from }), ...(on && { on }), ...(hours && { hours }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(['yes', 'limited', 'no'].includes(p.wheel) && { wheel: p.wheel as Wheel }), ...(['yes', 'only', 'no'].includes(p.veg) && { veg: p.veg as Veg }), ...(shut && { shut }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
   });
   return all.length ? Object.fromEntries(all) : undefined;
 }
-/** 併進去：查到的整組換新的。有人確認過的、輪椅進不進得去、有沒有素的另外留著：後來查的那邊沒寫，不是變了 */
+/** 併進去：查到的整組換新的。有人確認過的、輪椅進不進得去、有沒有素的、閉館到什麼時候另外留著：後來查的那邊沒寫，不是變了 */
 export function mergeProof(old: Proofs | undefined, patch: unknown): Proofs {
   const had = (k: string): Proof => (old && Object.hasOwn(old, k) ? old[k] : {});
-  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, ...src } = had(k); return [k, { ...(!('on' in p) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(me && { me }), ...p }]; })) };
+  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, shut, ...src } = had(k); return [k, { ...(!('on' in p) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(shut && { shut }), ...(me && { me }), ...p }]; })) };
 }
 
 // —— 比 ——
@@ -53,12 +54,15 @@ const mine = (said: string, date: string): Hours | null => (ALL_DAY.test(said) ?
 const alike = (a: Hours | null, b: Hours) => !!a && a.off === b.off && (b.off || !b.spans.length || String(sorted(a.spans)) === String(sorted(b.spans)));
 
 /** 一個地方、一天。ok 是查到的跟這裡寫的一樣；differ 是去得了，可是兩邊寫的不一樣；web、me 是網頁、有人確認過；none 是沒有根據 */
-export interface Row { /** 跟 validate.js 一樣的寫法 */ at: string; name: string; /** 第幾天，從 1 算 */ n: number; /** 這一天的第幾站，從 0 算；吃的是 -1 */ slot: number; date: string; said: string; state: 'ok' | 'differ' | 'web' | 'me' | 'none'; /** 那邊寫的，換成中文 */ theirs: string; p?: Proof; /** 那天沒開、時間完全對不上 */ bad: string; /** 早到、待太晚、說不準 */ soft: string }
+export interface Row { /** 跟 validate.js 一樣的寫法 */ at: string; name: string; /** 第幾天，從 1 算 */ n: number; /** 這一天的第幾站，從 0 算；吃的是 -1 */ slot: number; date: string; said: string; state: 'ok' | 'differ' | 'web' | 'me' | 'none'; /** 那邊寫的，換成中文 */ theirs: string; p?: Proof; /** 那天沒開、時間完全對不上 */ bad: string; /** 早到、待太晚、說不準 */ soft: string; /** 那天還在整修、閉館：寫在哪一頁 */ page?: string }
+/** 「2026/11/9 到 2027/10/31」，同一年的只寫一次 */
+const till = ([a, b]: readonly string[]) => { const day = (s: string, y: boolean) => `${y ? `${+s.slice(0, 4)}/` : ''}${+s.slice(5, 7)}/${+s.slice(8)}`; return `${day(a, a.slice(0, 4) !== b.slice(0, 4))} 到 ${day(b, a.slice(0, 4) !== b.slice(0, 4))}`; };
 
+const onDay = (date: string) => `排在 ${date}（週${'日一二三四五六'[engine.weekdayIndex(date)!]}）`;
 /** 照查到的，那天那個時間去行不行。分寸跟 validate.js 的 checkOpen 一樣：完全對不上才算衝突，早到半小時以上、待到打烊後只是提醒 */
 function weigh(h: Hours, at: string, date: string, time: unknown, meal: string, said: string): Pick<Row, 'bad' | 'soft'> {
   const bad = (s: string) => ({ bad: `${at} ${s}`, soft: '' }), soft = (s: string) => ({ bad: '', soft: `${at} ${s}` }), none = { bad: '', soft: '' };
-  if (h.off) { const s = `排在 ${date}（週${'日一二三四五六'[engine.weekdayIndex(date)!]}），但${said}`; return h.maybe ? soft(`${s}；先確認那天有沒有開`) : bad(`${s}，那天沒開。換一天，或換一個點`); }
+  if (h.off) { const s = `${onDay(date)}，但${said}`; return h.maybe ? soft(`${s}；先確認那天有沒有開`) : bad(`${s}，那天沒開。換一天，或換一個點`); }
   const open = sorted(h.spans), go = engine.parseRange(time) as Span | null, win = go || !meal ? null : (engine.mealWindow(meal) as Span | null); if (!open.length) return none;
   if (!go) return win && !open.some(o => over(win, o)) ? soft(`寫${meal}，但${said}，那時候沒開`) : none;
   const v: Span = open.some(o => over(go, o)) ? go : [go[0] + 1440, go[1] + 1440], hit = open.filter(o => over(v, o)); if (!hit.length) return bad(`排 ${time}，但${said}，那時候沒開。改時間，或換一個點`);
@@ -69,8 +73,8 @@ export function rows(t: Trip | null): Row[] {
   const out: Row[] = [], all = t?.proof ?? {};
   const add = (at: string, name: unknown, n: number, slot: number, date = '', time: unknown, said: string, meal = '') => {
     if (typeof name !== 'string' || !name) return; const p = Object.hasOwn(all, name) ? all[name] : undefined, row: Row = { at: `${at}「${name}」`, name, n, slot, date, said, state: 'none', theirs: '', ...(p && { p }), bad: '', soft: '' };
-    const plain = vague(said) || ALL_DAY.test(said); if (slot < 0 ? !said : plain && !p?.hours && (p?.free || PASSING.test(name) || OUTDOOR.test(name))) return;
-    if (p?.me && p.me[1].split(',').includes(date) && p.me[2] === said) row.state = 'me'; else if (p?.from === 'web') { if (p.hours === said) row.state = 'web'; }
+    const plain = vague(said) || ALL_DAY.test(said), shut = p?.shut && date >= p.shut[0] && date <= p.shut[1] ? p.shut : undefined; if (!shut && (slot < 0 ? !said : plain && !p?.hours && (p?.free || PASSING.test(name) || OUTDOOR.test(name)))) return;
+    if (p?.me && p.me[1].split(',').includes(date) && p.me[2] === said) row.state = 'me'; else if (shut) { row.page = shut[2]; row.theirs = `${till(shut)} 閉館`; row.bad = `${row.at} ${onDay(date)}，但網頁上寫 ${row.theirs}。換一個點`; } else if (p?.from === 'web') { if (p.hours === said) row.state = 'web'; }
     else if (p?.from && p.hours) {
       const h = date ? openOn(p.hours, date) : null; row.theirs = line(inWords(p.hours, date)); if (!row.theirs) return void out.push(row);
       row.state = h && alike(mine(said, date), h) ? 'ok' : 'differ'; if (h) Object.assign(row, weigh(h, row.at, date, time, meal, `${WHERE[p.from]}寫「${row.theirs}」`));
@@ -91,7 +95,7 @@ const TOLD = /^(days\[\d+\]\.\w+\[\d+\]).*(?:但資料寫|但營業時間是|才
 export function weighed(t: Trip, own: { errors: string[]; warnings: string[] }): { errors: string[]; warnings: string[] } {
   const bad = toldOf(own.errors), soft = toldOf(own.warnings), errors: string[] = [], warnings: string[] = [];
   for (const r of rows(t)) {
-    const id = r.at.slice(0, r.at.indexOf('「')), told = bad.has(id);
+    const id = r.at.slice(0, r.at.indexOf('「')), told = bad.has(id) && !r.page;
     if (r.bad) { if (!told) errors.push(r.bad); } else if (r.state === 'differ' && told) warnings.push(`${r.at} ${OTHER}：${WHERE[r.p!.from!]}寫「${r.theirs}」，照這個那時候有開`);
     else if (r.soft && !soft.has(id)) warnings.push(r.soft);
   }
@@ -118,7 +122,7 @@ export function adopt(d: Day, r: Row): Day {
 const short = (d = '') => `${+d.slice(5, 7)}/${+d.slice(8)}`, PAGE = 'https://www.openstreetmap.org/';
 /** 畫面上那一小行。ok 是有根據 */
 export function credit(r: Row): { ok: boolean; say: string; href?: string } {
-  const { p } = r, href = p?.ref && p.from ? (/^http/.test(p.ref) ? p.ref : PAGE + p.ref) : undefined, by = href ? { href } : {};
+  const { p } = r; if (r.page) return { ok: false, say: `網頁上寫 ${r.theirs}`, href: r.page }; const href = p?.ref && p.from ? (/^http/.test(p.ref) ? p.ref : PAGE + p.ref) : undefined, by = href ? { href } : {};
   if (r.state === 'me') return { ok: true, say: `${short(p!.me![0])} 確認過` }; if (r.state === 'ok') return { ok: true, say: `${short(p!.on)} 跟${p!.from === 'tour' ? '觀光署的資料' : '地圖'}對過`, ...by };
   if (r.state === 'web') return { ok: true, say: `${short(p!.on)} 網頁上查到`, ...by }; if (r.state === 'differ') return { ok: false, say: `${WHERE[p!.from!]}寫 ${r.theirs}（${short(p!.on)} 查的）`, ...by }; return { ok: false, say: '還沒確認' };
 }

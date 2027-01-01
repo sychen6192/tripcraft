@@ -32,6 +32,12 @@ test('地圖說那天沒開：是衝突，請 AI 修的時候會講；自己確�
   await expect(bad.getByRole('link', { name: '去查' })).toBeVisible(); await bad.getByRole('button', { name: '確認過有開' }).click(); await expect(bad).toHaveCount(0); await undo(p).click(); await expect(bad).toBeVisible();
   await box(p).getByRole('button', { name: '請 AI 修' }).click(); await expect(p.locator('.log .user').last()).toContainText('但地圖上寫「09:30–17:30，週三休」，那天沒開');
 });
+test('那天還在整修：講哪天到哪天，按一下就看那一頁怎麼寫', async ({ page: p }) => {
+  const url = 'https://www.example.com/closed', name = '奇美博物館'; await quiet(p); await p.route('**/api/proof', r => r.fulfill({ json: { proof: { [name]: { from: 'osm', on: '2027-01-01', hours: 'Mo-Su 09:30-17:30', ref: 'way/1', shut: ['2026-11-09', '2027-10-31', url] } } } }));
+  await bring(p, { title: '台南一天', destination: '台南', startDate: '2027-03-17', days: [{ slots: [{ name, time: '10:00–12:00', lat: 22.9346, lng: 120.2261, period: 'morning', review: '看雕塑', openingHours: '09:30–17:30', closedDays: '無休' }] }] }); await chip(p).click(); await box(p).getByRole('button', { name: '去地圖上查這 1 處' }).click();
+  const bad = box(p).locator('.says li', { hasText: `第 1 天「${name}」排在 2027-03-17（週三），但網頁上寫 2026/11/9 到 2027/10/31 閉館。換一個點` }); await expect(bad.getByRole('link', { name: '看那一頁' })).toHaveAttribute('href', url); await expect(bad.getByRole('link', { name: '看那一頁' })).toHaveAttribute('rel', 'noopener'); await done(p);
+  const src = stop(p, name).locator('.src'); await expect(src).toHaveText('網頁上寫 2026/11/9 到 2027/10/31 閉館'); await expect(src).toHaveAttribute('href', url); await chip(p).click(); await bad.getByRole('button', { name: '確認過有開' }).click(); await expect(bad).toHaveCount(0);
+});
 test('地圖沒有回應：講一句，還是「待確認」，等一下可以再查', async ({ page: p }) => {
   await quiet(p); let down = true; await p.route('**/api/proof', r => (down ? r.fulfill({ json: { proof: {} } }) : r.continue())); await bring(p); await chip(p).click(); const go = box(p).getByRole('button', { name: '去地圖上查這 14 處' }); await go.click();
   await expect(p.locator('.toast')).toHaveText('地圖現在沒有回應，等一下再查'); await expect(go).toBeEnabled(); down = false; await go.click(); await expect(box(p).locator('h2')).toHaveText('4 處待確認');

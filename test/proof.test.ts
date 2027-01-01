@@ -98,6 +98,16 @@ test('記的方式：只送查到的那幾個，併在一起；別人確認過�
   // 不算行程：復原、分享、匯出、複製都看不到它
   assert.equal(sum(t), sum(u)); assert.equal('proof' in bare(u), false); assert.deepEqual(tidy(u), u); assert.equal(engine.buildHTML('<script id="trip-data">__TRIP_DATA__</script>', u, '').includes('way/123'), false);
 });
+test('那天還在整修：平常開著也算沒開，講哪一頁寫的；他說確認過有開就不再講，再去查幾點開也不會把它蓋掉', () => {
+  const page = 'https://a.tw/x', shut = ['2026-11-09', '2027-10-31', page], t = trip('乙博物館', { openingHours: '09:00–17:00' }, { 乙博物館: { ...osm('Mo-Su 09:00-17:00'), shut } } as unknown as Proofs), [r] = rows(t);
+  assert.equal(plain(r.bad), '第 1 天「乙博物館」排在 2027-03-15（週一），但網頁上寫 2026/11/9 到 2027/10/31 閉館。換一個點'); assert.deepEqual(check(t).errors, [r.bad]); assert.deepEqual(credit(r), { ok: false, say: '網頁上寫 2026/11/9 到 2027/10/31 閉館', href: page }); assert.equal(todo(t, ON).shut.length, 1);
+  const on = (startDate: string, p: object = {}) => rows({ ...t, startDate, days: [{ ...t.days[0], date: startDate }], proof: mergeProof(t.proof, { 乙博物館: p }) } as Trip)[0]; assert.equal(on('2027-11-01').state, 'ok', '那時候已經重新開了'); assert.equal(on('2027-11-01').bad, '');
+  assert.ok(on(MON, osm('Mo-Su 10:00-18:00')).bad.includes('閉館')); assert.equal(on(MON, { shut: null }).state, 'ok'); const sureOf = applyOp(t, { set: 'proof', value: sure(r, ON) })!.trip; assert.equal(rows(sureOf)[0].state, 'me'); assert.deepEqual(check(sureOf).errors, []);
+  const near = trip('乙', { openingHours: '09:00–17:00' }, { 乙: { shut: ['2027-03-01', '2027-03-20', page] } } as unknown as Proofs); assert.match(rows(near)[0].bad, /網頁上寫 3\/1 到 3\/20 閉館/, '只知道在整修，還沒查到平常幾點開'); assert.match(rows(trip('大安森林公園', { openingHours: '全天開放' }, { 大安森林公園: { shut } } as unknown as Proofs))[0].bad, /閉館/, '公園也會封園');
+  // 平常就公休的那天，兩件事都要講：只看到公休，AI 會把它換到別天
+  assert.equal(check(trip('乙', { openingHours: '09:00–17:00', closedDays: '週一休' }, { 乙: { shut } } as unknown as Proofs)).errors.length, 2);
+  const here = new Set(['甲']); for (const x of [['2026-11-09', '2027-10-31'], ['2027-10-31', '2026-11-09', page], ['昨天', '今天', page], ['2026-11-09', '2027-10-31', 'javascript:alert(1)'], 'x', [1, 2, 3]]) assert.equal(trimProof({ 甲: { shut: x } }, here), undefined, JSON.stringify(x));
+});
 test('外面送來的亂寫，收不進去；模型也不能自己說查過了', () => {
   const here = new Set(['甲', '__proto__', 'constructor']); assert.equal(trimProof('x', here), undefined); assert.equal(trimProof([1], here), undefined); assert.equal(trimProof({ 甲: 1, 乙: osm('24/7') }, here), undefined); assert.equal(trimProof({ 甲: { from: 'osm' } }, here), undefined, '沒有日期不算');
   assert.deepEqual(trimProof({ 甲: { from: 'me', on: '今天', hours: 1, ref: 'javascript:alert(1)', free: 1, me: [1, 2, 3], x: 1 } }, here), undefined); assert.deepEqual(trimProof({ 甲: { from: 'osm', on: ON, hours: 'x'.repeat(500), ref: 'javascript:alert(1)', free: 'yes' } }, here), { 甲: { from: 'osm', on: ON } });

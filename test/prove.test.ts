@@ -10,16 +10,16 @@ const MAP: Spot[] = [
   { name: '故宮', at: [25.1023, 121.5485], hours: 'Tu-Su 09:00-17:00; Mo off', id: 1 }, { name: '林百貨', at: [22.9917, 120.2024], hours: 'Mo-Su 11:00-21:00', id: 2 }, { name: '赤崁樓', at: [22.9975, 120.2025], id: 3 }, { name: '赤崁樓', at: [22.9976, 120.2029], kind: 'highway/bus_stop', id: 4 },
   { name: '漁光島沙灘', at: [22.978, 120.155], kind: 'natural/beach', id: 5, more: { wheelchair: 'limited' } }, { name: '阿堂鹹粥', at: [22.9939, 120.198], hours: 'We-Mo 05:00-12:00', id: 6, more: { 'diet:vegetarian': 'no', wheelchair: 'hopeless' } }, { name: '小滿食堂', at: [22.994, 120.2], id: 10, more: { 'diet:vegan': 'yes', wheelchair: 'designated' } }, { name: '星巴克', at: [22.99, 120.2], hours: 'Mo-Su 07:00-22:00', id: 7 }, { name: '星巴克', at: [23.01, 120.21], hours: 'Mo-Su 08:00-21:00', id: 8 }, { name: '神奇屋', at: [22.9925, 120.203], hours: 'by appointment', id: 9 },
 ];
-let llm: Mock, map: { q: string; wide: number }[] = [], web: { title: string; url: string; content: string }[] = [], slow = 0, broken = false; const real = globalThis.fetch;
+let llm: Mock, map: { q: string; wide: number }[] = [], web: { title: string; url: string; content: string }[] = [], sought: string[] = [], slow = 0, broken = false; const real = globalThis.fetch;
 test.before(async () => {
   llm = await mockLLM([], { fallback: () => ({ text: '好' }) }); Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_POLISH: 'off', OSRM_URL: 'off', WEATHER_URL: 'off', NOMINATIM_URL: 'http://map.test', SEARXNG_URL: 'http://searx.test' });
   mock.method(globalThis, 'fetch', async (u: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); if (url.hostname === 'searx.test') return Response.json({ results: web });
+    const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); if (url.hostname === 'searx.test') { sought.push(url.searchParams.get('q')!); return Response.json({ results: web }); }
     const q = url.searchParams.get('q')!, [x0, y1, x1, y0] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [-180, 90, 180, -90], wide = x1 - x0; map.push({ q, wide }); if (broken) throw new Error('fetch failed'); if (slow && wide < 0.3) await new Promise(r => setTimeout(r, slow));
     return Response.json(MAP.filter(s => q.endsWith(s.name) && s.at[0] > y0 && s.at[0] < y1 && s.at[1] > x0 && s.at[1] < x1).slice(0, 3).map(s => { const [category, type] = (s.kind ?? 'tourism/attraction').split('/'); return { osm_type: 'way', osm_id: s.id, name: s.name, display_name: s.name, lat: String(s.at[0]), lon: String(s.at[1]), category, type, namedetails: { name: s.name }, extratags: s.hours || s.more ? { ...(s.hours && { opening_hours: s.hours }), ...s.more } : null, boundingbox: [s.at[0] - 0.0004, s.at[0] + 0.0004, s.at[1] - 0.0004, s.at[1] + 0.0004].map(String) }; }));
   });
 });
-test.beforeEach(() => { map = []; web = []; slow = 0; broken = false; });
+test.beforeEach(() => { map = []; web = []; sought = []; slow = 0; broken = false; });
 test.after(() => llm.close());
 const row = (name: string, said: string, date = '2027-03-16'): Row => ({ at: '', name, n: 1, slot: 0, date, said, state: 'none', theirs: '', bad: '', soft: '' });
 
@@ -73,6 +73,18 @@ test('搜尋到的網頁也這樣寫，就以它為準：地圖上的比較舊',
   web = [{ title: '故宮 營業時間', url: 'https://www.npm.gov.tw/a', content: '故宮開放時間 09:00～17:00，每週二休館。' }]; const mine = slot('故宮', '10:00–12:00', GU, { closedDays: '週二休' });
   const r = await run([{ calls: [{ name: 'set_trip', args: { ...HEAD, dayCount: 1 } }] }, { calls: [{ name: 'web_search', args: { query: '故宮 營業時間' } }] }, day(1, [mine]), { text: '排好了。' }], { text: '台北一天，直接排' });
   const p = r.trip.proof!.故宮; assert.deepEqual([p.from, p.hours, p.ref], ['web', '09:00–17:00，週二休', 'https://www.npm.gov.tw/a']); assert.equal(check(r.trip).errors.filter(e => /故宮/.test(e)).length, 0); assert.equal(r.ops.filter(o => o.set === 'proof').length, 1, '不會來回換');
+});
+test('那天還在整修，地圖照樣寫有開：程式自己上網看，叫它換掉；兩種模式都是，查的次數有上限', async () => {
+  const notice = { title: '林百貨博物館 - 閉館公告', url: 'https://www.a.tw/close', content: '自 2026 年 11 月 9 日起至 2027 年 10 月閉館整修' }, closed = slot('林百貨博物館', '11:00–12:00', SPOT, { openingHours: '11:00–21:00' }), other = slot('赤崁樓', '11:00–12:00', [22.9975, 120.2025]); web = [notice];
+  const r = await run([{ calls: [{ name: 'set_trip', args: { ...HEAD, title: '台南一天', destination: '台南', dayCount: 1 } }] }, day(1, [closed]), { text: '排好了。' }, day(1, [other]), { text: '換成赤崁樓了。' }], { text: '台南一天，直接排' });
+  assert.deepEqual(sought.filter(q => q.includes('整修')), ['林百貨博物館 休館 整修 暫停開放 2027']); assert.match(JSON.stringify(llm.seen.flatMap(b => b.messages)), /林百貨博物館」 排在 2027-03-15（週一），但網頁上寫 2026\/11\/9 到 2027\/10\/31 閉館。換一個點/); assert.deepEqual(r.trip.days[0].slots.map(s => s.name), ['赤崁樓']);
+  const kept = r.ops.find(o => o.set === 'proof' && o.value.林百貨博物館?.shut); assert.deepEqual(kept.value.林百貨博物館.shut, ['2026-11-09', '2027-10-31', 'https://www.a.tw/close']);
+  sought = []; const text = (...ops: object[]): Step => ({ text: `好了。\n<trip-ops>\n${ops.map(o => JSON.stringify(o)).join('\n')}\n</trip-ops>` }), head = Object.entries({ ...HEAD, title: '台南一天', destination: '台南' }).map(([set, value]) => ({ set, value }));
+  const t = await run([text(...head, { set: 'day', n: 1, value: { slots: [closed] } }), text({ set: 'day', n: 1, value: { slots: [other] } }), { text: '換好了。' }], { mode: 'text', text: '台南一天，直接排' });
+  assert.ok(t.ops.some(o => o.set === 'proof' && o.value.林百貨博物館?.shut), JSON.stringify(t.ops).slice(0, 400)); assert.deepEqual(t.trip.days[0].slots.map(s => s.name), ['赤崁樓']);
+  // 一輪最多上網看八次：沒點名的館四次，點名的先看
+  const { checker } = await import('../server/verify.ts'), names = Array.from({ length: 9 }, (_, i) => `第${'一二三四五六七八九'[i]}博物館`), look = async (brief: object) => { sought = []; const turn = new Turn({ destination: '台南', startDate: '2027-03-15', days: [], brief } as unknown as Trip), c = checker(turn), d = { slots: [...names, '林百貨', '阿堂鹹粥', '赤崁樓＋林百貨'].map((n, i) => slot(n, `${8 + i}:00–${8 + i}:30`, SPOT)) }; turn.apply({ set: 'day', n: 1, value: d }); await c.day(turn.trip!.days[0]); await c.settled(3000); c.close(); return sought.filter(q => q.includes('整修')).map(q => q.split(' ')[0]); };
+  web = []; assert.deepEqual(await look({}), names.slice(0, 4)); assert.deepEqual(await look({ must: ['林百貨'] }), [...names.slice(0, 4), '林百貨']); assert.equal((await look({ must: names })).length, 8);
 });
 test('改以前的行程：那天原本就有的也順便查，查過的不再查；地圖沒回應就不記，下次還能查', async () => {
   const old: Trip = { destination: '台南', startDate: '2027-03-17', days: [{ slots: [slot('林百貨', '13:00–14:00', SPOT), slot('赤崁樓', '15:00–16:00', [22.9975, 120.2025])] }, { slots: [slot('阿堂鹹粥', '08:00–09:00', [22.9939, 120.198])] }], proof: { 赤崁樓: { on: new Date().toISOString().slice(0, 10) } } } as unknown as Trip;
