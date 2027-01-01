@@ -3,7 +3,7 @@
 // 分寸要跟寫給模型看的一樣（brief.ts 的 PACE、KID、WALK⋯⋯、CARE），不然 AI 照做了還被說沒做到。
 import { CARE, KID, LATE, PACE, purse, RIDE_MAX, WALK, type Brief } from './brief.ts';
 import { engine } from './engine.ts';
-import { PASSING } from './proof.ts';
+import { PASSING, shutOn } from './proof.ts';
 import type { Day, Trip } from './trip.ts';
 import { count, same } from './words.ts';
 
@@ -11,7 +11,7 @@ type Obj = Record<string, any>;
 /** 一句看到的事。n 是第幾天，0 是整趟。miss 是沒做到；不是的話就是說不準，要他自己看一下 */
 export interface Line { n: number; say: string; miss: boolean }
 /** 一個條件。good 是照做了的根據，有沒做到的就不講；lines 是沒做到、說不準的 */
-export interface Term { ask: string; good: string; lines: Line[]; /** 是哪一種條件 */ of?: Of; /** 寫出來的都照做了，可是還不能說做到：會過敏的，湯頭、醬料看不出來 */ seems?: string }
+export interface Term { ask: string; good: string; lines: Line[]; /** 是哪一種條件 */ of?: Of; /** 寫出來的都照做了，可是還不能說做到：會過敏的，湯頭、醬料看不出來 */ seems?: string; /** 是哪一頁寫的 */ href?: string }
 export type Of = 'pace' | 'must' | 'who' | 'care' | 'like' | 'ride' | 'from' | 'budget';
 export interface Met { terms: Term[]; /** 程式看不出來的那幾個條件 */ blind: string[] }
 
@@ -139,6 +139,8 @@ const nearly = (a: string, s: string) => (a.length > 3 && same(a, s) / Math.max(
 function must(x: Look, k: string): Term {
   const city = flat(x.t.destination), a = flat(k), names = uniq([a, city && a.startsWith(city) && a.length > city.length + 1 ? a.slice(city.length) : a]), has = (s: string) => names.some(n => flat(s).includes(n) || short(n, flat(s))), rev = (s: string) => { const y = flat(s); return y.length > 2 && a.includes(y); };
   const on = x.days.filter(d => d.stops.some(s => has(s.name) || rev(s.name)) || d.meals.some(m => has(text(m.name, ...m.dishes)) || rev(m.name))), near = on.length ? [] : x.days.filter((d, i) => has(text(...d.stops.map(s => s.all), ...d.meals.map(m => m.note), x.t.days[i].theme, d.stay.name))), core = CORE.exec(names.at(-1)!)?.[1], half = on.length ? undefined : all(x, d => [...d.stops, ...d.meals]).find(s => (core && flat(s.name).includes(core)) || names.some(n => nearly(n, flat(s.name)))), /** 寫的是全名，講一下是哪一個 */ full = (d: Look['days'][number]) => { const s = [...d.stops, ...d.meals].find(s => has(s.name)); return s && !names.some(n => flat(s.name).includes(n)) ? `「${s.name}」` : ''; };
+  // 整趟都沒開，不排才對
+  const p = x.t.proof && Object.hasOwn(x.t.proof, k) ? x.t.proof[k] : undefined, gone = !on.length && x.t.days.every(d => shutOn(p, d.date)) ? p!.shut : undefined; if (gone) return { ask: `要有${k}`, good: '', lines: [{ n: 0, say: `沒有排，網頁上寫「${gone[3]}」`, miss: false }], href: gone[2] };
   return { ask: `要有${k}`, good: on.map(d => day(d.n) + full(d)).join('、'), lines: on.length ? [] : half ? [{ n: half.n, say: `有「${half.name}」，看看是不是這個`, miss: false }] : near.length ? [{ n: near[0].n, say: '有提到，沒有單獨排一站', miss: false }] : [{ n: 0, say: '還沒排進去', miss: true }] };
 }
 /** 「不去夜市」：名字裡有的就不行 */

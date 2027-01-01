@@ -145,11 +145,11 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
     if (!at || down || !config.nominatim || stop.signal.aborted || more-- <= 0) return;
     const job: Promise<void> = locate(x, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, at, true, sure ? 0.02 : 0.06).then(got => put(proofIn(name, got, at, sure, cities)), () => {}).finally(() => jobs.delete(job)); jobs.add(job);
   };
-  /** 會不會剛好在整修：地圖只寫平常幾點開，要上網看。他點名要去的先看，再來是館、樂園、城，一關常常就是一年。AI 自己查到的也會看（proven） */
+  /** 會不會剛好在整修：地圖只寫平常幾點開，要上網看。他點名要去的先看，再來是館、樂園、城、纜車、步道，一關常常就是好幾個月。AI 自己查到的也會看（proven） */
   const asked = new Set<string>(); let { shut } = most;
   const closing = (name: string, signal?: AbortSignal) => {
     const [x, two] = toFind(name), t = turn.trip; if (!canSearch || !x || two || asked.has(x) || asked.size > 7 || !t?.startDate || stop.signal.aborted) return;
-    if (!t.brief?.must?.some(m => mentions(flat(name), m)) && (!/館$|[樂物]園$|[城宮塔]$/.test(x) || shopish(x) || shut-- <= 0)) return; asked.add(x);
+    if (!t.brief?.must?.some(m => mentions(flat(name), m)) && (!/(?:館|[樂物]園|[城宮塔]|纜車|步道|吊橋|遊樂區|國家公園)$/.test(x) || shopish(x) || shut-- <= 0)) return; asked.add(x);
     const job: Promise<void> = webSearch(`${x} 休館 整修 暫停開放 ${t.startDate.slice(0, 4)}`, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal).then(learn, () => {}).finally(() => jobs.delete(job)); jobs.add(job);
   };
   /** 等背景查的回來，最多等這麼久（毫秒） */
@@ -243,8 +243,8 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
       for (const [n, p] of found) if (here.has(n)) { if (p.hours || p.free || !had(n)?.from) patch[n] = p; else if (p.wheel || p.veg) patch[n] = can(p); } for (const n of green) if (here.has(n)) patch[n] = { ...patch[n], veg: 'only' };
       // 網頁上也是這樣寫的：地圖沒寫、或地圖寫的不一樣，就以它為準。官網、新聞通常比地圖新
       if (pages.length) for (const r of rows({ ...t, proof: mergeProof(t.proof, patch) })) { const h = r.state === 'none' || r.state === 'differ' ? backed(r, pages) : undefined; if (h) patch[r.name] = { ...can(patch[r.name]), from: 'web', on: todayISO(), hours: r.said, ref: h.url }; }
-      // 那天還在整修：平常幾點開照記，這個另外記
-      if (pages.length) for (const d of t.days) for (const n of [...d.slots.map(s => s.name), ...mealsOf(d).map(m => m.place)]) { const s = n && d.date && !patch[n]?.shut ? closedOn(n, d.date, pages, todayISO()) : undefined; if (s) patch[n!] = { ...patch[n!], shut: s }; }
+      // 那天還在整修：平常幾點開照記，這個另外記。點名要去、因為沒開才沒排的也記，不然看條件的會叫模型把它排回去
+      const must = (t.brief?.must ?? []).filter(k => !shopish(k)); if (pages.length) for (const d of t.days) for (const n of new Set([...d.slots.map(s => s.name), ...mealsOf(d).map(m => m.place), ...must])) { const s = n && d.date && !patch[n]?.shut ? closedOn(n, d.date, pages, todayISO(), citiesOf(t)) : undefined; if (s) patch[n!] = { ...patch[n!], shut: s }; }
       for (const n of Object.keys(patch)) if (same(patch[n], had(n))) delete patch[n]; const all = mergeProof(t.proof, patch), mine = Object.fromEntries(Object.entries(all).filter(([n]) => met.has(n)));
       return [...(Object.keys(patch).length ? [{ set: 'proof', value: patch } as Op] : []), ...t.days.flatMap((d, i) => { const value = filled(d, mine); return value ? [{ set: 'day', n: i + 1, value } as Op] : []; })];
     },

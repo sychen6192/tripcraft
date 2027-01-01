@@ -8,7 +8,7 @@ import { fit } from './fit.ts';
 import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
 import { met, unmet } from './met.ts';
-import { mergeProof, trimProof, weighed, type Proofs } from './proof.ts';
+import { mergeProof, TELL, trimProof, weighed, type Proofs } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
@@ -83,7 +83,8 @@ export function tidy(raw: Trip): Trip {
   });
   // 換掉、改名的就不用再提醒
   const here = placesOf(t), doubt = Array.isArray(raw.doubt) ? [...new Set(raw.doubt)].filter(x => typeof x === 'string' && here.has(x)) : [];
-  if (doubt.length) t.doubt = doubt; const proof = trimProof(raw.proof, here); if (proof) t.proof = proof; if (Number.isInteger(raw.goal) && raw.goal! > 0) t.goal = Math.max(t.days.length, Math.min(raw.goal!, MOST));
+  // 他點名要去、沒開所以拿掉的，留著才講得出為什麼沒排
+  if (doubt.length) t.doubt = doubt; const proof = trimProof(raw.proof, new Set([...here, ...(t.brief?.must ?? [])])); if (proof) t.proof = proof; if (Number.isInteger(raw.goal) && raw.goal! > 0) t.goal = Math.max(t.days.length, Math.min(raw.goal!, MOST));
   return t;
 }
 
@@ -197,7 +198,7 @@ const FIELD: Record<string, string> = { lat: '地圖位置', lng: '地圖位置'
 const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結可能找不到店', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };
 /** validate.js 的訊息帶欄位路徑，給模型看剛好；給使用者看要換成人話 */
 export const plain = (s: string) => s
-  .replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
+  .replace(TELL, '').replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
   .replace(/^沒寫 (\w+)（.+）$/, (all, k) => LACK[k] ?? all).replace(/^沒寫 openingHours 或 closedDays：(.+?)。.*$/, '還沒查營業時間：$1').replace(/^沒寫哪天公休：(.+?)。.*$/, '還沒查哪天公休：$1')
   .replace(/days\[(\d+)\](?:\.(?:slots|dining)\[\d+\])?/g, (_, i) => `第 ${+i + 1} 天`).replace(/transport\.(?:booked|candidates)\[\d+\]/g, '交通').replace(/reminders\[\d+\]/g, '待辦')
   .replace(/needsBooking 是 true 但缺數字 leadDays/, '要預約，但沒寫要提前幾天').replace(/leadDays 要寫 (\d+)/, '要改成提前 $1 天').replace(/，頁面只會標「交通」。.*$/, '').replace(/，補上 "opens": true.*$/, '，要標成「開放」，不是期限')

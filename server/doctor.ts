@@ -61,7 +61,7 @@ try {
   line(ctx, '長 context', ctx ? '開頭的內容還記得' : '開頭可能被截掉了。把 context 調到 32K 以上（Ollama 是 OLLAMA_CONTEXT_LENGTH=32768）');
 } catch (e) { line(false, '長 context', human(e)); }
 const got = await hear(model, SAYINGS.slice(0, 3)), right = got.filter(x => x.ok).length; line(right === 3, '用講的記帳', `${right}/3 句聽對${right < 3 ? '。跑 npm run hear 看它聽成什麼；手動記不受影響' : ''}`);
-if (!canSearch) line(null, '上網查證', '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對');
+if (!canSearch) line(null, '上網查證', '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對，也看不出哪裡在整修');
 else try {
   const n = (await webSearch('台南 旅遊')).length;
   line(n > 0, '上網查證', n ? '查得到東西' : '連得到，但一筆都查不到，可能是搜尋引擎擋了這台。過一陣子再試，或改用 Tavily');

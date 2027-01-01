@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
+import { met } from '../shared/met.ts';
 import type { Row } from '../shared/proof.ts';
 import { applyOp, check, Turn, type Trip } from '../shared/trip.ts';
 import { mockLLM, type Mock, type Step } from './mock-llm.ts';
@@ -77,11 +78,14 @@ test('搜尋到的網頁也這樣寫，就以它為準：地圖上的比較舊',
 test('那天還在整修，地圖照樣寫有開：程式自己上網看，叫它換掉；兩種模式都是，查的次數有上限', async () => {
   const notice = { title: '林百貨博物館 - 閉館公告', url: 'https://www.a.tw/close', content: '自 2026 年 11 月 9 日起至 2027 年 10 月閉館整修' }, closed = slot('林百貨博物館', '11:00–12:00', SPOT, { openingHours: '11:00–21:00' }), other = slot('赤崁樓', '11:00–12:00', [22.9975, 120.2025]); web = [notice];
   const r = await run([{ calls: [{ name: 'set_trip', args: { ...HEAD, title: '台南一天', destination: '台南', dayCount: 1 } }] }, day(1, [closed]), { text: '排好了。' }, day(1, [other]), { text: '換成赤崁樓了。' }], { text: '台南一天，直接排' });
-  assert.deepEqual(sought.filter(q => q.includes('整修')), ['林百貨博物館 休館 整修 暫停開放 2027']); assert.match(JSON.stringify(llm.seen.flatMap(b => b.messages)), /林百貨博物館」 排在 2027-03-15（週一），但網頁上寫 2026\/11\/9 到 2027\/10\/31 閉館。換一個點/); assert.deepEqual(r.trip.days[0].slots.map(s => s.name), ['赤崁樓']);
-  const kept = r.ops.find(o => o.set === 'proof' && o.value.林百貨博物館?.shut); assert.deepEqual(kept.value.林百貨博物館.shut, ['2026-11-09', '2027-10-31', 'https://www.a.tw/close']);
+  assert.deepEqual(sought.filter(q => q.includes('整修')), ['林百貨博物館 休館 整修 暫停開放 2027']); assert.match(JSON.stringify(llm.seen.flatMap(b => b.messages)), /林百貨博物館」 排在 2027-03-15（週一），但網頁上寫「2026\/11\/9 到 2027 年 10 月暫停開放」。換一個點/); assert.deepEqual(r.trip.days[0].slots.map(s => s.name), ['赤崁樓']);
+  const kept = r.ops.find(o => o.set === 'proof' && o.value.林百貨博物館?.shut); assert.deepEqual(kept.value.林百貨博物館.shut, ['2026-11-09', '2027-10-31', 'https://www.a.tw/close', '2026/11/9 到 2027 年 10 月暫停開放']);
   sought = []; const text = (...ops: object[]): Step => ({ text: `好了。\n<trip-ops>\n${ops.map(o => JSON.stringify(o)).join('\n')}\n</trip-ops>` }), head = Object.entries({ ...HEAD, title: '台南一天', destination: '台南' }).map(([set, value]) => ({ set, value }));
   const t = await run([text(...head, { set: 'day', n: 1, value: { slots: [closed] } }), text({ set: 'day', n: 1, value: { slots: [other] } }), { text: '換好了。' }], { mode: 'text', text: '台南一天，直接排' });
   assert.ok(t.ops.some(o => o.set === 'proof' && o.value.林百貨博物館?.shut), JSON.stringify(t.ops).slice(0, 400)); assert.deepEqual(t.trip.days[0].slots.map(s => s.name), ['赤崁樓']);
+  // 他點名要去的：拿掉之後還記得為什麼，不會再叫模型排回去
+  const named = { ...(await run([{ calls: [{ name: 'set_trip', args: { ...HEAD, title: '台南一天', destination: '台南', dayCount: 1 } }] }, day(1, [closed]), { text: '排好了。' }, day(1, [other]), { text: '林百貨博物館那時候在整修，換成赤崁樓。' }], { trip: { days: [], brief: { days: 1, must: ['林百貨博物館'] } } as unknown as Trip, text: '幫我排' })) };
+  assert.match(JSON.stringify(llm.seen.flatMap(b => b.messages)), /他點名要去的，在對話裡跟他說那時候沒開/); assert.deepEqual(named.trip.days[0].slots.map(s => s.name), ['赤崁樓']); assert.deepEqual(met(named.trip).terms, [{ ask: '要有林百貨博物館', good: '', lines: [{ n: 0, say: '沒有排，網頁上寫「2026/11/9 到 2027 年 10 月暫停開放」', miss: false }], href: 'https://www.a.tw/close', of: 'must' }]); assert.ok(!JSON.stringify(llm.seen.at(-1)!.messages).includes('還沒排進去'));
   // 一輪最多上網看八次：沒點名的館四次，點名的先看
   const { checker } = await import('../server/verify.ts'), names = Array.from({ length: 9 }, (_, i) => `第${'一二三四五六七八九'[i]}博物館`), look = async (brief: object) => { sought = []; const turn = new Turn({ destination: '台南', startDate: '2027-03-15', days: [], brief } as unknown as Trip), c = checker(turn), d = { slots: [...names, '林百貨', '阿堂鹹粥', '赤崁樓＋林百貨'].map((n, i) => slot(n, `${8 + i}:00–${8 + i}:30`, SPOT)) }; turn.apply({ set: 'day', n: 1, value: d }); await c.day(turn.trip!.days[0]); await c.settled(3000); c.close(); return sought.filter(q => q.includes('整修')).map(q => q.split(' ')[0]); };
   web = []; assert.deepEqual(await look({}), names.slice(0, 4)); assert.deepEqual(await look({ must: ['林百貨'] }), [...names.slice(0, 4), '林百貨']); assert.equal((await look({ must: names })).length, 8);
