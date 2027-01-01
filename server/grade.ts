@@ -5,7 +5,7 @@
 import { jsonrepair } from 'jsonrepair';
 import { PACE, RIDE_MAX, WALK, type Brief } from '../shared/brief.ts';
 import { engine } from '../shared/engine.ts';
-import { met, spoken } from '../shared/met.ts';
+import { met, spoken, type Line } from '../shared/met.ts';
 import { filled, PASSING, rows, type Proof, type Proofs } from '../shared/proof.ts';
 import { asTrip, plain, type Trip } from '../shared/trip.ts';
 import { flat, toFind } from './names.ts';
@@ -15,12 +15,13 @@ type Obj = Record<string, any>;
 const own = <T>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 /** 一題。brief 是人讀了那句話寫下來的條件，打分數照這個；why 是難在哪裡 */
 export interface Ask { n: number; text: string; where: string; start: string; days: number; brief: Brief; why: string }
-/** 一個地方查到什麼。ok 是查不查得到；at 是在哪，說得準的才有；as 是拿哪個名字查到的 */
-export interface Place { ok: boolean; at?: [number, number]; proof?: Proof; as?: string }
+type Box = [s: number, n: number, w: number, e: number];
+/** 一個地方查到什麼。ok 是查不查得到；at 是在哪，說得準的才有；box 是很大的地方佔的範圍；as 是拿哪個名字查到的 */
+export interface Place { ok: boolean; at?: [number, number]; box?: Box; proof?: Proof; as?: string }
 /** 城市 → 名字 → 查到什麼 */
 export type Places = Record<string, Record<string, Place>>;
-/** 請人看過的，null 是還沒看。ok 是有沒有這個地方；also 是大家還會怎麼叫它；as 是地圖上登記的名字，寫了就拿它再查一次；hours 是地圖寫那天沒開的，地圖沒錯就寫 true，錯了就寫真的幾點開（地圖那種寫法，Mo-Fr 09:00-17:00）；see 是去哪裡看 */
-export interface Seen { ok?: boolean | null; also?: string[]; as?: string; hours?: true | string | null; see: string }
+/** 請人看過的，null 是還沒看。ok 是有沒有這個地方；also 是大家還會怎麼叫它；as 是地圖上登記的名字，寫了就拿它再查一次；hours 是地圖寫那天沒開的，地圖沒錯就寫 true，錯了就寫真的幾點開（地圖那種寫法，Mo-Fr 09:00-17:00）；wheel、veg 是地圖寫輪椅進不去、沒有素的，地圖沒錯就寫 true，錯了就寫 false；see 是去哪裡看 */
+export interface Seen { ok?: boolean | null; also?: string[]; as?: string; hours?: true | string | null; wheel?: boolean | null; veg?: boolean | null; see: string }
 export type Known = Record<string, Record<string, Seen>>;
 /** 這個名字有沒有人看過。叫法不一樣也要認得，不然寫「故宮」和寫「國立故宮博物院」的，分數會不一樣 */
 export function seen(known: Known, where: string, name: string): Seen | undefined {
@@ -69,40 +70,52 @@ export interface Spot { day: number; name: string; meal: boolean; /** 車站、�
 export const spotsOf = (t: Trip): Spot[] => t.days.flatMap((d, i) => [...d.slots.map(s => ({ name: s.name ?? '', meal: false })), ...((d.dining ?? []) as Obj[]).map(m => ({ name: String(m.place ?? ''), meal: true }))].filter(s => s.name && !(s.meal && LOOSE.test(s.name)) && toFind(s.name).length).map(s => ({ day: i + 1, ...s, pass: !s.meal && PASSING.test(s.name) })));
 
 // —— 來不來得及 ——
-/** 從這裡到那裡最快要幾分鐘，km 是直線距離。路一定比直線長，車也不會一路這麼快，所以說來不及的就是真的來不及。沒寫怎麼去的照最快的那一種算，高鐵也算 */
+/** 兩個地方最近差幾公里。公園、島、老街這種大的從邊邊算起，不是從正中間：旗津是一整座島，旗後燈塔就在上面 */
+export function apart(a: Pick<Place, 'at' | 'box'>, b: Pick<Place, 'at' | 'box'>): number | null {
+  if (!a.at || !b.at) return null; const [p, q] = [a, b].map(x => x.box ?? [x.at![0], x.at![0], x.at![1], x.at![1]]), gap = (lo: number, hi: number, lo2: number, hi2: number) => Math.max(0, lo2 - hi, lo - hi2);
+  return meters({ lat: p[0], lng: 0 }, { lat: p[0] + gap(p[0], p[1], q[0], q[1]), lng: gap(p[2], p[3], q[2], q[3]) }) / 1000;
+}
+/** 從這裡到那裡最快要幾分鐘，km 是直線距離。走路一小時 5 公里。路一定比直線長，車也不會一路這麼快，所以說來不及的就是真的來不及。沒寫怎麼去的照最快的那一種算，高鐵也算 */
 export function least(km: number, mode = ''): number {
-  const foot = km < 0.4 ? 0 : km * 14.4, bike = km * 3, car = km < 0.4 ? 0 : 3 + Math.min(km, 10) * 1.2 + Math.max(km - 10, 0) * 0.67, rail = Math.min(5 + km * 0.67, 10 + km * 0.26);
+  const foot = km < 0.4 ? 0 : km * 12, bike = km * 3, car = km < 0.4 ? 0 : 3 + Math.min(km, 10) * 1.2 + Math.max(km - 10, 0) * 0.67, rail = Math.min(5 + km * 0.67, 10 + km * 0.26);
   return { walking: foot, bicycling: Math.min(foot, bike), driving: Math.min(foot, car) }[engine.travelModeOf(mode) as string] ?? Math.min(foot, bike, car, rail);
 }
 /** 差這幾分鐘不計較 */
-const SLACK = 5, /** 搭飛機的不算：有時差，照鐘面減會算錯 */ FLY = /飛機|班機|航班|搭機|flight|plane/i, FAR = 300;
+const SLACK = 5, /** 搭飛機的不算：有時差，照鐘面減會算錯 */ FLY = /飛機|班機|航班|搭機|航空|[華虎酷捷亞]航|長榮|樂桃|flight|plane|air(?:lines?|ways|asia)|\b(?!JR)[A-Z][A-Z\d][ -]?\d{2,4}\b/i, AIRPORT = /機場|航廈|空港|airport/i, FAR = 300;
 
 // —— 打分數 ——
 /** [幾個沒問題, 一共看了幾個] */
 export type Score = [number, number];
-export interface Mark { n: number; /** 一句一個毛病 */ bad: string[]; found: Score; open: Score; reach: Score; kept: Score; /** 查不到、還沒有人看過的 */ unseen: string[]; /** 地圖寫那天沒開，還沒有人看過的 */ shut: { name: string; say: string }[]; /** 還沒去查的 */ todo: string[]; /** 一共排了幾處、幾天 */ spots: number; days: number; /** 沒講是哪一家的有幾餐 */ loose: number }
+export interface Mark { n: number; /** 一句一個毛病 */ bad: string[]; found: Score; open: Score; reach: Score; kept: Score; /** 查不到、還沒有人看過的 */ unseen: string[]; /** 照地圖寫的不行，還沒有人看過的：那天沒開（hours）、輪椅進不去（wheel）、沒有素的（veg） */ shut: { name: string; say: string; of: 'hours' | 'wheel' | 'veg' }[]; /** 還沒去查的 */ todo: string[]; /** 一共排了幾處、幾天 */ spots: number; days: number; /** 沒講是哪一家的有幾餐 */ loose: number }
 const sec = (m: number) => `${Math.round(m)} 分鐘`;
 export function grade(q: Ask, t: Trip, places: Places, known: Known = {}): Mark {
-  const at = (name: string) => { const p = own(places[q.where], name), k = seen(known, q.where, name); return { asked: !!p, ok: k?.ok ?? (p?.ok || null), at: p?.at, sure: k?.hours ?? null, proof: typeof k?.hours === 'string' ? { from: 'osm' as const, on: p?.proof?.on ?? q.start, hours: k.hours } : p?.proof }; }, shut: Mark['shut'] = [];
+  const at = (name: string) => {
+    const p = own(places[q.where], name), k = seen(known, q.where, name), { wheel, veg, ...src } = p?.proof ?? {}, tag = { ...(wheel && { wheel: wheel === 'no' && k?.wheel === false ? ('yes' as const) : wheel }), ...(veg && { veg: veg === 'no' && k?.veg === false ? ('yes' as const) : veg }) };
+    return { asked: !!p, ok: k?.ok ?? (p?.ok || null), here: p ?? {}, sure: k?.hours ?? null, seen: k, proof: typeof k?.hours === 'string' ? { from: 'osm' as const, on: src.on ?? q.start, hours: k.hours, ...tag } : p?.proof && ({ ...src, ...tag } as Proof) };
+  }, shut: Mark['shut'] = [];
   const spots = spotsOf(t), names = [...new Set(spots.filter(s => !s.pass).map(s => s.name))], bad: string[] = [], open: Score = [0, 0], reach: Score = [0, 0], kept: Score = [0, 0], days = t.days.filter(d => d.slots.length).length;
   if (days !== q.days) bad.push(`要 ${q.days} 天，排了 ${days} 天`);
   for (const n of names) if (at(n).ok === false) bad.push(`沒有「${n}」這個地方`);
   // 那天那個時間有沒有開：只看查到的，不看他自己寫的
   const proof: Proofs = Object.fromEntries(spots.flatMap(s => { const p = at(s.name).proof; return p ? [[s.name, p]] : []; })), full: Trip = { ...t, proof, days: t.days.map(d => filled(d, proof) ?? d) };
   for (const r of rows(full)) if (r.p?.hours && r.theirs) {
-    const say = plain(r.bad).replace(/。(?:換|改)[^。]*$/, ''), { sure } = at(r.name); if (r.bad && sure === null) { shut.push({ name: r.name, say }); continue; }
+    const say = plain(r.bad).replace(/。(?:換|改)[^。]*$/, ''), { sure } = at(r.name); if (r.bad && sure === null) { shut.push({ name: r.name, say, of: 'hours' }); continue; }
     open[1]++; if (r.bad) bad.push(sure === true ? say : say.replace('地圖上寫', '查過是')); else open[0]++;
   }
-  // 上一站到下一站
+  // 上一站到下一站。晚上八點以後才結束的，下一站寫 00:10 是半夜，不是倒退
   const walked = structuredClone(t); t.days.forEach((d, i) => { const time = engine.dayRanges(d.slots); d.slots.forEach((s, k) => {
-    const from = d.slots[k - 1], a = k ? time[k - 1] : null, b = time[k]; if (!from?.name || !s.name) return; const [x, y] = [at(from.name).at, at(s.name).at], km = x && y ? meters({ lat: x[0], lng: x[1] }, { lat: y[0], lng: y[1] }) / 1000 : null, mode = String(s.transport?.mode ?? ''), says = engine.parseDurationMinutes(s.transport?.duration) ?? engine.parseDurationMinutes(mode); if (FLY.test(mode) || (km ?? 0) > FAR) return; const real = km === null ? null : least(km, mode);
+    const from = d.slots[k - 1], a = k ? time[k - 1] : null, late = a && time[k] && time[k][0] < 300 && a[1] >= 1200 ? 1440 : 0, b = time[k] && [time[k][0] + late, time[k][1] + late]; if (!from?.name || !s.name) return; const km = apart(at(from.name).here, at(s.name).here), mode = String(s.transport?.mode ?? ''), says = engine.parseDurationMinutes(s.transport?.duration) ?? engine.parseDurationMinutes(mode); if (FLY.test(mode) || (km ?? 0) > FAR || (AIRPORT.test(from.name) && AIRPORT.test(s.name) && !engine.travelModeOf(mode))) return; const real = km === null ? null : least(km, mode);
     // 走路的那一段，寫得比真的還短就照真的算；沒寫怎麼去、又不到一公里的當成走路
     if (km !== null && (engine.travelModeOf(mode) === 'walking' || (!mode && km < 1))) walked.days[i].slots[k].transport = { ...s.transport, mode: '步行', duration: `${Math.max(says ?? 0, Math.round(least(km, '步行')))} 分鐘` };
     const need = Math.max(says ?? 0, real ?? 0), gap = a && b ? b[0] - (engine.parseTimeRanges(from.time).length ? a[1] : a[0]) : null; if (gap === null || (says === null && real === null)) return; reach[1]++;
     if (gap < -SLACK) bad.push(`第 ${i + 1} 天「${from.name}」還沒結束，「${s.name}」就開始了`); else if (gap + SLACK < need) bad.push(`第 ${i + 1} 天「${from.name}」到「${s.name}」${real !== null && real >= (says ?? 0) ? `最快也要 ${sec(real)}` : `自己寫要 ${sec(says!)}`}，只留了 ${sec(Math.max(gap, 0))}`); else reach[0]++;
   }); });
-  // 講的條件。帶小孩、帶長輩我們自己的分寸（一站待多久、幾點以前回去）考卷上沒講，不拿來算
-  const { who, ...brief } = q.brief; for (const m of met({ ...walked, proof, brief }).terms) { const miss = m.lines.filter(l => l.miss && !l.guess), ok = !m.lines.some(l => l.guess) && (m.good || m.seems); if (miss.length) bad.push(`${m.ask}：${spoken(miss).join('；')}`); else if (!ok) continue; kept[1]++; if (!miss.length) kept[0]++; }
+  // 講的條件。帶小孩、帶長輩我們自己的分寸（一站待多久、幾點以前回去）考卷上沒講，不拿來算。地圖寫輪椅進不去、沒有素的，跟幾點開一樣，有人看過才算
+  const { who, ...brief } = q.brief, terms = (proof: Proofs) => met({ ...walked, proof, brief }).terms, wrong = (m?: { lines: Line[] }) => m?.lines.filter(l => l.miss && !l.guess) ?? [], of = (l: Line) => /「(.+?)」/.exec(l.say)?.[1] ?? '', checked = Object.fromEntries(Object.entries(proof).map(([n, { wheel, veg, ...p }]) => { const k = at(n).seen; return [n, { ...p, ...(wheel && (wheel !== 'no' || k?.wheel) && { wheel }), ...(veg && (veg !== 'no' || k?.veg) && { veg }) }]; })), real = new Map(terms(checked).map(m => [m.ask, m]));
+  for (const all of terms(proof)) {
+    const m = real.get(all.ask), miss = wrong(m), wait = wrong(all).filter(l => of(l) && !miss.some(x => x.n === l.n && of(x) === of(l)) && !m?.lines.some(x => x.miss && x.say === l.say)); for (const l of wait) shut.push({ name: of(l), say: spoken([l])[0], of: /輪椅/.test(l.say) ? 'wheel' : 'veg' });
+    if (miss.length) bad.push(`${all.ask}：${spoken(miss).join('；')}`); else if (!m || wait.length || m.lines.some(l => l.guess) || !(m.good || m.seems)) continue; kept[1]++; if (!miss.length) kept[0]++;
+  }
   return { n: q.n, bad, found: [names.filter(n => at(n).ok).length, names.length], open, reach, kept, unseen: names.filter(n => at(n).asked && at(n).ok === null), shut, todo: [...new Set(spots.map(s => s.name))].filter(n => !at(n).asked), spots: spots.filter(s => !s.pass).length, days, loose: t.days.flatMap(d => (d.dining ?? []) as Obj[]).filter(m => m.place && LOOSE.test(m.place)).length };
 }
 
@@ -116,7 +129,7 @@ export function table(all: Sheet): string {
   const row = (...a: (string | number)[]) => `| ${a.join(' | ')} |`, left = new Set(all.flatMap(([, a]) => a.flatMap(m => m.unseen))).size, shut = new Set(all.flatMap(([, a]) => a.flatMap(m => m.shut.map(s => s.name)))).size, todo = new Set(all.flatMap(([, a]) => a.flatMap(m => m.todo))).size;
   return [row('誰排的', '交了幾題', '挑不出毛病的', '一份平均幾個毛病', '地方查得到', '那時候有開', '時間夠過去', '條件有照做', '一天幾處'), row(...Array(9).fill('---')),
     ...all.map(([who, a]) => row(who, a.length, a.filter(clean).length, a.length ? (a.reduce((s, m) => s + m.bad.length, 0) / a.length).toFixed(1) : '—', sum(a, 'found'), sum(a, 'open'), sum(a, 'reach'), sum(a, 'kept'), a.length ? (a.reduce((s, m) => s + m.spots, 0) / Math.max(1, a.reduce((s, m) => s + m.days, 0))).toFixed(1) : '—')),
-    ...(left || shut ? ['', `${[left && `有 ${left} 個地方查不到`, shut && `有 ${shut} 個地方照地圖寫的那天沒開`].filter(Boolean).join('、')}，還沒有人看過，先不算毛病。`] : []), ...(todo ? ['', `有 ${todo} 個地方還沒去查，這張表還會變。`] : [])].join('\n');
+    ...(left || shut ? ['', `${[left && `有 ${left} 個地方查不到`, shut && `有 ${shut} 個地方照地圖寫的不行（那天沒開、輪椅進不去、沒有素的）`].filter(Boolean).join('、')}，還沒有人看過，先不算毛病。`] : []), ...(todo ? ['', `有 ${todo} 個地方還沒去查，這張表還會變。`] : [])].join('\n');
 }
 /** 一題一題列：每一家有哪些毛病 */
 export const report = (asks: Ask[], all: Sheet): string => `# 一題一題的結果

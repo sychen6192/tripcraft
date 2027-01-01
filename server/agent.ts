@@ -29,6 +29,9 @@ const GARBLED = /XML syntax|pars(e|ing).{0,40}tool|tool.{0,20}call.{0,40}(pars|m
 const stuck = (steps: { toolCalls: { invalid?: boolean }[] }[]) => steps.length >= 3 && steps.slice(-3).every(s => s.toolCalls.length > 0 && s.toolCalls.every(c => c.invalid));
 const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
 
+/** 模型自己的問題：不會叫工具、工具呼叫寫壞。不是連線斷了 */
+export const itsOwn = (e: unknown) => { const why = reason(e); return NO_TOOLS.test(why) || GARBLED.test(why); };
+
 /** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
 export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel(), enter, money }: RunInput) {
   const trip = raw ? tidy(raw) : null, last = messages.at(-1), text = last ? textOf(last) : '', past = history(messages.slice(0, -1));

@@ -40,11 +40,12 @@ const all = <T>(x: Look, f: (d: Look['days'][number]) => T[]) => x.days.flatMap(
 // —— 一項一項看 ——
 /** 一整天都在裡面玩的，站數、待多久都不用管 */
 const PARK = /樂園|遊樂|迪士尼|環球影城|動物園|水族館|海洋公園|農場|牧場|親子|兒童|海灘|沙灘|海水浴場|滑雪|水上|world|disney|universal|legoland/i;
+/** 趕車、在飯店吃早餐，不算出門玩 */
 function pace(x: Look, k: string): Term {
   const [say, , lo, hi] = PACE[k], n = x.days.map(d => d.stops.filter(s => !s.pass).length), lines: Line[] = [];
   x.days.forEach((d, i) => {
     if (n[i] > hi) lines.push({ n: d.n, say: `排了 ${n[i]} 站`, miss: true }); else if (k === '緊湊' && i && i < n.length - 1 && n[i] < lo && !d.stops.some(s => PARK.test(s.name))) lines.push({ n: d.n, say: `只排了 ${n[i]} 站`, miss: true });
-    const first = [...d.stops, ...d.meals].filter(s => s.at).sort((a, b) => a.at![0] - b.at![0])[0]; if (k === '輕鬆' && first && first.at![0] < 510 && !d.stops.some(s => /日出|雲海|曙光/.test(s.all))) lines.push({ n: d.n, say: `早上 ${clock(first.at![0])} 就開始了`, miss: true });
+    const first = [...d.stops.filter(s => !s.pass), ...d.meals.filter(m => !PASSING.test(m.name))].filter(s => s.at).sort((a, b) => a.at![0] - b.at![0])[0]; if (k === '輕鬆' && first && first.at![0] < 510 && !d.stops.some(s => /日出|雲海|曙光/.test(s.all))) lines.push({ n: d.n, say: `早上 ${clock(first.at![0])} 就開始了`, miss: true });
   });
   return { ask: `步調${k}（${say}）`, good: x.days.length > 1 ? `每天 ${range(n, '站')}` : `${n[0]} 站`, lines };
 }
@@ -101,20 +102,23 @@ function veg(x: Look, ask: string): Term {
 }
 /** 會出事的：過敏、乳糖不耐、麩質 */
 const SICK = /過敏|不耐|乳糖|麩質/;
+/** 菜名後面括號裡的多半是說明：「青木瓜沙拉（請店家不要加辣）」「豬肉拌麵（不吃牛的點這個）」。交代這一種的那幾句拿出來，剩下的才是菜名 */
+const aside = (d: string, foods: Food[]) => { let told = ''; const name = d.replace(/\s*[（(]([^（(）)]*)[）)]/g, (all, s: string) => { const c = clauses(s), by = c.filter(x => foods.some(f => handled(f, x))); told ||= by[0] ?? ''; const rest = c.filter(x => !by.includes(x)).join('、'); return by.length ? rest && `（${rest}）` : all; }); return { name: name || d, told }; };
 /** 不吃的、會過敏的。菜名裡有的直接講；沒寫可是通常會有的說「多半」；店家說明有交代的，把那一句引出來，不當成沒事 */
 function avoid(x: Look, ask: string, foods: Food[]): Term {
   const meals = all(x, d => d.meals), what = foods.map(f => f.name).join('、'), sick = SICK.test(ask), of = (s: string, least: 1 | 2) => foods.filter(f => eats(f, s) >= least).map(f => f.name), dish = (a: string[]) => few(uniq(a.map(s => s.replace(/\s*[（(].*$/, '') || s)), '道', '、', 2); let fine = 0, none = 0;
   const lines = meals.flatMap((m): Line[] => {
-    const sure = m.dishes.filter(d => of(d, 2).length), may = m.dishes.filter(d => !sure.includes(d) && of(d, 1).length), rest = m.dishes.length - sure.length - may.length, /** 店名就是賣這個的 */ shop = of(m.name, 2), guess = m.dishes.length || shop.length ? [] : of(m.name, 1); fine += rest;
-    const names = uniq([...sure.flatMap(d => of(d, 2)), ...(sick || !m.dishes.length ? shop : [])]).join('、'), may_ = uniq(may.flatMap(d => of(d, 1))).join('、'); if (!names && !may_ && !guess.length) { if (!m.dishes.length) none++; return []; }
+    const own = new Map(m.dishes.map(d => [d, aside(d, foods)])), /** 那一道自己交代好了。會過敏的還是把那一句引出來 */ safe = m.dishes.filter(d => own.get(d)!.told && of(own.get(d)!.name, 1).length), dishes = m.dishes.filter(d => !safe.includes(d)).map(d => own.get(d)!.name), extra: Line[] = sick ? safe.map(d => ({ n: m.n, say: `${ofMeal(m)}的${dish([own.get(d)!.name])}寫了${cite(own.get(d)!.told)}`, miss: false })) : []; if (!sick) fine += safe.length;
+    const sure = dishes.filter(d => of(d, 2).length), may = dishes.filter(d => !sure.includes(d) && of(d, 1).length), rest = dishes.length - sure.length - may.length + (sick ? 0 : safe.length), /** 店名就是賣這個的 */ shop = of(m.name, 2), guess = m.dishes.length || shop.length ? [] : of(m.name, 1); fine += dishes.length - sure.length - may.length;
+    const names = uniq([...sure.flatMap(d => of(d, 2)), ...(sick || !m.dishes.length ? shop : [])]).join('、'), may_ = uniq(may.flatMap(d => of(d, 1))).join('、'); if (!names && !may_ && !guess.length) { if (!m.dishes.length) none++; return extra; }
     const note = foods.map(f => handled(f, m.note)).find(Boolean) || (sick ? '' : instead(foods, m.note)), line = (say: string, miss: boolean, tell?: string): Line[] => [{ n: m.n, say: ofMeal(m) + say + (note ? `，寫了${cite(note)}` : tell ?? ''), miss: miss && !note, ...(tell !== undefined && { guess: true as const }) }], also = may.length ? `，${dish(may)}多半也有` : '', ask_ = sick ? '' : '，點之前先問';
     // 還有別的可以點，就講別點哪一道；店名就是賣這個的、會過敏的，整家都要換
-    return names && sure.length && rest && !sick && !shop.length ? line(`別點${dish(sure)}${also}`, false) : names ? line(`有${names}${sure.length ? `：${dish(sure)}` : ''}${also}`, true) : may_ ? line(`的${dish(may)}多半有${may_}`, sick, ask_) : line(`多半有${guess.join('、')}`, sick, ask_);
+    return [...(names && sure.length && rest && !sick && !shop.length ? line(`別點${dish(sure)}${also}`, false) : names ? line(`有${names}${sure.length ? `：${dish(sure)}` : ''}${also}`, true) : may_ ? line(`的${dish(may)}多半有${may_}`, sick, ask_) : line(`多半有${guess.join('、')}`, sick, ask_)), ...extra];
   });
-  if (!meals.length) return { ask, good: '', lines: [{ n: 0, say: '行程還沒寫吃什麼', miss: false }] }; const good = !fine || lines.some(l => l.miss) ? '' : `${lines.length ? '其他的菜名' : '寫出來的菜'}裡沒有${what}`;
+  if (!meals.length) return { ask, good: '', lines: [{ n: 0, say: '行程還沒寫吃什麼', miss: false }] }; const /** 每一道不是沒有，就是交代好了 */ told = !lines.some(l => l.miss || l.guess) && (fine > 0 || lines.length > 0), good = !fine || lines.some(l => l.miss) ? '' : `${lines.length ? '其他的菜名' : '寫出來的菜'}裡沒有${what}`;
   if (none) lines.push({ n: 0, say: none === meals.length ? `只寫了去哪裡吃，沒寫點什麼，看不出有沒有${what}` : `有 ${none} 餐沒寫點什麼`, miss: false });
   // 湯頭、醬料、同一鍋油看不出來。過敏會出事，不能說做到了
-  return sick ? { ask, good: '', lines: [...lines, { n: 0, say: `${good ? `${good}，` : ''}點餐前還是要問店家`, miss: false }], ...(good && { seems: good }) } : { ask, good, lines };
+  return sick ? { ask, good: '', lines: [...lines, { n: 0, say: `${good ? `${good}，` : ''}點餐前還是要問店家`, miss: false }], ...((good || told) && { seems: good || '寫了怎麼避開' }) } : { ask, good, lines };
 }
 
 // —— 坐車、坐船、高的地方 ——

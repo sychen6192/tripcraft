@@ -72,7 +72,7 @@ function trade(x: unknown, from: string, to: Shop): unknown {
 
 /** 一輪用一個，查過什麼都記著。原本就在行程裡的、使用者自己講的，不懷疑。most 是最多去地圖、網頁上找幾次，more 是背景查營業時間的，shut 是上網看有沒有在整修的；對考題的時候不趕時間，放寬（exam.ts） */
 export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 4 }) {
-  const old = placesOf(turn.start), spots: Spot[] = [], real = new Map<string, boolean>(), /** 在地圖上用名字找過的 */ sought = new Set<string>(), /** 吃的、住的在哪，多半是店家清單給的 */ sites = new Map<string, Pt>(), /** 一模一樣的只有一個地方叫這個名字，才說得準它在哪；連鎖店、到處都有的名字是 undefined */ only = new Map<string, Pt | undefined>(), pages: Hit[] = []; let read = '', { maps, webs, more } = most, down = false; /** 查不到的，清單上有誰名字跟它像 */ const alike = new Map<string, Shop[]>();
+  const old = placesOf(turn.start), spots: Spot[] = [], real = new Map<string, boolean>(), /** 在地圖上用名字找過的 */ sought = new Set<string>(), /** 吃的、住的在哪，多半是店家清單給的 */ sites = new Map<string, Pt>(), /** 一模一樣的只有一個地方叫這個名字，才說得準它在哪；連鎖店、到處都有的名字是 undefined */ only = new Map<string, (Pt & Pick<Spot, 'box'>) | undefined>(), pages: Hit[] = []; let read = '', { maps, webs, more } = most, down = false; /** 查不到的，清單上有誰名字跟它像 */ const alike = new Map<string, Shop[]>();
   /** 公用站忙的時候會擋一下（真的回過 HTTP 629），等幾秒再問多半就好；連兩次都不行才當它斷了 */
   const find: typeof locate = (...a) => locate(...a).catch(async e => { if (/openstreetmap/.test(config.nominatim ?? '')) await new Promise(r => setTimeout(r, 4000)); if (a[1]?.aborted) throw e; return locate(...a); });
   const note = (list: Spot[]) => void spots.push(...list), learn = (hits: Hit[]) => { pages.push(...hits); pages.splice(0, pages.length - 80); read = (read + '\n' + hits.map(h => flat(h.title + ' ' + h.snippet)).join('\n')).slice(-60_000); };

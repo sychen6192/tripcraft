@@ -46,6 +46,8 @@ export function mergeProof(old: Proofs | undefined, patch: unknown): Proofs {
 export const PASSING = /站$|車站|機場|航廈|碼頭|轉運|飯店|旅館|民宿|酒店|hotel|租車|取車|還車|退房|入住/i;
 /** 沒有門的地方寫「全天開放」，不用查 */
 const OUTDOOR = /(?:[街路巷橋山峰湖溪潭灣島岬濱]|公園|廣場|[海河岸][邊灘岸堤]|沙灘|步道|綠道|瀑布|燈塔|觀景台)$/, ALL_DAY = /全天|全日|24\s*小時|二十四小時/;
+/** 寫明只在外面看的，幾點開不用管 */
+export const outside = (s: { name?: unknown; review?: unknown }) => /外觀|外拍|路過/.test(String(s.name ?? '')) || /只(?:在|從)外面?(?:看|拍|欣賞)|只(?:看|拍|欣賞)(?:建築)?外觀|(?:看|拍)(?:建築)?外觀就好|(?:^|[，。；,;])不(?:入內|進去)(?:參觀)?(?:$|[，。；,;])/.test(String(s.review ?? ''));
 /** 寫了跟沒寫一樣 */
 const vague = (s: unknown) => !s || /待確認|待查|不確定|不明|未知/.test(String(s));
 const two = (n: number) => String(n).padStart(2, '0'), clock = (m: number) => `${two(Math.floor(m / 60) % 24)}:${two(m % 60)}`, over = (a: Span, b: Span) => a[0] < b[1] && a[1] > b[0], sorted = (a: Span[]) => [...a].sort((x, y) => x[0] - y[0]);
@@ -86,7 +88,7 @@ export function rows(t: Trip | null): Row[] {
   };
   t?.days.forEach((d, i) => {
     /** 吃的沒有位置，用那天其他站的 */ const at = (s?: Obj) => (typeof s?.lat === 'number' && typeof s.lng === 'number' ? { lat: s.lat, lng: s.lng } : undefined), near = d.slots?.map(at).find(Boolean);
-    d.slots?.forEach((s, k) => add(`days[${i}].slots[${k}]`, s.name, i + 1, k, d.date, s.time, [s.openingHours, s.closedDays].filter(Boolean).join('，'), '', at(s) ?? near));
+    d.slots?.forEach((s, k) => void (outside(s) || add(`days[${i}].slots[${k}]`, s.name, i + 1, k, d.date, s.time, [s.openingHours, s.closedDays].filter(Boolean).join('，'), '', at(s) ?? near)));
     (d.dining as Obj[] | undefined)?.forEach((m, k) => add(`days[${i}].dining[${k}]`, m.place, i + 1, -1, d.date, m.time, m.hours ?? '', m.meal ?? '', near));
   });
   return out;
