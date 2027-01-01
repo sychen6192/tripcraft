@@ -165,3 +165,9 @@ export async function polish(turn: Turn, ask: (prompt: string) => Promise<string
   }
   return n;
 }
+/** 兩串字照順序有幾個一樣：「恰圖恰市集」和「洽圖洽市集」有三個 */
+export function same(a: string, b: string): number {
+  let row = Array<number>(b.length + 1).fill(0);
+  for (const x of a) { const next = [0]; for (let i = 0; i < b.length; i++) next.push(x === b[i] ? row[i] + 1 : Math.max(row[i + 1], next[i])); row = next; }
+  return row[b.length];
+}

@@ -5,7 +5,7 @@ import { CARE, KID, LATE, PACE, purse, RIDE_MAX, WALK, type Brief } from './brie
 import { engine } from './engine.ts';
 import { PASSING } from './proof.ts';
 import type { Day, Trip } from './trip.ts';
-import { count } from './words.ts';
+import { count, same } from './words.ts';
 
 type Obj = Record<string, any>;
 /** 一句看到的事。n 是第幾天，0 是整趟。miss 是沒做到；不是的話就是說不準，要他自己看一下 */
@@ -125,14 +125,20 @@ function like(x: Look, k: string): Term | null {
   const re = SIGHT[k]; if (!re) return null; const find = (say: boolean) => x.days.flatMap(d => uniq([...d.stops.filter(s => re.test(say ? s.all : s.name)).map(s => s.name), ...d.meals.filter(m => re.test(say ? text(m.name, m.note) : m.name)).map(m => m.name), ...(d.stay.name && re.test(text(d.stay.name, say && d.stay.note)) ? [String(d.stay.name)] : [])]).map(name => `${day(d.n)}「${name}」`)), by = find(false), hit = by.length ? by : find(true);
   return { ask: `想多排${k}`, good: hit.length ? few(hit, '處', '、') : '', lines: hit.length ? [] : [{ n: 0, say: '沒看到有排', miss: true }] };
 }
-const flat = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/臺/g, '台').replace(/[\s・·.,，。「」()（）'’&-]/g, '');
+/** 同一個地方，大家有兩種以上的叫法 */
+const ALSO: [RegExp, string][] = [[/洽圖洽|札都甲|chatuchak|jatujak/g, '恰圖恰'], [/usj|universalstudios(?:japan)?/g, '環球影城'], [/(?:tokyo)?disney(?:land|sea|resort)?|迪斯尼/g, '迪士尼'], [/(?:tokyo)?skytree/g, '晴空塔'], [/鹿苑寺/g, '金閣寺'], [/慈照寺/g, '銀閣寺'], [/lotteworld/g, '樂天世界']];
+const flat = (s: unknown) => ALSO.reduce((x, [r, b]) => x.replace(r, b), String(s ?? '').normalize('NFKC').toLowerCase().replace(/臺/g, '台').replace(/[\s・·.,，。「」()（）'’&-]/g, ''));
 /** 去掉後面那個種類，剩下的才是它自己的名字：古宇利島、奇美博物館 */
-const CORE = /^(?:國立|市立|[台臺]灣)?(.{2,}?)(?:博物館|美術館|文創園區|文化園區|國家公園|大橋|老街|夜市|市場|公園|神社|大社|[古步]道|車站|[館樓堡寺廟宮城塔園街巷山湖海島嶼橋村谷溪港灣])$/;
+const CORE = /^(?:國立|市立|[台臺]灣)?(.{2,}?)(?:博物館|美術館|文創園區|文化園區|國家公園|大橋|老街|夜市|市場|公園|中心|園區|神社|大社|[古步]道|車站|[館樓堡寺廟宮城塔園街巷山湖海島嶼橋村谷溪港灣])$/;
+/** 簡稱：科博館、北美館、傳藝中心，字都照順序在裡面。「台史博」是「台史博館」 */
+const short = (a: string, s: string): boolean => /[^館]{2}[博美]$/.test(a) ? short(a + '館', s) : a.length > 2 && a.length < 6 && /[館園心]$/.test(a) && s.length > a.length && /[館園心]\d?館?$/.test(s) && s.includes(a.at(-1)!) && same(a, s) === a.length;
+/** 像，可是不敢說就是：差一兩個字的，或是字都在裡面、順序不一樣（南故宮，國立故宮博物院南部院區） */
+const nearly = (a: string, s: string) => (a.length > 3 && same(a, s) / Math.max(a.length, s.length) > 0.65) || (s.length > a.length && (a.length > 2 ? [...a].every(c => s.includes(c)) : a.length > 1 && same(a, s) === a.length));
 /** 點名的有沒有排進去。名字前面多寫、少寫這趟的地名都算（東京迪士尼、迪士尼）；只有一半像的（古宇利島、古宇利大橋）請他看一下 */
 function must(x: Look, k: string): Term {
-  const city = flat(x.t.destination), a = flat(k), names = uniq([a, city && a.startsWith(city) && a.length > city.length + 1 ? a.slice(city.length) : a]), has = (s: string) => names.some(n => flat(s).includes(n)), rev = (s: string) => { const y = flat(s); return y.length > 2 && a.includes(y); };
-  const on = x.days.filter(d => d.stops.some(s => has(s.name) || rev(s.name)) || d.meals.some(m => has(text(m.name, ...m.dishes)) || rev(m.name))), near = on.length ? [] : x.days.filter((d, i) => has(text(...d.stops.map(s => s.all), ...d.meals.map(m => m.note), x.t.days[i].theme, d.stay.name))), core = CORE.exec(names.at(-1)!)?.[1], half = on.length || !core ? undefined : all(x, d => [...d.stops, ...d.meals]).find(s => flat(s.name).includes(core));
-  return { ask: `要有${k}`, good: on.length ? on.map(d => day(d.n)).join('、') : '', lines: on.length ? [] : half ? [{ n: half.n, say: `有「${half.name}」，看看是不是這個`, miss: false }] : near.length ? [{ n: near[0].n, say: '有提到，沒有單獨排一站', miss: false }] : [{ n: 0, say: '還沒排進去', miss: true }] };
+  const city = flat(x.t.destination), a = flat(k), names = uniq([a, city && a.startsWith(city) && a.length > city.length + 1 ? a.slice(city.length) : a]), has = (s: string) => names.some(n => flat(s).includes(n) || short(n, flat(s))), rev = (s: string) => { const y = flat(s); return y.length > 2 && a.includes(y); };
+  const on = x.days.filter(d => d.stops.some(s => has(s.name) || rev(s.name)) || d.meals.some(m => has(text(m.name, ...m.dishes)) || rev(m.name))), near = on.length ? [] : x.days.filter((d, i) => has(text(...d.stops.map(s => s.all), ...d.meals.map(m => m.note), x.t.days[i].theme, d.stay.name))), core = CORE.exec(names.at(-1)!)?.[1], half = on.length ? undefined : all(x, d => [...d.stops, ...d.meals]).find(s => (core && flat(s.name).includes(core)) || names.some(n => nearly(n, flat(s.name)))), /** 寫的是全名，講一下是哪一個 */ full = (d: Look['days'][number]) => { const s = [...d.stops, ...d.meals].find(s => has(s.name)); return s && !names.some(n => flat(s.name).includes(n)) ? `「${s.name}」` : ''; };
+  return { ask: `要有${k}`, good: on.map(d => day(d.n) + full(d)).join('、'), lines: on.length ? [] : half ? [{ n: half.n, say: `有「${half.name}」，看看是不是這個`, miss: false }] : near.length ? [{ n: near[0].n, say: '有提到，沒有單獨排一站', miss: false }] : [{ n: 0, say: '還沒排進去', miss: true }] };
 }
 /** 「不去夜市」：名字裡有的就不行 */
 const shun = (x: Look, ask: string, k: string): Term => { const a = [...all(x, d => d.stops), ...all(x, d => d.meals)].filter(s => flat(s.name).includes(flat(k))); return { ask, good: a.length ? '' : '都沒排', lines: a.map(s => ({ n: s.n, say: `排了「${s.name}」`, miss: true })) }; };

@@ -67,6 +67,13 @@ test('點名的：名字多寫、少寫地名都算，吃的看菜名，只在�
   const t = trip({ slots: [stop('東京迪士尼樂園'), stop('臺南市美術館 2 館', '12:00–13:00', { review: '旁邊就是林百貨' })], dining: [{ meal: '午餐', place: '老店', dishes: [{ name: '台南牛肉湯', price: '' }] }] }), x = said(on({ must: ['迪士尼', '台南牛肉湯', '牛肉湯', '林百貨', '奇美博物館', '台南市美術館'] }, t));
   assert.deepEqual(x, { 要有迪士尼: '好 第 1 天', 要有台南牛肉湯: '好 第 1 天', 要有牛肉湯: '好 第 1 天', 要有林百貨: '看 第 1 天有提到，沒有單獨排一站', 要有奇美博物館: '沒 還沒排進去', 要有台南市美術館: '好 第 1 天' });
 });
+test('點名用簡稱、別的叫法，也認得是同一個；差一點的請他看，不同的地方不能當成有', () => {
+  const is = (k: string, name: string) => Object.values(said(on({ must: [k] }, trip({ slots: [stop(name)] }))))[0];
+  for (const [k, name] of [['科博館', '國立自然科學博物館'], ['北美館', '臺北市立美術館'], ['海生館', '國立海洋生物博物館'], ['科工館', '國立科學工藝博物館'], ['南美館', '台南市美術館 1 館'], ['奇美館', '奇美博物館'], ['台史博', '國立臺灣歷史博物館'], ['傳藝中心', '國立傳統藝術中心']]) assert.equal(is(k, name), `好 第 1 天「${name}」`, k);
+  for (const [k, name] of [['故宮', '國立故宮博物院'], ['USJ', '日本環球影城'], ['洽圖洽週末市集', '恰圖恰週末市集'], ['金閣寺', '鹿苑寺'], ['黃大仙', '嗇色園黃大仙祠']]) assert.equal(is(k, name), '好 第 1 天', k);
+  for (const [k, name] of [['南故宮', '國立故宮博物院南部院區'], ['兒樂', '兒童新樂園'], ['古宇利島', '古宇利大橋'], ['淺草寺', '淺草']]) assert.equal(is(k, name), `看 第 1 天有「${name}」，看看是不是這個`, k);
+  for (const [k, name] of [['科博館', '國立台灣美術館'], ['北美館', '國立故宮博物院'], ['國美館', '國立歷史博物館'], ['昌德宮', '景福宮'], ['大東夜市', '花園夜市'], ['奇美博物館', '台南市美術館'], ['日月潭', '向山遊客中心']]) assert.equal(is(k, name), '沒 還沒排進去', k);
+});
 test('「一個人五千」「2 萬 5」是多少；不是台幣、看不出來就不算', () => {
   for (const [s, want] of [['一個人五千', { most: 5000, each: true }], ['一人一萬二', { most: 12_000, each: true }], ['2 萬', { most: 20_000 }], ['2萬5', { most: 25_000 }], ['30,000 以內', { most: 30_000 }], ['一萬五千', { most: 15_000 }], ['兩個人三萬', { most: 30_000, each: false }], ['全部 1.5 萬', { most: 15_000, each: false }], ['每個人 3k', { most: 3000, each: true }], ['5 萬日圓', null], ['不多', null], ['', null]] as const) assert.deepEqual(sumOf(s), want, s);
   const ask = (budget: string, people?: number, total = 'NT$8,000–9,000／人') => { const t = on({ budget, people }); return Object.values(said({ ...t, budget: { ...(t as any).budget, total } } as Trip))[0]; };

@@ -1,5 +1,5 @@
 // 名字對名字：AI 寫的這個地方，跟地圖上、店家清單上的是不是同一個。全是看字，不連外。
-import { trad } from '../shared/words.ts';
+import { same, trad } from '../shared/words.ts';
 import type { Kind } from './kinds.ts';
 import type { Spot } from './places.ts';
 import type { Shop } from './shops.ts';
@@ -42,12 +42,6 @@ export const spell = (w: string) => DISH.find(d => d.includes(w.toLowerCase())) 
 const words = new Intl.Segmenter('zh-Hant', { granularity: 'word' });
 /** 「太魯閣砂卡礑步道」前面多寫了地區，地圖上只有「砂卡礑步道」。剩下太短的、是店的不拆，「海風老宅咖啡館」拆出來的「老宅咖啡館」到處都對得上 */
 export function drop(name: string): string { const first = [...words.segment(name)][0]?.segment ?? '', rest = name.slice(first.length); return first.length > 1 && wide(rest) > 3 && !SHOP.test(rest) ? rest.trim() : ''; }
-/** 兩串字照順序有幾個一樣 */
-export function same(a: string, b: string): number {
-  let row = Array<number>(b.length + 1).fill(0);
-  for (const x of a) { const next = [0]; for (let i = 0; i < b.length; i++) next.push(x === b[i] ? row[i] + 1 : Math.max(row[i + 1], next[i])); row = next; }
-  return row[b.length];
-}
 /** 地圖上這個是不是他寫的那個：2 就是，1 應該是，0 不是。只有 2 才拿來改位置，「花園夜市停車場」證明得了有花園夜市，但不是花園夜市 */
 export function match(name: string, spot: Pick<Spot, 'name' | 'also'>, cities: string[] = []): 0 | 1 | 2 {
   const a = own(name, cities), least = wide(a) ? 0.5 : 0.6;

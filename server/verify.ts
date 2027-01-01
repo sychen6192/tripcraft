@@ -7,7 +7,8 @@ import { filled, mergeProof, rows, type Proof, type Proofs } from '../shared/pro
 import { hotelsOf, placesOf, SECTIONS, todayISO, type Day, type Op, type Slot, type Trip, type Turn } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
 import type { Kind } from './kinds.ts';
-import { core, dishes, drop, flat, kindOf, label, listed, match, mentions, own, same, SHOP, shopish, spell, toFind } from './names.ts';
+import { core, dishes, drop, flat, kindOf, label, listed, match, mentions, own, SHOP, shopish, spell, toFind } from './names.ts';
+import { same } from '../shared/words.ts';
 import { inside, locate, meters, type Pt, type Spot } from './places.ts';
 import { backed, proofIn } from './proof.ts';
 import { webSearch, type Hit } from './search.ts';
