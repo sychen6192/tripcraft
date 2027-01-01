@@ -4,11 +4,15 @@ import { applyOp, Turn, type Trip } from '../shared/trip.ts';
 import { mockLLM, type Step } from './mock-llm.ts';
 
 // 假的地圖：只有這幾個地方。範圍是 [南, 北, 西, 東]
-const MAP: Record<string, { at: [number, number]; box?: number[]; also?: Record<string, string>; type?: string; road?: boolean }> = {
+const MAP: Record<string, { at: [number, number]; box?: number[]; also?: Record<string, string>; type?: string; road?: boolean; /** 城市、一區 */ area?: true; /** 只有在那附近找才有 */ near?: true; /** 查這些字的時候，不是它也回它 */ hears?: string }> = {
   赤崁樓: { at: [22.9975, 120.2025] }, 臺南孔子廟: { at: [22.9905, 120.2042] }, 花園夜市: { at: [23.0112, 120.2005] }, 花園夜市停車場: { at: [23.0109, 120.1991] }, 神農街: { at: [22.9977, 120.1962] }, 林百貨: { at: [22.9917, 120.2024], also: { 'name:en': 'Hayashi Department Store' } },
   墾丁國家公園: { at: [21.98, 120.79], box: [21.88, 22.08, 120.68, 120.9] }, 度小月: { at: [22.9925, 120.2032] }, 台南大飯店: { at: [22.9956, 120.2065], type: 'hotel' }, 'Tour Eiffel': { at: [48.8583, 2.2945], also: { 'name:zh': '埃菲尔铁塔' } }, 'Siam Paragon': { at: [13.7468, 100.535] }, 國際通: { at: [26.2168, 127.6918], road: true }, 砂卡礑步道: { at: [24.1612, 121.6126] }, 臥佛寺: { at: [13.7465, 100.493] }, 해운대고양이골목길벽화마을: { at: [35.161, 129.162] }, 해운대해수욕장해변: { at: [35.1587, 129.1604] },
   // 同名的：井號後面只是用來分
   '中山公園#台北': { at: [25.0386, 121.56] }, '中山公園#台中': { at: [24.1447, 120.6848] }, 台中車站: { at: [24.1372, 120.6869] }, '春水堂#台北': { at: [25.04, 121.56] }, 鹿港天后宮: { at: [24.0567, 120.4328] }, '天后宮#1': { at: [23.9, 120.58] }, '天后宮#2': { at: [24.2, 120.5] }, '鼎泰豐#信義店': { at: [25.0334, 121.5301] },
+  // 真的地圖就是這樣回的：「花蓮 七星潭」找不到；圖書館和博物館在隔壁，名字有六成像；沒有「赤崁蔬食」就拿別家蔬食來回
+  七星潭: { at: [24.0258, 121.6323], near: true }, 北投溫泉博物館: { at: [25.1366, 121.5072] }, 臺北市立圖書館北投分館: { at: [25.1364, 121.5063], also: { alt_name: '北投圖書館' } }, 芳珍蔬食: { at: [22.9981, 120.2051], hears: '蔬食' }, 春木蔬食館: { at: [22.9962, 120.2044], hears: '蔬食' },
+  沖繩美麗海水族館: { at: [26.6944, 127.878] }, 首里城跡の石材: { at: [26.6921, 127.9283] }, 首里城: { at: [26.217, 127.7195], also: { pref: '沖繩' } },
+  '南庄#中國': { at: [30.2, 115.1], area: true }, 南庄鄉: { at: [24.597, 120.999], area: true }, 高山站: { at: [36.1412, 137.2516], also: { country: '日本' } }, 高山市: { at: [36.1461, 137.2522], also: { country: '日本' }, area: true }, 高山村: { at: [24.9, 121.2], area: true },
 };
 const WEB: Record<string, string> = { 阿堂鹹粥: '台南早餐吃阿堂鹹粥，西門路上，早上五點開。', 謝宅: '謝宅是台南的老屋民宿，在西市場旁邊。' };
 let llm: Awaited<ReturnType<typeof mockLLM>>, asked: { map: URL[]; web: string[]; /** 在背景查幾點開的，框很小 */ hours: string[] } = { map: [], web: [], hours: [] }, down: boolean | number = false, broke = 0; const real = globalThis.fetch; // down 是數字就只斷那幾次
@@ -18,7 +22,7 @@ test.before(async () => {
     const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); if (down) { broke++; if (typeof down === 'number') down--; throw new Error('fetch failed'); } const q = url.searchParams.get('q')!;
     if (url.hostname === 'searx.test') { asked.web.push(q); return Response.json({ results: Object.entries(WEB).filter(([k]) => q.includes(k)).map(([title, content]) => ({ title, url: 'https://a.tw', content })) }); }
     const [x0, y1, x1, y0] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [-180, 90, 180, -90]; if (x1 - x0 < 0.3) asked.hours.push(q); else asked.map.push(url); const bits = [...q.replace(/台南|台北(?!車站)|台中(?!車站)|彰化|\s/g, '')];
-    return Response.json(Object.entries(MAP).filter(([k, m]) => bits.every(c => (k + Object.values(m.also ?? {}).join('')).includes(c)) && m.at[0] > y0 && m.at[0] < y1 && m.at[1] > x0 && m.at[1] < x1).map(([k, m]) => [k.split('#')[0], m] as const).map(([name, m]) => ({ name, display_name: name + ', 某市', lat: String(m.at[0]), lon: String(m.at[1]), type: m.type ?? 'attraction', category: m.road ? 'highway' : 'tourism', namedetails: { name, ...m.also }, boundingbox: (m.box ?? [m.at[0] - 0.0005, m.at[0] + 0.0005, m.at[1] - 0.0005, m.at[1] + 0.0005]).map(String) })));
+    return Response.json(Object.entries(MAP).filter(([k, m]) => (bits.every(c => (k + Object.values(m.also ?? {}).join('')).includes(c)) || (m.hears && q.includes(m.hears))) && (!m.near || x1 - x0 < 9) && m.at[0] > y0 && m.at[0] < y1 && m.at[1] > x0 && m.at[1] < x1).map(([k, m]) => [k.split('#')[0], m] as const).map(([name, m]) => ({ name, display_name: name + ', 某市', lat: String(m.at[0]), lon: String(m.at[1]), type: m.type ?? 'attraction', category: m.road ? 'highway' : m.area ? 'boundary' : 'tourism', namedetails: { name, ...m.also }, boundingbox: (m.box ?? [m.at[0] - 0.0005, m.at[0] + 0.0005, m.at[1] - 0.0005, m.at[1] + 0.0005]).map(String) })));
   });
 });
 test.after(() => llm.close());
@@ -58,6 +62,20 @@ test('寫對的不要搬走：別的城市有同名的、同名的好幾個、�
   // 整天都寫到別的城市去才是真的錯了；沒寫位置的，也不要拿別的城市的來補
   let r = await look([at('赤崁樓', 25.04, 121.51), at('林百貨', 25.05, 121.52)]); assert.deepEqual(r.slots.map(s => s.lat), [22.9975, 22.9917]);
   r = await look([at('台中車站', 24.1372, 120.6869), at('春水堂')], { trip: base({ destination: '台北、台中' }) }); assert.equal(r.slots[1].lat, undefined); assert.deepEqual(r.lost, []);
+});
+test('名字有一半像的，要它自己查到的才算；店家要一樣才算；一整天都沒寫位置，就到那個城市附近找', async () => {
+  let r = await look([at('北投溫泉博物館'), at('北投圖書館')], { trip: base({ destination: '台北' }) }); assert.deepEqual(r.slots.map(s => s.lat), [25.1366, 25.1364], '不能把圖書館搬到隔壁的博物館'); assert.deepEqual(r.lost, []);
+  assert.deepEqual((await look([at('赤崁樓', 22.9975, 120.2025)], { dining: [{ place: '赤崁蔬食' }] })).lost, ['赤崁蔬食'], '地圖回的是別家蔬食'); assert.deepEqual((await look([at('赤崁樓', 22.9975, 120.2025)], { dining: [{ place: '春木蔬食' }] })).lost, []);
+  // 那一帶只有一塊叫「首里城跡の石材」的牌子，真的首里城在五十公里外。到處都有的名字，說不準是哪一個
+  r = await look([at('沖繩美麗海水族館'), at('首里城')], { trip: base({ destination: '沖繩' }) }); assert.deepEqual(r.slots.map(s => [s.lat, s.lng]), [[26.6944, 127.878], [26.217, 127.7195]]); assert.deepEqual(r.c.got('首里城').at && [r.c.got('首里城').at!.lat, r.c.got('首里城').ok], [26.217, true]); r = await look([at('天后宮')], { trip: base({ destination: '彰化' }) }); assert.deepEqual([r.c.got('天后宮').ok, r.c.got('天后宮').at], [true, undefined]);
+  r = await look([at('七星潭')], { trip: base({ destination: '花蓮縣' }) }); assert.deepEqual([r.slots[0].lat, r.slots[0].lng, r.lost.length], [24.0258, 121.6323, 0]); assert.deepEqual(asked.map.map(u => [u.searchParams.get('q'), !!u.searchParams.get('viewbox')]), [['花蓮 七星潭', false], ['七星潭', true]], '花蓮在哪查表，不用問');
+});
+test('城市在哪：常去的查表，地圖會把澎湖找到寮國、台東找到青島；沒列到的先看台灣的，講了國家就看那個國家的；整個國家沒有', async () => {
+  const { checker } = await import('../server/verify.ts'), { town, towns } = await import('../server/cities.ts'), where = async (destination: string, q = destination) => { asked = { map: [], web: [], hours: [] }; const p = await checker(new Turn(base({ destination }))).where(q); return p && [p.lat, p.lng]; }, known = (s: string) => { const p = town(s); return p && [p.lat, p.lng]; };
+  for (const [s, ...p] of [['澎湖', 23.566, 119.566], ['台灣台東縣', 22.755, 121.15], ['臺東', 22.755, 121.15], ['法國巴黎', 48.86, 2.341], ['胡志明市', 10.775, 106.701], ['濟州島', 33.5, 126.53]] as const) { assert.deepEqual(await where(s), p, s); assert.equal(asked.map.length, 0, s); }
+  assert.deepEqual(await where('北海道（札幌、小樽）', '小樽'), known('小樽')); assert.deepEqual(await where('南庄'), [24.597, 120.999]); assert.deepEqual(await where('日本高山'), [36.1461, 137.2522], '車站不算，要那個城市'); assert.equal(asked.map[0].searchParams.get('q'), '日本 高山'); assert.deepEqual(await where('高山'), [24.9, 121.2]);
+  for (const s of ['日本', '歐洲', '環島', '法國']) assert.equal(town(s), null, s); assert.equal(town('南庄'), undefined); assert.equal(town('台南赤崁樓'), undefined);
+  const all = towns(), home = all.slice(0, all.findIndex(t => t.name === '東京')).filter(t => !['香港', '澳門'].includes(t.name)); assert.ok(home.length > 45); for (const t of home) assert.ok(t.lat > 21.8 && t.lat < 26.5 && t.lng > 118.1 && t.lng < 122.2, t.name); assert.equal(new Set(all.map(t => t.name)).size, all.length); for (const t of all) assert.ok(Math.abs(t.lat) < 70 && Math.abs(t.lng) <= 180 && t.lng, t.name);
 });
 test('目的地有好幾個城市就都找；和歌山不是「和」歌山', async () => {
   assert.deepEqual((await look([at('海風老宅咖啡館', 34.2, 135.2)], { trip: base({ destination: '日本大阪、和歌山' }) })).lost, ['海風老宅咖啡館']); assert.deepEqual(asked.map.map(u => u.searchParams.get('q')), ['海風老宅咖啡館', '大阪 海風老宅咖啡館', '和歌山 海風老宅咖啡館']); assert.deepEqual(asked.web, ['海風老宅咖啡館 大阪 和歌山']);

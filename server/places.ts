@@ -5,8 +5,8 @@ import type { Proof, Veg, Wheel } from '../shared/proof.ts';
 import { todayISO } from '../shared/trip.ts';
 
 export interface Place { name: string; address: string; lat: number; lng: number; type: string; openingHours?: string; closedDays?: string }
-/** 對名字用的，多帶幾樣：其他叫法（英文、舊名），它佔的範圍 [南, 北, 西, 東]，是不是一條路，地圖上原本怎麼寫營業時間，是地圖上的哪一個（way/123），是不是沒有門的地方，輪椅進不進得去、有沒有素的 */
-export interface Spot extends Omit<Place, 'openingHours' | 'closedDays'> { also: string[]; box?: [number, number, number, number]; road?: true; hours?: string; ref?: string; free?: true; wheel?: Wheel; veg?: Veg }
+/** 對名字用的，多帶幾樣：其他叫法（英文、舊名），它佔的範圍 [南, 北, 西, 東]，是不是一條路，是不是一個城市、一區這種地名，地圖上原本怎麼寫營業時間，是地圖上的哪一個（way/123），是不是沒有門的地方，輪椅進不進得去、有沒有素的 */
+export interface Spot extends Omit<Place, 'openingHours' | 'closedDays'> { also: string[]; box?: [number, number, number, number]; road?: true; area?: true; hours?: string; ref?: string; free?: true; wheel?: Wheel; veg?: Veg }
 export interface Pt { lat: number; lng: number }
 const UA = `tripcraft/0.1 (${config.contact})`;
 const cache = new Map<string, Spot[]>();
@@ -43,7 +43,7 @@ export async function locate(raw: string, signal?: AbortSignal, near?: Pt, later
     const out = ((await r.json()) as any[]).map((p): Spot => ({
       name: p.name || String(p.display_name).split(',')[0], address: p.display_name, lat: +(+p.lat).toFixed(5), lng: +(+p.lon).toFixed(5), type: p.type,
       ...(p.extratags?.opening_hours ? { hours: String(p.extratags.opening_hours) } : OPEN.test(`${p.category}/${p.type}`) && { free: true as const }), ...(/^(?:node|way|relation)$/.test(p.osm_type) && Number.isInteger(p.osm_id) && { ref: `${p.osm_type}/${p.osm_id}` }),
-      also: [...new Set(Object.values(p.namedetails ?? {}).map(String))], ...(p.boundingbox?.length === 4 && { box: p.boundingbox.map(Number) }), ...(p.category === 'highway' && { road: true as const }), ...access(p.extratags ?? undefined),
+      also: [...new Set(Object.values(p.namedetails ?? {}).map(String))], ...(p.boundingbox?.length === 4 && { box: p.boundingbox.map(Number) }), ...(p.category === 'highway' && { road: true as const }), ...(/^(?:place|boundary)$/.test(p.category) && { area: true as const }), ...access(p.extratags ?? undefined),
     }));
     if (cache.size > 2000) cache.clear();
     cache.set(key, out);
@@ -51,7 +51,7 @@ export async function locate(raw: string, signal?: AbortSignal, near?: Pt, later
   }, signal, later);
 }
 /** 給模型和畫面看的：不用帶那幾樣，營業時間換成中文。on 是哪天要去，分季節的只講那一季 */
-export const lean = ({ also, box, road, hours, ref, free, wheel, veg, ...p }: Spot, on?: string): Place => ({ ...p, ...inWords(hours, on) });
+export const lean = ({ also, box, road, area, hours, ref, free, wheel, veg, ...p }: Spot, on?: string): Place => ({ ...p, ...inWords(hours, on) });
 /** 營業時間是從哪裡看來的，記在行程上，見 shared/proof.ts。看不懂的寫法當作沒寫 */
 export const proofOf = ({ hours, ref, free, wheel, veg }: Spot): Proof | undefined => { const w = inWords(hours); return ref ? { from: 'osm', on: todayISO(), ...((w.openingHours || w.closedDays) && { hours: hours!.trim() }), ref, ...(free && { free }), ...(wheel && { wheel }), ...(veg && { veg }) } : undefined; };
 /** 使用者在畫面上自己查的 */
