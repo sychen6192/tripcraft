@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
@@ -46,6 +46,10 @@ export const idle = (p: Page) => expect(p.locator('.wait')).toHaveCount(0, { tim
 
 export const trip = sample();
 export const days = trip.days.map(({ date, ...d }: any) => d);
+/** 十天的行程，那三天輪著用 */
+export const ten = { ...trip, title: '台南 10 天 9 夜', days: Array.from({ length: 10 }, (_, i) => structuredClone(days[i % 3])) };
+/** 橫著捲的那一排裡，這一顆是不是整顆露出來。兩邊淡出去的那一截不算看得到 */
+export const whole = (row: Locator, name: string) => row.locator('a,button').filter({ hasText: new RegExp(`^${name}$`) }).evaluate(n => { const a = n.getBoundingClientRect(), r = n.parentElement!.getBoundingClientRect(); return a.left >= r.left + 9 && a.right <= r.right - 31; });
 export const ops = (...o: object[]) => '<trip-ops>\n' + o.map(x => JSON.stringify(x)).join('\n') + '\n</trip-ops>';
 
 export const HOME = 'http://127.0.0.1:8899/'; let n = 0;
@@ -69,6 +73,15 @@ export async function frail() {
     async back() { await h.stop(); for (const x of ['-wal', '-shm']) rmSync(at('tripcraft.db' + x), { force: true }); copyFileSync(at('backup/tripcraft-2026-12-01.db'), at('tripcraft.db')); h = await host(dir, port); },
   };
 }
+/** 旁邊的分頁剛存的，這一頁晚 ms 毫秒才讀得到、才收到通知。瀏覽器本來就不保證馬上同步，機器忙的時候真的會慢幾毫秒，只是抓不準哪一次 */
+export const tardy = (p: Page, ms: number, only = '') => p.addInitScript(([ms, only]) => {
+  const { getItem, setItem, removeItem } = Storage.prototype, log = new Map<string, [number, string | null][]>(), all = () => Object.keys(localStorage), own = (k: string, v: string | null) => log.set(k, [[0, v]]); for (const k of all()) own(k, getItem.call(localStorage, k));
+  /** 一筆一筆排隊，時間到了才看得到 */
+  const look = (k: string) => { if (!k.startsWith(only)) return getItem.call(localStorage, k); const v = getItem.call(localStorage, k), q = log.get(k) ?? [[0, null]]; if (q.at(-1)![1] !== v) q.push([Date.now() + ms, v]); while (q.length > 1 && q[1][0] <= Date.now()) q.shift(); log.set(k, q); return q[0][1]; }; setInterval(() => { for (const k of new Set([...log.keys(), ...all()])) look(k); }, 10);
+  Storage.prototype.getItem = function (k) { return this === localStorage ? look(k) : getItem.call(this, k); }; // 自己寫的馬上看得到
+  Storage.prototype.setItem = function (k, v) { setItem.call(this, k, v); if (this === localStorage) own(k, String(v)); }; Storage.prototype.removeItem = function (k) { removeItem.call(this, k); if (this === localStorage) own(k, null); };
+  addEventListener('storage', e => { if (!e.isTrusted || !e.key?.startsWith(only)) return; e.stopImmediatePropagation(); const { key, oldValue, newValue } = e; setTimeout(() => dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })), ms + 20); }, true);
+}, [ms, only] as const);
 /** 手機會把背景的分頁凍住，別的分頁的通知先扣著，醒來才一次收到。打開頁面之前先裝 */
 export const dozy = (p: Page) => p.addInitScript(() => { const held: StorageEvent[] = []; let on = false; addEventListener('storage', e => { if (on) { e.stopImmediatePropagation(); held.push(e); } }, true); Object.assign(window, { sleep() { on = true; }, wake() { on = false; for (const { key, oldValue, newValue } of held.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); } }); });
 export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep()), wake = (p: Page) => p.evaluate(() => (window as any).wake());
@@ -81,6 +94,11 @@ async function lag(c: BrowserContext, most: number) {
 }
 /** 一台新的裝置 */
 export async function device(b: Browser, url = HOME, at = { width: 390, height: 780 }, /** 假裝現在是這個時間 */ when = '') { const c = await b.newContext({ viewport: at, hasTouch: at.width < 900, isMobile: at.width < 900, extraHTTPHeaders: { 'x-forwarded-for': spot() }, permissions: ['clipboard-read', 'clipboard-write'] }); if (process.env.LAG) await lag(c, Number(process.env.LAG)); const p = await c.newPage(), errors = await quiet(p); if (when) await p.clock.setFixedTime(new Date(when)); await p.goto(url); return { c, p, errors }; }
+/** 一根手指滑過去，停一下再放開，不會甩出去 */
+export async function swipe(p: Page, x: number, y: number, dx: number, dy: number) {
+  const cdp = await p.context().newCDPSession(p), at = (type: 'touchStart' | 'touchMove' | 'touchEnd', t?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: t === undefined ? [] : [{ x: x + dx * t, y: y + dy * t }] });
+  await at('touchStart', 0); for (let i = 1; i <= 12; i++) { await at('touchMove', i / 12); await p.waitForTimeout(16); } await p.waitForTimeout(80); await at('touchEnd'); await p.waitForTimeout(100); await cdp.detach();
+}
 /** 最後寄給他的那封登入信 */
 export const mail = async (to: string): Promise<Mail> => { let m: Mail | null = null; await expect.poll(async () => (m = await (await fetch('http://127.0.0.1:8897/mail?to=' + encodeURIComponent(to))).json())).not.toBeNull(); return m!; };
 const post = (p: Page, path: string, body: object, cookie = '') => fetch(new URL('/api/' + path, p.url()), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(p.url()).origin, 'x-forwarded-for': spot(), cookie }, body: JSON.stringify(body) });

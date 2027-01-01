@@ -4,7 +4,7 @@ import { facts, trimBrief, WHO, type Brief } from './brief.ts';
 import { engine } from './engine.ts';
 import { aboutMoney } from './money-talk.ts';
 import type { Op } from './trip.ts';
-import { titled } from './words.ts';
+import { COUNT, count, titled } from './words.ts';
 
 /** 還沒排的時候多了去哪、哪天走。start 是挑好的那天；when 是只說了大概（3 月、過年）。where 是空字串代表講了，但認不出地名 */
 export interface Heard extends Brief { where?: string; start?: string; when?: string }
@@ -60,8 +60,7 @@ export function quick(h: Heard, today: string): { label: string; start?: string;
 }
 
 // —— 聽 ——
-const CN = '零一二三四五六七八九', N = '(\\d{1,2}|[一二兩三四五六七八九十]{1,3})', WK = '(?:週|周|禮拜|星期)';
-const num = (s: string) => { if (/^\d+$/.test(s)) return +s; const x = s.replace('兩', '二'), i = x.indexOf('十'), a = i < 0 ? '' : x.slice(0, i), b = x.slice(i + 1); return a.length > 1 || b.length > 1 ? NaN : (i < 0 ? 0 : a ? CN.indexOf(a) * 10 : 10) + (b ? CN.indexOf(b) : 0); };
+const N = COUNT, num = count, WK = '(?:週|周|禮拜|星期)';
 const re = (s: string, f = 'u') => new RegExp(s, f);
 const MON = '(1[0-2]|0?[1-9]|十[一二]?|[一二三四五六七八九])', DAY = '(3[01]|[12]\\d|0?[1-9]|[二三]?十[一二三四五六七八九]?|[一二三四五六七八九])';
 const NOON = '(?:早上|上午|中午|下午|傍晚|晚上|下班後?|請假)?', /** 「週三到五」「週六日」後面那一截 */ SPAN = `(?:\\s*${NOON}\\s*(?:-|–|—|~|到|至)\\s*[這本下]?個?${WK}?([一二三四五六日天])(?![天個點月])|(?<=六)\\s*[、跟和]?\\s*${WK}?([日天])(?![本氣空後]))`;

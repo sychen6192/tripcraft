@@ -1,6 +1,6 @@
 // 修改不會不見：雲端存不下、回應掉在路上、離線改了很多、登入在別台被登出、還沒存上去就登出
 import { expect, test, type Page } from '@playwright/test';
-import { again, cards, cloud, days, device, done, edit, fresh, HOME, mail, quiet, ready, stored, tab } from './helpers.ts';
+import { again, cards, cloud, days, device, done, edit, erase, fresh, HOME, idle, mail, plan, quiet, ready, stored, tab, tardy } from './helpers.ts';
 
 const online = (p: Page) => p.evaluate(() => dispatchEvent(new Event('online')));
 /** 直接改這台存著的那份，假裝是上次關掉時的樣子 */
@@ -10,6 +10,12 @@ test('雲端存滿了：原因一直掛著，修改留在這台；有空間了�
   const { c, p, errors } = await ready(browser), say = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。'; await p.route('**/api/trips/*/ops', r => r.fulfill({ status: 413, json: { error: say } }));
   await edit(p, '赤崁樓'); await expect(p.locator('.banner')).toHaveText(say); await expect(p.getByRole('alert')).toHaveText(say); await expect(cards(p)).toHaveCount(8); await again(p); await p.locator('.home .open', { hasText: '台南' }).first().click(); await tab(p, '行程'); await expect(cards(p)).toHaveCount(8); await expect(p.locator('.banner')).toHaveText(say); await fresh(p); await expect(p.locator('.home .banner, .chat > .banner')).toHaveText(say);
   expect((await cloud(p)).days[0].slots).toHaveLength(3); await p.unroute('**/api/trips/*/ops'); await online(p); await expect(p.locator('.banner')).toHaveCount(0); await stored(p); expect((await cloud(p)).days[0].slots).toHaveLength(2); expect(errors.filter(e => !/413/.test(e))).toEqual([]); await c.close();
+});
+test('雲端存滿了，照著說的刪掉一份：剩下的當場就存上去。正在對的時候才有空間、又連上一次，也不用再等一分鐘', async ({ browser }) => {
+  const { c, p } = await ready(browser), say = '雲端存滿了，新的修改只留在這台裝置上。刪掉用不到的行程，就會補存上去。', banner = p.locator('.banner'), first = () => p.locator('#list .open').first().click(); let full = true, asked = 0, go = () => {}; const wait = new Promise<void>(ok => { go = ok; });
+  await fresh(p); await plan(p); await idle(p); await tab(p, '行程'); await stored(p); await p.route('**/api/trips/*/ops', r => (full ? r.fulfill({ status: 413, json: { error: say } }) : r.continue())); await p.route('**/api/trips/*', async r => { if (r.request().method() === 'DELETE') full = false; await r.fallback(); });
+  await edit(p, '赤崁樓'); await expect(banner).toHaveText(say); await fresh(p); await p.route('**/api/trips/sync', async r => { asked++; await wait; await r.continue(); }); await online(p); await expect.poll(() => asked).toBe(1); full = false; await online(p); go(); await expect(banner).toHaveCount(0); await stored(p);
+  full = true; await first(); await tab(p, '行程'); await edit(p, '林百貨'); await expect(banner).toHaveText(say); await fresh(p); await erase(p, 1); await p.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }); /* 人走開就真的刪 */ await stored(p); await expect(banner).toHaveCount(0); expect((await cloud(p)).days[0].slots).toHaveLength(1); await c.close();
 });
 test('送到了、回應掉在路上，又改了別的：兩個都存上去，一個也沒重複', async ({ browser }) => {
   const { c, p } = await ready(browser), keys: string[][] = []; let lost = 0; await p.route('**/api/trips/*/ops', async r => { keys.push(r.request().postDataJSON().ops.map((o: { k: string }) => o.k)); if (lost++) return r.continue(); await r.fetch(); await r.abort(); });
@@ -43,6 +49,13 @@ test('登出的回應很慢，馬上又登入：晚到的那個不會把剛登�
     await to.reload(); await expect(to.locator('#list .open', { hasText: '台南' })).toBeVisible(); await expect(from.locator('#list .open', { hasText: '台南' })).toBeVisible(); await expect(to.getByRole('button', { name: '登入', exact: true })).toHaveCount(0);
   }
   await c.close();
+});
+for (const [lag, most, title] of [[200, 1, '登出只說一次'], [900, 2, '多說的那一次也不會把剛登入的清掉']] as const) test(`旁邊的分頁晚 ${lag} 毫秒才讀得到這邊剛存的：${title}`, async ({ browser }) => {
+  const { c, p, email } = await ready(browser), q = await c.newPage(), nap = (ms: number) => new Promise(ok => setTimeout(ok, ms)); let told = () => {}, says = 0, left = 0, asked = 0; await quiet(q); await tardy(q, lag); await q.goto(HOME); await fresh(p);
+  // 旁邊的正在問「我是誰」，這邊登出了：它要等這邊說完登出，再看還要不要說
+  const who = new Promise<void>(ok => { told = ok; }); await c.route('**/api/me', async r => { asked++; const x = await r.fetch(); if (r.request().frame().page() === q) await who; await r.fulfill({ response: x }); }); await c.route('**/api/auth/sign-out', async r => { const more = says++; left++; const x = await r.fetch(); if (!more) { await nap(lag + 100); told(); } await nap(more ? 2500 : 400); await r.fulfill({ response: x }); left--; });
+  asked = 0; await q.reload({ waitUntil: 'commit' }); await expect.poll(() => asked).toBeGreaterThan(0); await p.bringToFront(); await out(p); await expect.poll(() => says, { timeout: 9000 }).toBe(most); /* 收信、打數字要好幾秒，旁邊的早就說了 */ await login(p, email); await nap(lag + 600); await expect.poll(() => left, { timeout: 9000 }).toBe(0); expect(says).toBeLessThanOrEqual(most);
+  await p.reload(); await expect(p.locator('#list .open', { hasText: '台南' })).toBeVisible(); await nap(500); await expect(p.getByRole('button', { name: '登入', exact: true })).toHaveCount(0); await expect(p.locator('.home .banner, .chat > .banner')).toHaveCount(0); await c.close();
 });
 const menu = (p: Page) => p.getByRole('button', { name: /^帳號/ }).click(), out = async (p: Page) => { await menu(p); await p.getByRole('button', { name: '登出', exact: true }).click(); }, login = async (p: Page, email: string) => { await p.getByRole('button', { name: '登入', exact: true }).click(); await p.getByLabel('信箱').fill(email); await p.getByLabel('信箱').press('Enter'); await p.getByLabel('或輸入信裡的 6 位數').fill((await mail(email)).code); await expect(p.locator('#list .open', { hasText: '台南' })).toBeVisible(); };
 test('還有修改、帳沒存上雲端就按登出：先問一聲；存得上去的先存，再登入都在', async ({ browser }) => {

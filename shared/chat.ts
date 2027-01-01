@@ -27,6 +27,14 @@ export function textOf(m: Msg): string {
 /** 給讀螢幕的軟體唸的：markdown 記號拿掉，一行一句，沒有標點收尾的才補句號 */
 export const aloud = (says: (string | false)[]) => says.filter(Boolean).join('\n').split('\n').map(s => s.replace(/^\s*(?:#{1,6}\s+|[-・]\s*|\*(?!\*)\s*)/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\(https:\/\/[^\s)]+\)/g, '$1').trim()).filter(Boolean).reduce((all, s) => all + (all && !/[。！？!?，、；：:⋯…]$/.test(all) ? '。' : '') + s, '');
 export const didOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-did'); return p?.type === 'data-did' ? p.data : ''; };
+/** 這一輪改了什麼，寫給人看。整趟排好是「排好了，3 天、9 站」，排到一半停了是「排到第 6 天，還差 4 天」，其他是「加了第 4 天，改了第 1 到 3 天、預算」 */
+export function told(did: string): string {
+  const half = /^排到第 (\d+) 天(?:（總共 (\d+) 天）)?$/.exec(did); if (half) { const [n, all] = [+half[1], +(half[2] ?? 0)]; return !n ? '第 1 天還沒排好就停了' : !all ? `排到第 ${n} 天就停了` : all > n ? `排到第 ${n} 天，還差 ${all - n} 天` : '每天都排好了，其他的還沒寫完'; }
+  const whole = /^完整行程（(.+)）$/.exec(did); if (whole) return `排好了，${whole[1]}`; const all = did.split('、').filter(Boolean);
+  /** 連著三天以上的併成一段 */ const list = (a: string[]) => { const out: string[] = []; for (let i = 0; i < a.length; ) { const n = (k: number) => Number(/^第 (\d+) 天$/.exec(a[k] ?? '')?.[1]); let j = i; while (n(j + 1) === n(j) + 1) j++; if (j - i > 1) out.push(`第 ${n(i)} 到 ${n(j)} 天`); else out.push(...a.slice(i, j + 1)); i = j + 1; } return out.join('、'); };
+  const by = (w: string) => all.filter(x => x.startsWith(w)).map(x => x.slice(w.length)), add = by('新增'), drop = by('拿掉'), rest = all.filter(x => !/^(新增|拿掉)/.test(x) && !add.includes(x));
+  return [add.length && '加了' + list(add), drop.length && '拿掉' + list(drop), rest.length && '改了' + list(rest)].filter(Boolean).join('，');
+}
 export const costOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-cost'); return p?.type === 'data-cost' ? p.data : ''; };
 export const doubtOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-doubt'); return p?.type === 'data-doubt' && Array.isArray(p.data) ? p.data : []; };
 export const askOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-ask'); return p?.type === 'data-ask' && Array.isArray(p.data) ? p.data : null; };

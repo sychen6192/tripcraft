@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { dated, gist, lack, propose, quick, short, type Ask, type Heard } from '../shared/ask.ts';
 import { BUDGET, LIKE, PACE, RIDE, WHO, type Brief } from '../shared/brief.ts';
 import { todayISO, validISO } from '../shared/trip.ts';
-import { Icon, Pick, PickWhen } from './ui.tsx';
+import { Half, Icon, Pick, PickWhen } from './ui.tsx';
 
 /** 按 Enter 是打完了，把鍵盤收起來，不是要送出 */
 const done = { enterKeyHint: 'done', autoComplete: 'off', onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); } } } as const;
@@ -26,7 +26,7 @@ export function Folk<T extends Brief>({ b, set }: Part<T>) {
     {b.people !== 1 && <Many label="跟誰去">{WHO.slice(1).map(w => <Chip key={w} on={who.includes(w)} pick={() => pal(w)}>{w}</Chip>)}</Many>}</>;
 }
 /** 選了才講一天大概幾站 */
-export const Pace = <T extends Brief>({ b, set }: Part<T>) => <div className="fr" role="group" aria-label="步調"><span>步調{b.pace && <small>{PACE[b.pace][0]}</small>}</span><div className="half">{Object.keys(PACE).map(k => <button key={k} type="button" aria-pressed={b.pace === k} onClick={() => set({ ...b, pace: b.pace === k ? undefined : k })}>{k}</button>)}</div></div>;
+export const Pace = <T extends Brief>({ b, set }: Part<T>) => <div className="fr" role="group" aria-label="步調"><span>步調{b.pace && <small>{PACE[b.pace][0]}</small>}</span><Half at={Object.keys(PACE).indexOf(b.pace ?? '')}>{Object.keys(PACE).map(k => <button key={k} type="button" aria-pressed={b.pace === k} onClick={() => set({ ...b, pace: b.pace === k ? undefined : k })}>{k}</button>)}</Half></div>;
 
 function When({ b: h, set }: Part<Heard>) {
   const today = todayISO(), fast = quick(h, today), far = !!h.when && !/週末$/.test(h.when), label = far && !h.when!.includes('或') ? `${h.when}哪天出發` : '哪天出發';
@@ -57,7 +57,7 @@ export function AskCard({ qs, h, set, onGo }: { qs: Ask[]; h: Heard; set(h: Hear
   const known = gist(Object.fromEntries(Object.entries(h).filter(([k]) => !qs.some(q => (OF[q] as string[]).includes(k)))) as Heard);
   return <div className="quiz" role="group" aria-label="排之前先問">
     <div className="rows">
-      {!all && known.length > 0 && <button type="button" className="open known" onClick={() => { setAll(true); setMore(true); }}><span className="t">{known.join('・')}</span><span className="soon now">改</span></button>}
+      {!all && known.length > 0 && <button type="button" className="open known" onClick={() => { setAll(true); setMore(true); }}><span className="t">{known.join('・')}</span><span className="hot">改</span></button>}
       {has('where') && <label className="fr"><span>想去哪</span><input {...done} placeholder="城市、國家都可以" maxLength={24} value={h.where ?? ''} onChange={e => set({ ...h, where: e.target.value || undefined })} /></label>}
       {has('when') && <When {...at} />}
       {has('days') && <One label="幾天" none="還沒決定" list={upTo(40, h.days)} name={n => `${n} 天`} value={h.days} set={days => set({ ...h, days })} />}

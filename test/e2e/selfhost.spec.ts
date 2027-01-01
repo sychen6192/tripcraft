@@ -38,7 +38,7 @@ test('指定某一站、復原、停止', async ({ page }) => {
   await page.locator('.stop').getByRole('button', { name: '請 AI 改' }).nth(3).click(); await expect(page.locator('.pick')).toContainText('第 2 天的「安平古堡」');
   await page.getByRole('button', { name: '復原' }).click(); await tab(page, '行程'); await expect(cards(page)).toHaveCount(0);
   await fresh(page); await plan(page, '花蓮'); await tab(page, '行程'); await expect(cards(page).first()).toBeVisible(); await tab(page, '對話');
-  await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText('改了');
+  await page.getByRole('button', { name: '停止' }).click(); await idle(page); await expect(page.locator('.did')).toContainText(/排到第 \d 天，還差 \d 天/);
 });
 test('電腦：面板點旁邊就關；復原到空行程，分享收起來', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await plan(page); await idle(page);
@@ -48,10 +48,10 @@ test('電腦：面板點旁邊就關；復原到空行程，分享收起來', as
 test('匯出、匯入、改日期會抓到公休衝突、重新整理還在', async ({ page }) => {
   await plan(page); await idle(page); await tab(page, '行程'); await page.getByRole('button', { name: '分享', exact: true }).click();
   const grab = async (name: string) => { const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); return d; };
-  const html = await grab('下載網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html');
+  const html = await grab('下載網頁檔'); expect(html.suggestedFilename()).toBe('台南 3 天 2 夜.html'); expect(readFileSync(await html.path(), 'utf8'), '手機上往下滑不會卡在地圖上').toContain('is-rest');
   expect((await grab('下載行事曆')).suggestedFilename()).toBe('台南 3 天 2 夜.ics');
   await page.keyboard.press('Escape'); await setDate(page, '2027-03-15'); await expect(page.locator('.act.err')).toContainText('衝突');
-  await again(page); await expect(page.locator('.home .open', { hasText: '2027/03/15' })).toBeVisible();
+  await again(page); await expect(page.locator('.home .open', { hasText: /3\/15（一）/ })).toBeVisible();
   await page.locator('#file').setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: readFileSync(await html.path()) }); await expect(cards(page)).toHaveCount(9);
   await fresh(page); await expect(page.locator('#list .open')).toHaveCount(2); await erase(page); await expect(page.locator('.toast')).toContainText('刪掉「台南 3 天 2 夜」了'); await expect(page.locator('#list .open')).toHaveCount(1);
 });

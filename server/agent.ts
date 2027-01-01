@@ -47,7 +47,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
       const withTools = async (): Promise<Turn | null> => {
-        const turn = new Turn(trip, today.slice(0, 10)); turn.heard = [...past.filter(m => m.role === 'user').map(m => m.content), text].join('\n');
+        const turn = new Turn(trip, today.slice(0, 10)); turn.hear(past, text);
         const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }, (atlas = checker(turn))), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
@@ -57,7 +57,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           let latest: unknown, failed = false;
           for await (const chunk of toUIMessageStream({ stream: r.stream, sendStart: false, sendFinish: false, onError: e => explain((latest = e)) })) {
             if (chunk.type === 'error') {
-              const why = reason(latest); if (!turn.touched.size && NO_TOOLS.test(why)) return 'no-tools'; if (GARBLED.test(why)) return 'garbled';
+              const why = reason(latest); if (!turn.touched.length && NO_TOOLS.test(why)) return 'no-tools'; if (GARBLED.test(why)) return 'garbled';
               failed = errored = true;
             }
             if (chunk.type === 'text-start') said += '\n'; else if (chunk.type === 'text-delta') { said += chunk.delta; spoke ||= !!unthink(said).trim(); }
@@ -69,7 +69,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const first = await pass(text);
         if (first === 'no-tools') return null;
         // 偶爾才漏一次的模型不少，所以只有這輪換文字模式，下一輪照樣先試工具
-        if (first === 'ok' && !turn.touched.size && leaked(unthink(said))) { console.warn(`[agent] ${id} 的工具呼叫變成文字漏出來了，這輪改走文字模式。常發生的話，檢查推論伺服器的 tool-call parser`); return withText(); }
+        if (first === 'ok' && !turn.touched.length && leaked(unthink(said))) { console.warn(`[agent] ${id} 的工具呼叫變成文字漏出來了，這輪改走文字模式。常發生的話，檢查推論伺服器的 tool-call parser`); return withText(); }
         // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
         if (first === 'ok') await finish(turn, text, () => unthink(said), async (kind, note) => {
           if (signal?.aborted) return false;
@@ -81,7 +81,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         if (!signal?.aborted && (first === 'garbled' || (first === 'ok' && (turn.idle || left.length)))) {
           console.warn(`[agent] ${id} ${first === 'garbled' ? '的工具呼叫寫壞了' : '沒有用工具把行程寫完'}，剩下的改走文字模式`);
           status('換個方式把剩下的寫完'); writer.write({ type: 'data-pass', data: 1 });
-          const again = first === 'garbled' ? turnResume([...turn.touched].join('、'), left) : turn.idle ? turnNudge('text', turn.told) : turnFix(turn.todo(), 'text');
+          const again = first === 'garbled' ? turnResume(turn.done, left) : turn.idle ? turnNudge('text', turn.told) : turnFix(turn.todo(), 'text');
           return withText({ turn, asked: text, text: withFacts(again, turn.facts), past: [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 4000) || '（行程更新到一半）' }] });
         }
         return turn;
@@ -109,7 +109,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
       // 地端模型讀長 prompt 時會安靜很久，Cloudflare Tunnel 這類代理 100 秒沒動靜就斷線
       const beat = setInterval(() => status(''), 20_000); let leave = () => {}, wrote = false;
       try {
-        leave = (await enter?.(status)) ?? leave;
+        leave = (await enter?.(status)) ?? leave; if (shown) status('正在想'); // 輪到了就把排隊那句換掉，不然寫完之前都掛著
         if (book && aboutMoney(text) && (await book(text))) return void writer.write({ type: 'finish' });
         let turn = mode === 'tools' && !textOnly.has(id) ? await withTools() : null;
         if (!turn) {
@@ -119,14 +119,14 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const put = (o: Op | null) => { if (o && turn!.apply(o)) op(o); };
         // 文字模式寫的時候沒辦法查地點和路線，寫完再一起對。用工具寫的當場就對過了
         if (wrote && !signal?.aborted) {
-          atlas = checker(turn); const days = [...turn.touched].map(l => Number(/第 (\d+) 天/.exec(l)?.[1])).filter(n => turn!.trip?.days[n - 1]); if (days.length) status('正在對地點和路線');
+          atlas = checker(turn); const days = [...new Set(turn.touched)].map(l => Number(/第 (\d+) 天/.exec(l)?.[1])).filter(n => turn!.trip?.days[n - 1]); if (days.length) status('正在對地點和路線');
           for (const n of days) for (const fix of [(d: Day) => atlas!.day(d, signal), (d: Day) => timed(d, signal)]) { const got = await fix(turn.trip!.days[n - 1]); if (got?.day) put({ set: 'day', n, value: got.day }); put(atlas.mark()); }
-          if (turn.trip && turn.touched.has('住宿')) await atlas.hotels(signal);
+          if (turn.trip && turn.touched.includes('住宿')) await atlas.hotels(signal);
         }
         if (atlas) { await atlas.again(prompt => { status('正在對地點'); return quick(model, [{ role: 'user', content: prompt }], signal); }, signal); put(atlas.mark()); }
         if (config.polish) await polish(turn, prompt => quick(model, [{ role: 'user', content: prompt }], signal), { op, status }, () => !!signal?.aborted);
         if (turn.did) writer.write({ type: 'data-did', data: turn.did }); const lost = atlas?.lost(); if (lost?.length) writer.write({ type: 'data-doubt', data: lost });
-        const bad = !spoke && !turn.touched.size && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。' + (hosted ? '' : '常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。') : turn.shortfall;
+        const bad = !spoke && !turn.touched.length && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。' + (hosted ? '' : '常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。') : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
       } finally { clearInterval(beat); leave(); }

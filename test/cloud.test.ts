@@ -42,6 +42,7 @@ test('帳號：註冊碼不對開不了、信也不寄；登入後看得到自�
   assert.equal((await call(ming, 'POST', '/api/trips/sync', {}, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await call({}, 'POST', '/api/trips/sync', {})).status, 401);
   assert.equal((await call({}, 'POST', '/api/auth/sign-out', {}, { cookie: ming.cookie! })).status, 200); assert.equal((await call(ming, 'GET', '/api/me')).json.user, null, '登出了');
+  const twice = await call({}, 'POST', '/api/auth/sign-out', {}); assert.deepEqual([twice.status, twice.headers.get('set-cookie')], [200, null], '沒登入的又說一次：不能叫瀏覽器清 cookie，晚到的話清到的是剛登入的'); const li = await mailIn('ming@example.com'), on = async (w: Who) => (await call(w, 'GET', '/api/me')).json.on; assert.ok(await on(li)); assert.equal(await on(li), await on(li), '同一次登入，每個分頁問到的一樣'); const next = await mailIn('ming@example.com'); assert.notEqual(await on(next), await on(li), '又登入一次就換一個'); assert.match((await call(li, 'POST', '/api/auth/sign-out', {})).headers.get('set-cookie')!, /session_token=;.*Max-Age=0/, '真的登入著的才清');
 });
 test('登入信：連結和數字都能用，重寄是同一組；猜錯五次作廢，過期要重寄', async () => {
   const lan = { 'x-forwarded-host': '192.168.1.20:8787' }, to = 'mei@example.com', post = (o: object, h = ip()) => call({}, 'POST', '/api/auth/mail-in', o, h);

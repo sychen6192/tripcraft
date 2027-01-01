@@ -16,9 +16,9 @@ export interface Out {
 export interface Left { missing: string[]; errors: string[]; rest: string[] }
 /** 收尾：還沒寫完、有衝突、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次 */
 export async function finish(turn: Turn, asked: string, said: () => string, again: (kind: 'nudge' | Left, status: string) => Promise<boolean>, all = false) {
-  const mute = !said().trim(), has = !!turn.trip?.days.length, told = turn.told; turn.idle = false; if (turn.noted && !turn.touched.size) return;
-  if (!turn.touched.size && (mute || claims(said(), asked, has, told)) && !(await again('nudge', mute ? 'AI 沒有回答，再問一次' : '行程還沒真的更新，再做一次'))) return;
-  if (!turn.touched.size) { turn.idle = !has && unwritten(said(), asked, told); return; }
+  const mute = !said().trim(), has = !!turn.trip?.days.length, told = turn.told; turn.idle = false; if (turn.noted && !turn.touched.length) return;
+  if (!turn.touched.length && (mute || claims(said(), asked, has, told)) && !(await again('nudge', mute ? 'AI 沒有回答，再問一次' : '行程還沒真的更新，再做一次'))) return;
+  if (!turn.touched.length) { turn.idle = !has && unwritten(said(), asked, told); return; }
   for (let k = 0, seen = ''; k < 3; k++) {
     // 缺的區塊等每天都寫完再提；只有一步步呼叫工具的才需要提，一次寫完整份的不會漏
     const todo = turn.todo(), left: Left = { ...todo, rest: all && !todo.missing.length ? turn.rest : [] }, mark = `${turn.trip?.days.length}|${left.errors.length}|${left.rest.length}`;
@@ -30,12 +30,12 @@ export async function finish(turn: Turn, asked: string, said: () => string, agai
 
 export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean; /** 他在講帳：把原話交出去記 */ money?: (text: string) => Promise<unknown> }): Promise<Turn> {
   const turn = o.turn ?? new Turn(o.trip, o.today.slice(0, 10)), { out } = o;
-  turn.heard = [...o.past.filter(m => m.role === 'user').map(m => m.content), o.asked ?? o.text].join('\n');
+  turn.hear(o.past, o.asked ?? o.text);
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
     const notes: string[] = [], ops = new OpsStream(raw => { if ('ledger' in raw) { if (o.money && notes.length < 3) notes.push(String(raw.ledger)); return; } const op = turn.guard(raw); if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
     const content = buildTurn({ today: o.today, web, trip: turn.trip, ...check(turn.trip), text, mode: 'text' });
     const r = await o.call([{ role: 'user', content: o.rules }, ...past, { role: 'user', content }], {
-      web, onText: full => { show(ops.feed(full)); const last = [...turn.touched].at(-1); if (ops.inside) out.status('正在寫行程' + (last ? `（${last}好了）` : '')); },
+      web, onText: full => { show(ops.feed(full)); const last = turn.touched.at(-1); if (ops.inside) out.status('正在寫行程' + (last ? `（${last}好了）` : '')); },
     });
     const prose = ops.feed(r.text, true); show(prose);
     for (const t of notes) if (await o.money!(t)) turn.noted = true;
@@ -45,7 +45,7 @@ export async function textTurn(o: { call: Call; rules: string; past: Plain[]; te
   let r = await ask(o.past, o.text, o.web, out.text), said = r.prose;
   // 後面幾次都要帶著使用者原本的要求，不然模型不知道缺的那幾天該排什麼
   const past = (): Plain[] => [...o.past, { role: 'user', content: o.text }, { role: 'assistant', content: unthink(said).slice(0, 2000) || '（行程更新到一半）' }];
-  for (let k = 0; r.cut && r.count && k < 3 && !o.aborted?.(); k++) { out.status('行程比較長，接著寫完'); r = await ask(past(), turnContinue([...turn.touched].join('、')), false, () => {}); }
+  for (let k = 0; r.cut && r.count && k < 3 && !o.aborted?.(); k++) { out.status('行程比較長，接著寫完'); r = await ask(past(), turnContinue(turn.done), false, () => {}); }
   await finish(turn, o.asked ?? o.text, () => unthink(said), async (kind, status) => {
     if (o.aborted?.()) return false;
     out.status(status); const before = said;

@@ -103,8 +103,10 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
 
   if (auth && trips) {
     // 登入的細節 Better Auth 有一整套，這裡只開用得到的
-    app.on(['GET', 'POST'], '/api/auth/*', async c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404); const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); const got = await auth.handler(r); if (got.ok && u.pathname.endsWith('/mail-in')) often.undo('ip:' + ipOf(c)); return got; });
-    app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ? { user: w.user, auto: w.auto } : { user: null }); });
+    app.on(['GET', 'POST'], '/api/auth/*', async c => { const u = new URL(c.req.url); if (!OPEN.test(u.pathname)) return c.json({ error: '沒有這個功能' }, 404);
+      if (u.pathname.endsWith('/sign-out') && !/session_token=[^;]/.test(c.req.header('cookie') ?? '')) return c.json({ success: true }); // 本來就沒登入，不用回「把 cookie 清掉」：這個回應晚到的話，清到的是剛登入的那一個
+      const r = new Request(seenAt(c) + u.pathname + u.search, c.req.raw); r.headers.set('x-forwarded-for', ipOf(c)); const got = await auth.handler(r); if (got.ok && u.pathname.endsWith('/mail-in')) often.undo('ip:' + ipOf(c)); return got; });
+    app.get('/api/me', async c => { const w = await auth.who(c.req.raw.headers); return c.json(w ?? { user: null }); });
     app.post('/api/me', bodyLimit({ maxSize: 4096 }), async c => {
       const me = await who(c), name = word(((await c.req.json().catch(() => null)) as { name?: unknown } | null)?.name).trim().slice(0, 40); if (!me) return c.json({ error: '先登入' }, 401); if (!name) return c.json({ error: '名字不能空白' }, 400); if (often('name:' + me.id, 20, 60)) return c.json({ error: '改太快了，等一分鐘再改' }, 429);
       await auth.rename(me.id, name); trips!.renamed(me.id, name); return c.json({ ok: true });
@@ -192,7 +194,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const room = !(money && aboutMoney(said)) && ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
     // 沒寫出東西就不算一次：AI 連不上、還在排隊就按了停止。已經輪到了才按的要算，不然一直送一直停也是在花錢
     let began = false; const over = (r: Run, cut: boolean) => { if (r.gave) beat('ai', true); else if (began && !cut && !r.stop.signal.aborted) beat('ai', false); if (cut || (!r.gave && !(began && r.stop.signal.aborted))) refund(db, by, day); };
-    const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份在排，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } }), by, over);
+    const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } }), by, over);
     if (!named) c.req.raw.signal.addEventListener('abort', () => run.stop.abort()); // 沒給代號的接不回來，人走了就別寫了
     return runs.listen(run);
   });

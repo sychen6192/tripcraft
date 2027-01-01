@@ -1,6 +1,6 @@
 import { asking, short } from './ask.ts';
 import { bare, terms } from './brief.ts';
-import { todayISO, UNSEEN, type Trip } from './trip.ts';
+import { due, todayISO, UNSEEN, type Trip } from './trip.ts';
 import { CLICHE } from './words.ts';
 
 export type Mode = 'tools' | 'text';
@@ -90,6 +90,7 @@ export function buildTurn(o: TurnInfo) {
   const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, brief = o.trip?.brief;
   if (trip) {
     L.push('目前的行程：', JSON.stringify(bare(trip), (k, v) => (UNSEEN.has(k) || k === 'disclaimer' ? undefined : v)));
+    if (due(trip)) L.push(`說好總共 ${trip.goal} 天，只排到第 ${trip.days.length} 天，後面的還沒排。他沒叫你排就先不用補`);
     if (o.errors.length) L.push('檢核 ERROR：', ...o.errors.map(e => '- ' + e));
     if (o.warnings.length) L.push('檢核 WARNING（參考）：', ...o.warnings.map(e => '- ' + e));
     if (trip.doubt?.length) L.push(`查不到的地方：${trip.doubt.join('、')}。已經請使用者先確認，他沒提就不用動`);
