@@ -4,6 +4,7 @@ import test from 'node:test';
 import { aboutTerms, amend, retune } from '../shared/ask.ts';
 import { bare, CARE, facts, KID, LATE, LIKE, PACE, RIDE, RIDE_MAX, terms, trimBrief, WALK, type Brief } from '../shared/brief.ts';
 import { afresh, met, okay, spoken, sumOf, unmet } from '../shared/met.ts';
+import { TOUR_PAGE } from '../shared/proof.ts';
 import { buildTurn, turnFix } from '../shared/prompt.ts';
 import { holds } from '../shared/spots.ts';
 import { finish, type Left } from '../shared/text-turn.ts';
@@ -134,6 +135,9 @@ test('收尾：條件只提一次，還有天數沒寫的時候先不提；跟�
 });
 test('每一輪都跟模型說哪幾項還沒照做：平常不叫他動，要改條件的那一輪才叫他改', () => {
   const t = on({ care: ['膝蓋不好'] }), o = { today: '2027-01-02', web: false, trip: t, errors: [], warnings: [], text: '第二天鬆一點', mode: 'text' as const, wish: unmet(t) }; assert.match(buildTurn(o), /程式數過，這幾項還沒照做。他沒提就先不用動；他問有沒有照做，照這裡的說：\n- 膝蓋不好：第 3 天/); assert.match(buildTurn({ ...o, now: true }), /這次一起改好，用最小的改動：\n- 膝蓋不好/); assert.doesNotMatch(buildTurn({ ...o, wish: [] }), /程式數過/);
+});
+test('點名要去的整趟都沒開：不排才對，講是誰寫的。觀光署的沒有單獨一頁，就不放連結', () => {
+  const t = on({ must: ['奇美博物館'] }), shut = (page: string) => met({ ...t, proof: { 奇美博物館: { shut: ['2026-11-09', '2027-10-31', page, '2026/11/9 到 2027 年 10 月暫停開放'] } } }).terms; assert.deepEqual(shut(TOUR_PAGE), [{ ask: '要有奇美博物館', good: '', lines: [{ n: 0, say: '沒有排，觀光署的資料寫「2026/11/9 到 2027 年 10 月暫停開放」', miss: false }], of: 'must' }]); assert.equal(shut('https://a.tw/x')[0].href, 'https://a.tw/x');
 });
 test('在面板上改條件，替他說的那一句只講改了什麼；那一句自己不會再改到條件', () => {
   const was: Brief = { people: 2, who: ['另一半'], pace: '輕鬆', care: ['吃素'] }; assert.equal(retune(was, was), ''); assert.equal(retune(was, { ...was, fine: ['甲'], days: 3 }), ''); assert.equal(retune(was, { ...was, pace: '緊湊' }), '條件改成步調緊湊，整趟照這樣調一下'); assert.equal(retune(was, { ...was, people: 4, must: ['林百貨'] }), '條件改成 4 個人，要有林百貨，整趟照這樣調一下'); assert.equal(retune(was, { ...was, care: undefined }), '條件改過了，整趟照這樣調一下'); assert.equal(aboutTerms(retune(was, { ...was, care: undefined }), '2027-01-02'), true);

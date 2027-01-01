@@ -104,7 +104,7 @@ function Add(p: { near: string; /** 哪天要去：分季節的營業時間才�
   };
   return <form className="add" onSubmit={e => void go(e)}>
     <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} maxLength={80} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { turn.current++; setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
-    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }), ...(x.closedDays && { closedDays: x.closedDays }) }, x.proof)}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{x.address}</small></span></button></li>)}
+    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }), ...(x.closedDays && { closedDays: x.closedDays }) }, x.proof)}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{[x.address, x.proof?.hold && `觀光署的資料寫「${x.proof.hold[1]}」`].filter(Boolean).join('・')}</small></span></button></li>)}
       <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><Dot n="plus" /><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span></button></li></ul>}
   </form>;
 }

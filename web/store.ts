@@ -23,6 +23,8 @@ export const PAGE_KEY = 'tpw:page:';
 export const MONEY_KEY = 'tpw:money:', MONEY_DOC = 'money-';
 /** 出發前的預報，一趟一份，見 sky.ts */
 export const SKY_KEY = 'tpw:sky:';
+/** 觀光署寫著暫停開放的那幾站（gov.ts），也一樣 */
+export const GOV_KEY = 'tpw:gov:';
 /** 換人登入時，前一個人還沒存上雲端的。後面接他的代號。九十天沒再登入就清掉 */
 const LEFT = 'tpw:left:', LONG = 90 * 86400_000;
 /** 一個修改的代號 */
@@ -156,7 +158,7 @@ export const store = {
   },
   /** 有東西存不進這台，只在這一頁裡，重新載入就沒了 */
   get stuck() { return !!unsaved.size; },
-  drop(id: string) { all.delete(id); told.delete(id); for (const k of [KEY, CHAT, RUN, PAGE_KEY, MONEY_KEY, SKY_KEY]) unstow(k + id); if (stuck) for (const [k, v] of [...unsaved]) stow(k, v); if (!unsaved.size) stuck = ''; hooks.shut?.(id); changed(); },
+  drop(id: string) { all.delete(id); told.delete(id); for (const k of [KEY, CHAT, RUN, PAGE_KEY, MONEY_KEY, SKY_KEY, GOV_KEY]) unstow(k + id); if (stuck) for (const [k, v] of [...unsaved]) stow(k, v); if (!unsaved.size) stuck = ''; hooks.shut?.(id); changed(); },
   /** 登出：都從這台拿掉。還在寫的叫主機停，寫完也沒有人收 */
   forget() { for (const t of bin.values()) clearTimeout(t); bin.clear(); for (const r of [...all.values()]) { if (r.run) hooks.halt?.(r.run.id); this.drop(r.id); } },
   /** 登入過期，換別人登入：這台的都是前一個人的，收走。還沒存上去的（owed）原封不動放在一邊，回傳有沒有 */

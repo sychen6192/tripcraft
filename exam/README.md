@@ -23,7 +23,7 @@
 | 欄位 | 怎麼算 |
 | --- | --- |
 | 地方查得到 | 講得出名字的景點、餐廳，去 OpenStreetMap 和 Overture 的店家清單上找。車站、飯店、「附近小吃」不算。 |
-| 那時候有開 | 地圖上有寫營業時間的才算。照地圖寫的那天沒開、或排的時間完全碰不到，要有人看過、確定地圖沒寫錯，才算錯。早到半小時不算，寫明只看外觀的也不算。 |
+| 那時候有開 | 地圖或觀光署的資料有寫營業時間的才算。照它寫的那天沒開、排的時間完全碰不到，或觀光署寫著暫停開放，都要有人看過、確定沒寫錯，才算錯。早到半小時不算，寫明只看外觀的也不算。 |
 | 時間夠過去 | 這一站結束到下一站開始，留的時間至少要夠最快的走法。最快要多久用直線距離算：走路一小時 5 公里，開車十公里內 50 公里、再遠 90 公里，沒寫怎麼去的連高鐵都算進去。公園、島這種大地方，從離得最近的那一邊算起。他自己寫的時間更久，就照他寫的。差 5 分鐘以內不算錯，搭飛機的不看，名字到處都有、說不準是哪一個的也不看。 |
 | 條件有照做 | 那句話裡講的：點名的地方、不吃什麼、走不遠、一天幾個點、預算、從哪裡出發。看不出來的不算；地圖寫輪椅進不去、沒有素的，要有人看過才算。趕車、在飯店吃早餐，不算太早出門。 |
 | 毛病 | 上面三種錯，加上少排一天、有人看過確定沒有的地方。 |
@@ -33,7 +33,7 @@
 
 - TripCraft 排的時候就會去查同一份地圖和清單，查不到的店會換掉，「地方查得到」這一項它佔便宜。
 - 它寫完還會照同一套規則自己檢查，有衝突就叫模型改；別家只寫一次。所以這張表比的是整套，不是模型誰比較聰明。想知道差多少，看同一個模型直接考的那一列。
-- 查不到，不等於沒有；地圖寫的營業時間，也可能是舊的。所以這兩種都先另外列，有人點開看過、寫進 [known.json](known.json)，才決定算不算毛病。每一家都一樣。
+- 查不到，不等於沒有；地圖和觀光署寫的，也可能是舊的。所以這兩種都先另外列，有人點開看過、寫進 [known.json](known.json)，才決定算不算毛病。每一家都一樣。
 - 題目本身會踩到的那幾處（故宮、科博館、海生館、景福宮……），出題的時候就照官方寫的先填好了，網址在 `see`。像海生館，地圖寫週一休，官方寫週二。
 - 每一個地方是哪裡、哪天查來的，都寫在 [places.json](places.json)。
 - 每一家只問一次。模型每次回答都不太一樣，差一兩題不用當真。
@@ -72,7 +72,7 @@
 npm run exam -- ask tripcraft        # 用你的模型，走我們整套流程排 20 題
 npm run exam -- ask tripcraft 1 2    # 先考兩題看看；答過的不會再問，可以分幾次跑完
 npm run exam -- ask 只有模型          # 同一個模型，直接把考卷拿去問，看我們的程式幫了多少
-npm run exam -- look                 # 把寫到的地方拿去地圖、店家清單上查
+npm run exam -- look                 # 把寫到的地方拿去地圖、店家清單、觀光署的資料裡查
 npm run exam                         # 數出來，寫進這一頁
 ```
 
@@ -100,4 +100,4 @@ docker compose run --rm -v "$PWD/exam:/app/exam" app npm run exam -- ask tripcra
 
 ## 資料哪裡來的
 
-`places.json` 裡的位置和營業時間來自 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，照 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 授權，這個檔也是；店家的位置有一部分來自 [Overture Maps](https://overturemaps.org)，見 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+`places.json` 裡的位置和營業時間來自 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，照 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 授權，這個檔也是；店家的位置有一部分來自 [Overture Maps](https://overturemaps.org)，台灣的景點有一部分來自交通部觀光署的[景點資料](https://data.gov.tw/dataset/7777)（[政府資料開放授權條款－第1版](https://data.gov.tw/license)），見 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

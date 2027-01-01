@@ -1,12 +1,12 @@
 // 考題怎麼打分數（npm run exam，見 exam/README.md）。每一家的回答都讀成同一種行程，只留大家都寫得到的那幾欄，再照同一套規則數。
 // 全部照存下來的資料算，不連外，所以誰來數都一樣。去地圖、店家清單上查的在 exam.ts。
 // 只有證明得了的才算毛病：時間不夠過去、講好的條件沒照做、少排一天，還有人看過說真的沒有的地方、真的沒開的那天。
-// 查不到、地圖上寫那天沒開的，先另外列：小店常常沒登記，地圖寫的幾點開也可能是舊的，而且我們自己排的時候看的是同一份地圖，照它算會佔便宜。
+// 查不到、地圖上寫那天沒開的、觀光署寫著暫停開放的，先另外列：小店常常沒登記，它們寫的也可能是舊的，而且我們自己排的時候看的是同一份地圖，照它算會佔便宜。
 import { jsonrepair } from 'jsonrepair';
 import { PACE, RIDE_MAX, WALK, type Brief } from '../shared/brief.ts';
 import { engine } from '../shared/engine.ts';
 import { met, spoken, type Line } from '../shared/met.ts';
-import { filled, PASSING, rows, type Proof, type Proofs } from '../shared/proof.ts';
+import { filled, part, PASSING, rows, type Proof, type Proofs } from '../shared/proof.ts';
 import { asTrip, plain, type Trip } from '../shared/trip.ts';
 import { flat, toFind } from './names.ts';
 import { meters } from './places.ts';
@@ -20,7 +20,7 @@ type Box = [s: number, n: number, w: number, e: number];
 export interface Place { ok: boolean; at?: [number, number]; box?: Box; proof?: Proof; as?: string }
 /** 城市 → 名字 → 查到什麼 */
 export type Places = Record<string, Record<string, Place>>;
-/** 請人看過的，null 是還沒看。ok 是有沒有這個地方；also 是大家還會怎麼叫它；as 是地圖上登記的名字，寫了就拿它再查一次；hours 是地圖寫那天沒開的，地圖沒錯就寫 true，錯了就寫真的幾點開（地圖那種寫法，Mo-Fr 09:00-17:00）；wheel、veg 是地圖寫輪椅進不去、沒有素的，地圖沒錯就寫 true，錯了就寫 false；see 是去哪裡看 */
+/** 請人看過的，null 是還沒看。ok 是有沒有這個地方；also 是大家還會怎麼叫它；as 是地圖上登記的名字，寫了就拿它再查一次；hours 是地圖、觀光署寫那天沒開的，真的沒開就寫 true，有開就寫真的幾點開（地圖那種寫法，Mo-Fr 09:00-17:00）；wheel、veg 是地圖寫輪椅進不去、沒有素的，地圖沒錯就寫 true，錯了就寫 false；see 是去哪裡看 */
 export interface Seen { ok?: boolean | null; also?: string[]; as?: string; hours?: true | string | null; wheel?: boolean | null; veg?: boolean | null; see: string }
 export type Known = Record<string, Record<string, Seen>>;
 /** 這個名字有沒有人看過。叫法不一樣也要認得，不然寫「故宮」和寫「國立故宮博物院」的，分數會不一樣 */
@@ -86,7 +86,7 @@ const SLACK = 5, /** 搭飛機的不算：有時差，照鐘面減會算錯 */ F
 // —— 打分數 ——
 /** [幾個沒問題, 一共看了幾個] */
 export type Score = [number, number];
-export interface Mark { n: number; /** 一句一個毛病 */ bad: string[]; found: Score; open: Score; reach: Score; kept: Score; /** 查不到、還沒有人看過的 */ unseen: string[]; /** 照地圖寫的不行，還沒有人看過的：那天沒開（hours）、輪椅進不去（wheel）、沒有素的（veg） */ shut: { name: string; say: string; of: 'hours' | 'wheel' | 'veg' }[]; /** 還沒去查的 */ todo: string[]; /** 一共排了幾處、幾天 */ spots: number; days: number; /** 沒講是哪一家的有幾餐 */ loose: number }
+export interface Mark { n: number; /** 一句一個毛病 */ bad: string[]; found: Score; open: Score; reach: Score; kept: Score; /** 查不到、還沒有人看過的 */ unseen: string[]; /** 照地圖、觀光署寫的不行，還沒有人看過的：那天沒開（hours）、輪椅進不去（wheel）、沒有素的（veg） */ shut: { name: string; say: string; of: 'hours' | 'wheel' | 'veg' }[]; /** 還沒去查的 */ todo: string[]; /** 一共排了幾處、幾天 */ spots: number; days: number; /** 沒講是哪一家的有幾餐 */ loose: number }
 const sec = (m: number) => `${Math.round(m)} 分鐘`;
 export function grade(q: Ask, t: Trip, places: Places, known: Known = {}): Mark {
   const at = (name: string) => {
@@ -98,9 +98,9 @@ export function grade(q: Ask, t: Trip, places: Places, known: Known = {}): Mark 
   for (const n of names) if (at(n).ok === false) bad.push(`沒有「${n}」這個地方`);
   // 那天那個時間有沒有開：只看查到的，不看他自己寫的
   const proof: Proofs = Object.fromEntries(spots.flatMap(s => { const p = at(s.name).proof; return p ? [[s.name, p]] : []; })), full: Trip = { ...t, proof, days: t.days.map(d => filled(d, proof) ?? d) };
-  for (const r of rows(full)) if (r.p?.hours && r.theirs) {
-    const say = plain(r.bad).replace(/。(?:換|改)[^。]*$/, ''), { sure } = at(r.name); if (r.bad && sure === null) { shut.push({ name: r.name, say, of: 'hours' }); continue; }
-    open[1]++; if (r.bad) bad.push(sure === true ? say : say.replace('地圖上寫', '查過是')); else open[0]++;
+  for (const r of rows(full)) {
+    const { sure } = at(r.name), /** 官方寫著暫停開放：有的早就重新開了，一樣要人看過 */ off = r.state === 'hold' && !part(r.p!.hold![1]), no = off ? r.soft.replace(/，去之前先確認$/, '') : r.bad, say = plain(no).replace(/。(?:換|改)[^。]*$/, ''); if (!off && !(r.p?.hours && r.theirs)) continue; if (no && sure === null) { shut.push({ name: r.name, say, of: 'hours' }); continue; }
+    open[1]++; if (no) bad.push(sure === true ? say : say.replace('地圖上寫', '查過是')); else open[0]++;
   }
   // 上一站到下一站。晚上八點以後才結束的，下一站寫 00:10 是半夜，不是倒退
   const walked = structuredClone(t); t.days.forEach((d, i) => { const time = engine.dayRanges(d.slots); d.slots.forEach((s, k) => {
@@ -129,7 +129,7 @@ export function table(all: Sheet): string {
   const row = (...a: (string | number)[]) => `| ${a.join(' | ')} |`, left = new Set(all.flatMap(([, a]) => a.flatMap(m => m.unseen))).size, shut = new Set(all.flatMap(([, a]) => a.flatMap(m => m.shut.map(s => s.name)))).size, todo = new Set(all.flatMap(([, a]) => a.flatMap(m => m.todo))).size;
   return [row('誰排的', '交了幾題', '挑不出毛病的', '一份平均幾個毛病', '地方查得到', '那時候有開', '時間夠過去', '條件有照做', '一天幾處'), row(...Array(9).fill('---')),
     ...all.map(([who, a]) => row(who, a.length, a.filter(clean).length, a.length ? (a.reduce((s, m) => s + m.bad.length, 0) / a.length).toFixed(1) : '—', sum(a, 'found'), sum(a, 'open'), sum(a, 'reach'), sum(a, 'kept'), a.length ? (a.reduce((s, m) => s + m.spots, 0) / Math.max(1, a.reduce((s, m) => s + m.days, 0))).toFixed(1) : '—')),
-    ...(left || shut ? ['', `${[left && `有 ${left} 個地方查不到`, shut && `有 ${shut} 個地方照地圖寫的不行（那天沒開、輪椅進不去、沒有素的）`].filter(Boolean).join('、')}，還沒有人看過，先不算毛病。`] : []), ...(todo ? ['', `有 ${todo} 個地方還沒去查，這張表還會變。`] : [])].join('\n');
+    ...(left || shut ? ['', `${[left && `有 ${left} 個地方查不到`, shut && `有 ${shut} 個地方照地圖、觀光署寫的不行（那天沒開、輪椅進不去、沒有素的）`].filter(Boolean).join('、')}，還沒有人看過，先不算毛病。`] : []), ...(todo ? ['', `有 ${todo} 個地方還沒去查，這張表還會變。`] : [])].join('\n');
 }
 /** 一題一題列：每一家有哪些毛病 */
 export const report = (asks: Ask[], all: Sheet): string => `# 一題一題的結果

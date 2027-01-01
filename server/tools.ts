@@ -9,7 +9,7 @@ import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type 
 import { canSearch, config } from './config.ts';
 import { KINDS } from './kinds.ts';
 import { label } from './names.ts';
-import { lean, locate } from './places.ts';
+import { locate, type Spot } from './places.ts';
 import { timed } from './route.ts';
 import { webSearch } from './search.ts';
 import { shopsOn } from './shops.ts';
@@ -144,7 +144,8 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
           const shop = await atlas.shop(q, abortSignal); if (shop) { ok++; turn.facts.set(q, `${shop.name} ${shop.lat},${shop.lng}`); out[q] = [{ name: shop.name, address: shop.address, lat: shop.lat, lng: shop.lng, type: shop.type }]; continue; }
-          out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(x => lean(x, turn.trip?.startDate)); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
+          let why = ''; const all = atlas.tell(q, await locate(q, abortSignal).then(r => { ok++; return r; }, (e): Spot[] => { why = (e as Error).message; return []; })); if (all.length) { turn.facts.set(q, `${all[0].name} ${all[0].lat},${all[0].lng}`); out[q] = all.map(({ proof, ...x }) => ({ ...x, ...(proof?.hold && { NOTE: `觀光署的資料寫「${proof.hold[1]}」，他沒點名就別排` }) })); }
+          else if (why) { asked.delete(k); out[q] = '查詢失敗：' + why; } else out[q] = '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標';
         }
         // 小模型看到失敗會一查再查，慢的機器一次要好幾分鐘。整批失敗兩次就叫它往下寫
         if (!Object.keys(out).length) return AGAIN; broke = ok ? 0 : broke + 1; return broke > 1 ? NO_MAP : nudge(out);

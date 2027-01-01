@@ -4,7 +4,7 @@
 import { CARE, either, KID, LATE, PACE, purse, RIDE_MAX, WALK, type Brief } from './brief.ts';
 import { engine } from './engine.ts';
 import { clauses, dry, FOOD, green, handled, has as eats, instead, MEAT, only, VEG, type Food } from './food.ts';
-import { PASSING, shutOn } from './proof.ts';
+import { PASSING, shutOn, TOUR_PAGE } from './proof.ts';
 import { headOf, holds, spotsIn } from './spots.ts';
 import type { Day, Trip } from './trip.ts';
 import { count, same } from './words.ts';
@@ -186,7 +186,7 @@ function one(x: Look, k: string, tell: boolean): Term {
   const /** 怎麼過去寫的也算：天星小輪、貓空纜車 */ by = (d: Look['days'][number]) => [...d.stops.map(s => s.ride.mode), d.stay.transport?.mode].some(v => full.some(n => plain(v).includes(n))), on = x.days.filter(d => at(d) || d.meals.some(m => has(text(m.name, ...m.dishes))) || by(d)), near = on.length ? [] : x.days.filter((d, i) => has(text(...d.stops.map(s => s.all), ...d.meals.map(m => m.note), x.t.days[i].theme, d.stay.name))), c = CORE.exec(names.at(-1)!)?.[1], core = c && headOf(c) !== c && c !== town ? c : '';
   const half = on.length ? undefined : all(x, d => [...d.stops, ...d.meals]).find(v => { const s = plain(v.name); return !else_(s) && ((core && s.includes(core)) || (kind && !PLACE.test(kind) && s.endsWith(kind)) || names.some(n => nearly(n, s) || short(n, s))); }), /** 寫的是全名，講一下是哪一個 */ say = (d: Look['days'][number]) => { const s = at(d); return s && (tell || !names.some(n => !nick.includes(n) && plain(s.name).includes(n))) ? `「${s.name}」` : ''; };
   // 整趟都沒開，不排才對
-  const p = x.t.proof && Object.hasOwn(x.t.proof, k) ? x.t.proof[k] : undefined, gone = !on.length && x.t.days.every(d => shutOn(p, d.date)) ? p!.shut : undefined; if (gone) return { ask: '', good: '', lines: [{ n: 0, say: `沒有排，網頁上寫「${gone[3]}」`, miss: false }], href: gone[2] };
+  const p = x.t.proof && Object.hasOwn(x.t.proof, k) ? x.t.proof[k] : undefined, gone = !on.length && x.t.days.every(d => shutOn(p, d.date)) ? p!.shut : undefined; if (gone) return { ask: '', good: '', lines: [{ n: 0, say: `沒有排，${gone[2] === TOUR_PAGE ? '觀光署的資料' : '網頁上'}寫「${gone[3]}」`, miss: false }], ...(gone[2] !== TOUR_PAGE && { href: gone[2] }) };
   return { ask: '', good: on.map(d => day(d.n) + say(d)).join('、'), lines: on.length ? [] : half ? [{ n: half.n, say: `有「${half.name}」，看看是不是這個`, miss: false }] : near.length ? [{ n: near[0].n, say: '有提到，沒有單獨排一站', miss: false }] : [{ n: 0, say: '還沒排進去', miss: true }] };
 }
 /** 「不去夜市」：名字裡有的就不行 */

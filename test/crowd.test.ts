@@ -1,9 +1,13 @@
 // 一台主機很多人用：一個人不能拖住大家，被請出去的人不能再改，旅伴毀不掉建立的人留著的東西
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { before } from 'node:test';
 import { act, applyOp, sum, type Op, type Trip } from '../shared/trip.ts';
 import { mockLLM, sample, type Mock, type Step } from './mock-llm.ts';
 import { mailbox, type Mailbox } from './mailbox.ts';
+import { spot, tourSite } from './tour-site.ts';
 
 let llm: Mock, box: Mailbox, app: Awaited<ReturnType<typeof import('../server/app.ts').createApp>>, db: import('../server/db.ts').DB, tickets: import('../server/ticket.ts').Tickets;
 before(async () => {
@@ -46,6 +50,12 @@ test('很大的行程：一次改兩百個還算得完，一直改就請他等�
   // 存著的很小，送來的很大：中間套的都是大的，要照大的算次數
   const he = await signUp('小大'), at3 = '/api/trips/tiny-two', swell = { base: 1, ops: [{ reset: true, value: big(40, 45) }, ...ops.slice(0, 198), { reset: true, value: small }] }; await call(he, 'PUT', at3, { trip: small }); assert.equal((await call(he, 'POST', at3 + '/ops', swell)).status, 200); assert.equal((await call(he, 'POST', at3 + '/ops', swell)).status, 429);
   for (let i = 0; i < 3; i++) assert.equal((await call(await signUp('路人' + i), 'POST', '/api/trips/sync', { known: {} })).status, 200);
+});
+test('打開行程就對一次觀光署的資料：再大的一份也很快；一直送就請他等，別人照樣能用', async t => {
+  const { closeTour, openTour, tourReady } = await import('../server/tour.ts'), dir = mkdtempSync(join(tmpdir(), 'tour-')), site = await tourSite(Array.from({ length: 3000 }, (_, i) => spot(`景點${i}號`, [23 + i / 3000, 121], { ServiceStatus: i % 3 ? 1 : 3, Description: '因整修工程，2027年1月3日至2099年12月31日休館。', UpdateTime: new Date().toISOString() }))); t.after(async () => { await closeTour(); site.close(); rmSync(dir, { recursive: true, force: true }); }); openTour(site.url, dir, 3); assert.ok(await tourReady(20_000));
+  const trip = (n: number, name = (i: number) => `景點${i}號`) => ({ startDate: '2027-02-01', days: Array.from({ length: 40 }, (_, d) => ({ slots: Array.from({ length: n }, (_, k) => ({ name: name(d * n + k), lat: 23 + (d * n + k) / 3000, lng: 121 })) })) }), me = await signUp('小開'), ask = (who: Me, body: unknown) => call(who, 'POST', '/api/tour', body);
+  for (const [what, body] of [['四十天、每站都有公告', trip(15)], ['同一站寫幾百次', trip(16, () => '景點0號')], ['名字很長', trip(6, i => '某某國家森林遊樂區（步道）'.repeat(4) + i)]] as const) { let r: Awaited<ReturnType<typeof ask>>; assert.ok((await ms(async () => { r = await ask(me, body); })) < 1000, what); assert.equal(r!.status, 200, what); }
+  let n = 0; while (n < 40 && (await ask(me, trip(15))).status === 200) n++; assert.ok(n > 3 && n < 20, String(n)); assert.equal((await ask(await signUp('路人'), trip(15))).status, 200); assert.equal((await ask(me, { days: [], x: 'x'.repeat(70_000) })).status, 413);
 });
 test('存進去就太大的，改小、刪掉還是可以', async () => {
   const me = await signUp('舊明'), t = applyOp(null, { reset: true, value: big(40, 60, 100) })!.trip; await call(me, 'PUT', '/api/trips/was-big', { trip: { days: [{ theme: 'a', slots: [] }] } }); db.prepare('update trip set data=? where id=?').run(JSON.stringify(t), 'was-big'); assert.ok(JSON.stringify(t).length > 300_000);

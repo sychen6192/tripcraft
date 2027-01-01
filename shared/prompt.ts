@@ -85,7 +85,7 @@ export function buildRules(mode: Mode, contract: string, guide: string) {
 
 /** 還沒問過條件的時候。畫面會先問，會走到這裡的是它聽不出來要排行程的那幾句 */
 const ASK_FIRST = '他要排行程，但還沒講清楚、也還沒問過他：先一次問完，不要動行程。他已經回答過、貼上現成的行程、或說直接排：';
-export interface TurnInfo { today: string; web: boolean; trip: Trip | null; /** 還算數的條件，沒給就看行程裡的 */ brief?: Brief; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string; /** 程式數過，條件還沒照做的；now 是這次就要一起改好 */ wish?: string[]; now?: boolean }
+export interface TurnInfo { today: string; web: boolean; trip: Trip | null; /** 還算數的條件，沒給就看行程裡的 */ brief?: Brief; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string; /** 官方資料寫著暫停開放的景點 */ off?: string[]; /** 程式數過，條件還沒照做的；now 是這次就要一起改好 */ wish?: string[]; now?: boolean }
 /** 每一輪最後那則 user 訊息：現況 + 使用者說的話。行程只在這裡出現一次，永遠是最新版。 */
 export function buildTurn(o: TurnInfo) {
   const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, { brief = o.trip?.brief } = o;
@@ -102,6 +102,7 @@ export function buildTurn(o: TurnInfo) {
     if (trip && o.wish?.length) L.push(`程式數過，這幾項還沒照做。${o.now ? '這次一起改好，用最小的改動' : '他沒提就先不用動；他問有沒有照做，照這裡的說'}：`, ...o.wish.map(x => '- ' + x));
   }
   if (o.shops) L.push('', '【真的有的店】從開放資料挑的，只知道真的有、在哪、賣哪一類，不知道好不好吃。你確定有的名店可以用；沒把握就從這裡挑，名字照抄。不認得的只寫它賣什麼，不要編招牌菜、年份和排隊。', o.shops);
+  if (o.off?.length) L.push('', `【可能沒開】觀光署的資料寫著暫停開放，有的其實已經重新開放：${o.off.join('、')}。你自己挑的不要排這幾個；他點名要去的照排，排進去的時候在對話裡提醒他先確認。`);
   L.push('', '【使用者說】', o.text);
   // 放在最後一行：小模型最記得最後看到的東西
   L.push('', '【提醒】' + (o.mode === 'tools'

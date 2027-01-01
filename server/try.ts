@@ -12,11 +12,12 @@ import { config } from './config.ts';
 import { getModel, pickModel } from './model.ts';
 import { SCRIPT, TEMPLATE, VERSION } from './page.ts';
 import { openShops } from './shops.ts';
+import { openTour, tourReady } from './tour.ts';
 
 const words = process.argv.slice(2), raw = words.includes('--ask'), ask = words.filter(w => w !== '--ask').join(' ') || '台南兩天一夜，想吃小吃，兩個人', id = await pickModel();
 if (!id) { console.error(`連不到 ${config.baseURL}，先跑 npm run doctor`); process.exit(1); }
 console.log(`${id}（${config.baseURL}，${config.mode}）\n> ${ask}\n`);
-if (config.shops) openShops(config.shops, config.dataDir, config.shopsMB);
+if (config.shops) openShops(config.shops, config.dataDir, config.shopsMB); if (config.tour) { openTour(config.tour, config.dataDir); await tourReady(30_000); }
 const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} 秒  `, short = (x: unknown) => { const s = JSON.stringify(x) ?? ''; return s.length > 150 ? s.slice(0, 150) + '…' : s; };
 let trip: Trip | null = raw ? null : settle(hear(ask, todayISO()), todayISO()).reduce<Trip | null>((t, op) => applyOp(t, op)?.trip ?? t, null), failed = false, fresh = true, got = 0, beats = 0;
 // 文字邊收邊印，模型卡住或停不下來時一眼就看得出來

@@ -24,6 +24,16 @@
 
 `exam/places.json` 記著考題寫到的地方在哪、幾點開，來自 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，照 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 授權，這個檔也照同樣的授權。店家的位置有一部分來自下面的 Overture Maps。
 
+## 交通部觀光署（台灣的景點）
+
+主機每天抓一次觀光署的[景點資料](https://data.gov.tw/dataset/7777)，拿來核對台灣的景點在哪、幾點開、有沒有暫停開放。營業時間會換個寫法，不是原文；寫著暫停開放的照原文的字。`test/tour.test.ts` 裡有幾十句是從裡面挑出來的。
+
+> 交通部觀光署 2026–2027 年 景點 - 觀光資訊資料庫（觀光資料標準 V2.1）
+>
+> 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+>
+> 政府資料開放授權條款：<https://data.gov.tw/license>
+
 ## Overture Maps Foundation（店家清單）
 
 主機會去抓 [Overture Maps](https://overturemaps.org) 的 places 資料，拿來核對店家、列出附近真的有的店。`test/fixtures/places.parquet` 是從裡面挑出來的六十幾筆。

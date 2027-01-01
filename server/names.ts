@@ -18,9 +18,9 @@ export function toFind(name: string): string[] {
 }
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, wide = (s: string) => s.match(CJK)?.length ?? 0;
 /** 同一個字的別種寫法：日本的漢字（「伏見稲荷大社」）、香港的、招牌上的（「魯肉飯」「担仔麵」）。兩個兩個一組 */
-const ODD = new Map([...'沢澤戸戶広廣国國県縣浜濱辺邊桜櫻竜龍滝瀧関關条條伝傳楽樂栄榮静靜学學会會宝寶鉄鐵図圖庁廳湾灣歩步円圓万萬対對当當体體旧舊帰歸斎齋斉齊浅淺塩鹽稲稻芸藝豊豐黒黑横橫発發変變観觀覧覽総總郷鄉仏佛蔵藏満滿徳德桟棧焼燒恵惠軽輕亀龜応應覚覺実實巌巖嶋島峯峰瀬瀨亜亞駆驅団團売賣麦麥戦戰砕碎緑綠礼禮霊靈歴歷恋戀労勞楼樓録錄経經継繼渓溪茎莖薫薰権權厳嚴効效恒恆鉱礦号號済濟雑雜参參蚕蠶残殘児兒写寫釈釋寿壽収收渋澀獣獸縦縱奨獎状狀乗乘浄淨畳疊縄繩穣穰醸釀触觸尽盡粋粹酔醉穂穗随隨数數声聲専專践踐銭錢潜潛繊纖禅禪双雙壮壯捜搜巣巢争爭窓窗荘莊装裝増增属屬続續帯帶滞滯択擇担擔単單弾彈断斷遅遲昼晝虫蟲鋳鑄聴聽鎮鎮転轉点點灯燈闘鬪独獨読讀悩惱脳腦拝拜廃廢髪髮抜拔蛮蠻払拂宮宮薬藥与與誉譽揺搖様樣謡謠来來頼賴両兩猟獵塁壘齢齡炉爐彦彥鶏雞鷄雞氷冰桧檜舘館衞衛麪麵裏裡羣群着著爲為衆眾眞真啓啟綫線鈎鉤牀床粧妝坂阪嵌崁埃艾魯滷卷捲舂精荳豆粄粿羮羹蚝蚵菓果餻糕'].flatMap((c, i, a) => (i % 2 ? [] : [[c, a[i + 1]] as const]))), ODDS = new RegExp(`[${[...ODD.keys()].join('')}]`, 'g');
-/** 換成台灣的寫法 */
-export const kanji = (s: string) => s.replace(ODDS, c => ODD.get(c)!);
+const ODD = new Map([...'沢澤戸戶広廣国國県縣浜濱辺邊桜櫻竜龍滝瀧関關条條伝傳楽樂栄榮静靜学學会會宝寶鉄鐵図圖庁廳湾灣歩步円圓万萬対對当當体體旧舊帰歸斎齋斉齊浅淺塩鹽稲稻芸藝豊豐黒黑横橫発發変變観觀覧覽総總郷鄉仏佛蔵藏満滿徳德桟棧焼燒恵惠軽輕亀龜応應覚覺実實巌巖嶋島峯峰瀬瀨亜亞駆驅団團売賣麦麥戦戰砕碎緑綠礼禮霊靈歴歷恋戀労勞楼樓録錄経經継繼渓溪茎莖薫薰権權厳嚴効效恒恆鉱礦号號済濟雑雜参參蚕蠶残殘児兒写寫釈釋寿壽収收渋澀獣獸縦縱奨獎状狀乗乘浄淨畳疊縄繩穣穰醸釀触觸尽盡粋粹酔醉穂穗随隨数數声聲専專践踐銭錢潜潛繊纖禅禪双雙壮壯捜搜巣巢争爭窓窗荘莊装裝増增属屬続續帯帶滞滯択擇担擔単單弾彈断斷遅遲昼晝虫蟲鋳鑄聴聽鎮鎮転轉点點灯燈闘鬪独獨読讀悩惱脳腦拝拜廃廢髪髮抜拔蛮蠻払拂宮宮薬藥与與誉譽揺搖様樣謡謠来來頼賴両兩猟獵塁壘齢齡炉爐彦彥鶏雞鷄雞氷冰桧檜舘館衞衛麪麵裏裡羣群着著爲為衆眾眞真啓啟綫線鈎鉤牀床粧妝坂阪嵌崁埃艾魯滷卷捲舂精荳豆粄粿羮羹蚝蚵菓果餻糕'].flatMap((c, i, a) => (i % 2 ? [] : [[c, a[i + 1]] as const]))), ODDS = new RegExp(`太魯閣|秘魯|埃[及西]|[${[...ODD.keys()].join('')}]`, 'g');
+/** 換成台灣的寫法。「魯肉飯」是滷肉飯，「太魯閣」還是太魯閣：地名換掉就查不到那張表了 */
+export const kanji = (s: string) => s.replace(ODDS, c => ODD.get(c) ?? c);
 /** 算過的先記著：同一個名字要跟附近一百多家比 */
 const kept = <T>(f: (s: string) => T, most = 4000) => { const m = new Map<string, T>(); return (s: string): T => { if (s.length > 80) return f(s); const had = m.get(s); if (had !== undefined) return had; if (m.size >= most) m.clear(); const x = f(s); m.set(s, x); return x; }; };
 export const flat = kept((s: string) => kanji(trad(s).normalize('NFKC').toLowerCase().replace(/臺/g, '台')).replace(/[^\p{L}\p{N}]+/gu, ''));
@@ -32,10 +32,10 @@ const calm = (f: string) => f.replace(/國立(?!公園)|恩賜|觀光(?=夜市|�
 const ANY = new RegExp(`^(?:國際|中央|第?[一二三四五\\d]|總|老|大|舊|古|新|觀光|高鐵|捷運|轉運|客運|市立|縣立|現代|當代|歷史|科學|自然|文創|藝術|藝文|森林|河濱|海濱|紀念|鐵|電視|展望|觀景|[東西南北])*(?:站|機場|航廈|港|碼頭|市場|夜市|街|商圈|步道|古道|公園|園區|特區|美術館|博物館|水族館|動物園|植物園|圖書館|文學館|紀念館|紀念堂|(?:文化|藝術|購物|遊客)中心|歌劇院|音樂廳|忠烈祠|孔廟|文廟|城隍廟|媽祖廟|天后宮|神社|大社|神宮|寺|廟|宮|教堂|城|塔|台|橋|運河|海灘|浴場|大學|市政府|巨蛋|體育[館場]|遊樂園|纜車|摩天輪|溫泉|瀑布|農場|百貨|書店|飯店|酒店|民宿|旅館)$`);
 const common = kept((s: string) => ANY.test(s) || DISH.some(d => d.includes(s))), near = (a: string, b: string) => a === b || holds(a, b) || holds(b, a);
 interface Form { s: string; /** 前面拿掉的是哪個城市 */ at: string }
-/** 一個名字的幾種講法：原本的，前面的國家、城市一層一層拿掉的。英文擺在後面的是翻譯，不用看；「% Arabica 京都 東山」的英文才是店名。店名前面的城市常常是招牌（「杭州小籠湯包」），只拿掉要去的那幾個 */
+/** 一個名字的幾種講法：原本的，前面的國家、城市、國家公園一層一層拿掉的。英文擺在後面的是翻譯，不用看；「% Arabica 京都 東山」的英文才是店名。店名前面的城市常常是招牌（「杭州小籠湯包」），只拿掉要去的那幾個 */
 function forms(name: string, cities: string[], shop: boolean): Form[] {
   const w = name.split(/\s+/), i = w.findIndex(x => wide(x)), zh = w.filter(x => wide(x)).join(''), f = flat(wide(zh) > 1 && w.slice(0, i).every(x => !/\p{L}/u.test(x) || COMMON.test(x)) ? zh : name);
-  const out: Form[] = [{ s: cut(f), at: '' }]; for (let n = 0; n < 3; n++) { const { s } = out[n], at = cities.find(c => s.startsWith(c)) ?? (shop ? '' : leadOf(s)), rest = at && s.slice(at.length).replace(/^[市縣都府道省]?立(?!法)|^[市縣都府省]/, ''); if (!rest || (rest.length < 2 && !common(rest))) break; out.push({ s: cut(rest), at }); }
+  const out: Form[] = [{ s: cut(f), at: '' }]; for (let n = 0; n < 3; n++) { const { s } = out[n], at = cities.find(c => s.startsWith(c)) ?? (shop ? '' : leadOf(s)), rest = at && s.slice(at.length).replace(/^[市縣都府道省]?立(?!法)|^[市縣都府省]|^國家公園(?=\p{L}{2})/u, ''); if (!rest || (rest.length < 2 && !common(rest))) break; out.push({ s: cut(rest), at }); }
   return out;
 }
 const cut = kept((x: string) => { const y = calm(x).replace(/^jr(?=\p{Script=Han})/u, '').replace(/^(?:台灣)?(高鐵|台鐵|捷運|地鐵)(.{1,8})站$/, '$2$1站').replace(/(?:總店|本店|創始店|旗艦店|分店|門市|(?<=.{3})店)$/, ''); return y || x; });
@@ -46,6 +46,10 @@ function twin(a: string, b: string, cities: string[], shop: boolean): boolean | 
   if (x.some(p => y.some(q => p.s === q.s && (common(p.s) ? !!(p.at || one) && !!(q.at || one) && near(p.at || one, q.at || one) : !p.at || !q.at || near(p.at, q.at))))) return true;
   const p = x.slice(1), q = y.slice(1); return p.length && q.length && !p.some(f => q.some(g => near(f.at, g.at))) ? null : false;
 }
+/** 拿來查表的幾種寫法：原本的，前面的城市拿掉的。表裡的名字和要找的名字各算一次，有一種一樣的再用 match 看是不是 */
+export const keys = (name: string, cities: string[] = []) => [...new Set(forms(name, towns(cities), shopish(name)).map(f => f.s))].filter(s => s.length > 1);
+/** 到處都有的名字：「中正公園」不算，「美術館」「天后宮」算 */
+export const usual = (name: string) => common(forms(name, [], false)[0].s);
 /** 名字裡只有它才有的部分：城市名、隔著空格的英文名、哪一家分店都拿掉。「台南 林百貨 Hayashi」→「林百貨」。剩下到處都有的就不拿：「宜蘭車站」不能變成「車站」 */
 export const own = (s: string, cities: string[] = []) => forms(s, towns(cities), true).filter((f, i) => !i || !common(f.s)).at(-1)!.s;
 /** 像店家、住宿的。編出來的幾乎都是這種，對的時候要嚴一點 */

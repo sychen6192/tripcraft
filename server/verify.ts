@@ -1,8 +1,8 @@
-// AI 寫的地方是不是真的有。小模型會編店家，座標也常常差好幾公里，所以寫完一天就拿名字去對：店家先看店家清單（shops.ts，小店幾乎都有），景點先看地圖，沒有再換另一邊。
+// AI 寫的地方是不是真的有。小模型會編店家，座標也常常差好幾公里，所以寫完一天就拿名字去對：店家先看店家清單（shops.ts，小店幾乎都有），景點先看地圖，沒有再看觀光署的資料（tour.ts）、換另一邊。
 // 對到了，位置差太多就換成查到的（同名的有好幾個、或在別的城市，就不動它）；對不到，看網路上有沒有人提過（有接搜尋才有）；都沒有就記在行程上，請使用者去之前先確認。
 // 查不到不等於沒有，所以只提醒，不替他刪。名字寫得跟地圖上不一樣也很常見（多寫地區、譯名不同），所以整份寫完還要問一次正式名稱、再查一次（again），還是沒有才提醒。
 import { either, PARTLY } from '../shared/brief.ts';
-import { filled, mergeProof, old as aged, rows, type Proof, type Proofs } from '../shared/proof.ts';
+import { filled, mergeProof, news, old as aged, rows, TOUR_PAGE, type Proof, type Proofs } from '../shared/proof.ts';
 import { spotsIn } from '../shared/spots.ts';
 import { green as vegan } from '../shared/food.ts';
 import { hear } from '../shared/ask.ts';
@@ -17,6 +17,8 @@ import { BORROWED, inside, locate, meters, type Pt, type Spot } from './places.t
 import { backed, proofIn } from './proof.ts';
 import { webSearch, type Hit } from './search.ts';
 import { around as nearby, findShop, ready, shopsOn, type Shop } from './shops.ts';
+import type { Sight } from './sights.ts';
+import { held, holdFor, joined, sightAt, sights, spotOf, tourOn, withTour, type Found } from './tour.ts';
 
 // —— 位置 ——
 const has = (s: Slot): s is Slot & Pt => typeof s.lat === 'number' && typeof s.lng === 'number', off = (a: Pt, b: Pt) => Math.abs(a.lat - b.lat) + Math.abs(a.lng - b.lng), middle = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1], mid = (a: Pt[]): Pt | undefined => (a.length ? { lat: middle(a.map(s => s.lat)), lng: middle(a.map(s => s.lng)) } : undefined);
@@ -32,6 +34,21 @@ const LAND = '(日本|南?韓國?|泰國|越南|[台臺]灣|中國|新加坡|馬
 /** 「日本東京」「台南市」「北海道（札幌）」查的時候只要「東京」「台南」「札幌」；「大阪、京都」兩個都要 */
 const citiesOf = (t: Trip | null) => namesOf(String(t?.destination ?? '')).slice(0, 3);
 const namesOf = (s: string) => [...new Set(s.split(/[、，,／/＋+&（）()・·]|(?<![A-Za-z])\s+|\s+(?![A-Za-z])|[與及]|和(?!歌山)/).map(x => x.replace(LED, '').replace(/(?<=.{2})[市縣]$/, '').slice(0, 24)).filter(x => x.length > 1 && !/\d/.test(x)))];
+
+/** 觀光署的資料裡的這個地方，只有在台灣的才看 */
+const book = (t: Trip | null) => (name: string, at?: Pt, within?: number): Sight[] => (!tourOn() || (at && !home(at)) ? [] : sights(name, at, citiesOf(t), within));
+const newsOf = (list: Sight[]): Hit[] => list.flatMap(s => (s.notice ? [{ title: s.name, url: TOUR_PAGE, snippet: s.notice }] : []));
+/** 每一站觀光署現在怎麼寫：寫著暫停開放的（hold），公告寫了哪天到哪天、要去的那天又在裡面的（shut）。沒寫的就沒有。只看主機上那一份，不連外 */
+export function officials(t: Trip, find = book(t)): Proofs {
+  const out = new Map<string, Proof>(), cities = citiesOf(t), done = new Set<string>();
+  for (const d of tourOn() ? t.days : []) {
+    const rest = mid(d.slots.filter(has)); for (const s of d.slots) {
+      const k = s.name + '｜' + d.date; if (done.has(k)) continue; done.add(k); // 一天寫了兩次的看一次就好
+      const list = !s.name ? [] : has(s) ? find(s.name, s) : find(s.name, rest, 35_000); if (!list.length) continue; const had = out.get(s.name!), hold = had?.hold ?? holdFor(list), shut = had?.shut ?? (d.date ? closedOn(s.name!, d.date, newsOf(list), todayISO(), cities) : undefined); if (hold || shut) out.set(s.name!, { ...(hold && { hold }), ...(shut && { shut }) });
+    }
+  }
+  return Object.fromEntries(out);
+}
 
 /** 國內、國外分開講：混在一起，小模型會照抄原本的名字。like 是店家清單上名字像的 */
 const askName = (list: string[], city: string, abroad: boolean, like: (name: string) => string[]) => `下面是旅遊行程裡的地方${city && `（${city}）`}，照現在的名字在地圖上查不到，多半是前面多寫了地區，或${abroad ? '中文譯名跟當地的不一樣' : '名字寫得不完全對'}。寫出它在地圖上登記的名字。
@@ -116,12 +133,17 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
     const all = toFind(name), said = () => all.some(x => mentions(read, x)); if (!all.length) return null; if (said()) return true; if (!canSearch || webs-- <= 0) return null;
     try { learn(await webSearch([all[0], ...citiesOf(turn.trip)].join(' '), signal)); return said(); } catch { return null; }
   }
+  /** 觀光署的資料裡的這個地方，最近更新的在前面。整趟會看很多次，看過的記著 */
+  const books = new Map<string, Sight[]>(), official = (name: string, at?: Pt, within?: number): Sight[] => {
+    const k = [name, at?.lat.toFixed(3), at?.lng.toFixed(3), within, ...citiesOf(turn.trip)].join('｜'); let a = books.get(k); if (!a) books.set(k, (a = book(turn.trip)(name, at, within))); return a;
+  };
   /** 記下來；查不到的放進 gone。原本就在行程裡的、使用者自己講的，不懷疑 */
   const judge = (name: string, ok: boolean, gone: string[]) => { if (!ok && (old.has(name) || toFind(name).some(x => flat(turn.heard).includes(flat(x))))) return; real.set(name, ok); if (!ok) gone.push(name); };
-  /** 一個地方真的有嗎。店家先看清單，景點先看地圖，沒有再換另一邊。ok 是 undefined 的時候不知道，不能說查不到。small 是餐廳、住宿：地圖上常常沒登記，要清單或網路找過才算找過 */
+  /** 一個地方真的有嗎。店家先看清單，景點先看地圖，沒有再看觀光署的、換另一邊。ok 是 undefined 的時候不知道，不能說查不到。small 是餐廳、住宿：地圖上常常沒登記，要清單或網路找過才算找過 */
   async function look(name: string, by: (Pt | undefined)[], p?: Pt, rest?: Pt, signal?: AbortSignal, small = false): Promise<{ ok?: boolean; at?: Spot; far?: Spot }> {
     const shop = small || shopish(name), list = () => onList(name, by, p), a = shop ? await list() : undefined; if (a?.hit) return { ok: true, at: a.at };
-    if (small && !a && !canSearch) return {}; const m = await onMap(name, p, rest, signal, 1, shop); if (m) return { ok: true, ...m };
+    if (small && !a && !canSearch) return {}; const m = await onMap(name, p, rest, signal, 1, shop); if (m && !m.far) return { ok: true, ...m };
+    const s = official(name, p ?? rest, 35_000)[0]; if (s) return { ok: true, ...pick(name, [{ s: spotOf(s), how: 2 }], p) }; if (m) return { ok: true, ...m }; // 象山步道：地圖上只有一段一段的路，沒有這個名字
     const b = shop ? a : await list(); if (b?.hit) return { ok: true, at: b.at }; if (b) alike.set(name, b.like);
     const w = m === null || b || small ? await onWeb(name, signal) : null, searched = small ? b || w === false : m === null || (shop && b); return { ok: w || (searched ? false : undefined) };
   }
@@ -161,17 +183,17 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
   /** 一個地方登記的營業時間。這輪在地圖上找過的直接用；沒找過的（店多半是對店家清單）排到別人後面去查，AI 不用等它。at 是它在哪，sure 是位置對過了。一個月內查過的不用再查 */
   const prove = (name: string | undefined, at?: Pt, sure = false, signal?: AbortSignal) => {
     const all = turn.trip?.proof, had = name && all && Object.hasOwn(all, name) ? all[name] : undefined; if (!name) return; met.add(name); if (found.has(name) || !aged(had, todayISO())) return;
-    const [x, two] = toFind(name), cities = citiesOf(turn.trip), p = proofIn(name, spots, at, sure, cities), put = (p?: Proof) => void found.set(name, p ?? { on: todayISO() }); if (p || !x || two || sought.has(x)) return put(p);
-    if (!at || down || !config.nominatim || stop.signal.aborted || more-- <= 0) return;
-    const job: Promise<void> = locate(x, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, at, true, sure ? 0.02 : 0.06).then(got => put(proofIn(name, got, at, sure, cities)), () => {}).finally(() => jobs.delete(job)); jobs.add(job);
+    const [x, two] = toFind(name), cities = citiesOf(turn.trip), p = proofIn(name, spots, at, sure, cities), gov = official(name, at), put = (p?: Proof) => void found.set(name, withTour(name, p ?? { on: todayISO() }, gov)!), /** 地圖問不到的，只看官方的 */ alone = () => { const p = withTour(name, undefined, gov); if (p) found.set(name, p); }; if (p || !x || two || sought.has(x)) return put(p);
+    if (!at || down || !config.nominatim || stop.signal.aborted || more-- <= 0) return alone();
+    const job: Promise<void> = locate(x, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, at, true, sure ? 0.02 : 0.06).then(got => put(proofIn(name, got, at, sure, cities)), alone).finally(() => jobs.delete(job)); jobs.add(job);
   };
   /** 吃的那幾餐只寫了店名。同名的有好幾家，不知道他要去哪一家，最近的那家幾點開不能拿來用 */
   const proveMeal = (name: string, here?: Pt, signal?: AbortSignal) => { const one = only.get(name); if (only.has(name) && !one) { met.add(name); if (!found.has(name) && !turn.trip?.proof?.[name]?.from) found.set(name, { on: todayISO() }); } else prove(name, one ?? here, !!one, signal); };
-  /** 會不會剛好在整修：地圖只寫平常幾點開，要上網看。他點名要去的先看，再來是館、樂園、城、纜車、步道，一關常常就是好幾個月。AI 自己查到的也會看（proven） */
+  /** 會不會剛好在整修：地圖只寫平常幾點開，要上網看。他點名要去的、官方寫著暫停開放的先看，再來是館、樂園、城、纜車、步道，一關常常就是好幾個月。AI 自己查到的也會看（proven） */
   const asked = new Set<string>(); let { shut } = most;
-  const closing = (name: string, signal?: AbortSignal) => {
+  const closing = (name: string, at?: Pt, signal?: AbortSignal) => {
     const [x, two] = toFind(name), t = turn.trip; if (!canSearch || !x || two || asked.has(x) || asked.size > 7 || !t?.startDate || stop.signal.aborted) return;
-    if (!t.brief?.must?.flatMap(either).some(m => mentions(flat(name), m)) && (!/(?:館|[樂物]園|[城宮塔]|纜車|步道|吊橋|遊樂區|國家公園)$/.test(x) || shopish(x) || shut-- <= 0)) return; asked.add(x);
+    if (!t.brief?.must?.flatMap(either).some(m => mentions(flat(name), m)) && !holdFor(official(name, at)) && (!/(?:館|[樂物]園|[城宮塔]|纜車|步道|吊橋|遊樂區|國家公園)$/.test(x) || shopish(x) || shut-- <= 0)) return; asked.add(x);
     const job: Promise<void> = webSearch(`${x} 休館 整修 暫停開放 ${t.startDate.slice(0, 4)}`, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal).then(learn, () => {}).finally(() => jobs.delete(job)); jobs.add(job);
   };
   /** 等背景查的回來，最多等這麼久（毫秒） */
@@ -192,7 +214,7 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
       // 附近沒有、別的城市有一家同名的：多半是那家沒登記，不是寫錯。跟對過的那幾站在一起的，才是真的位置；都沒對到就看是不是只去一個地方。沒寫位置的景點，在同一個城市裡遠一點也是它（沖繩的首里城和美麗海），店可能是另一家分店
       const ref = sure.length >= far.length ? mid(sure) : undefined, one = citiesOf(turn.trip).length === 1; for (const [i, s] of far) { const p = day.slots[i]; if (ref ? (has(p) ? off(s, ref) < off(p, ref) : close(s, ref) || (one && !shopish(p.name ?? ''))) : one) move(i, s); }
       const here = mid(slots.filter(has)); await small(((day.dining ?? []) as { place?: string }[]).map(m => m.place), gone, [here, ...slots.filter(has)], here, signal);
-      for (const s of slots) if (s.name && !old.has(s.name)) closing(s.name, signal); const need = new Set(rows(turn.trip).map(r => r.name)); for (const s of slots) if (need.has(s.name!)) prove(s.name, has(s) ? s : here, real.get(s.name!) === true, signal); for (const { place } of mealsOf(day)) if (place) { leafy(place, sites.get(place)); proveMeal(place, here, signal); }
+      for (const s of slots) if (s.name && !old.has(s.name)) closing(s.name, has(s) ? s : here, signal); const need = new Set(rows(turn.trip).map(r => r.name)); for (const s of slots) if (need.has(s.name!)) prove(s.name, has(s) ? s : here, real.get(s.name!) === true, signal); for (const { place } of mealsOf(day)) if (place) { leafy(place, sites.get(place)); proveMeal(place, here, signal); }
       return { day: moved ? { ...day, slots } : null, lost: gone };
     },
     /** 對推薦的住宿，回查不到的 */
@@ -223,7 +245,7 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
     async where(name: string, signal?: AbortSignal): Promise<Pt | undefined> {
       const cities = citiesOf(turn.trip), known = all().find(s => s.name && flat(s.name).includes(flat(name))) ?? spots.find(s => match(name, s, cities) === 2); if (known) return known;
       const city = cities.some(c => name.includes(c)) || !all().length ? await center(name, signal) : undefined, by = city ? [city] : here(); if (city && namesOf(name).every(c => cities.includes(c))) return city; // 問的就是那個城市
-      return (await onList(name, by))?.at ?? (await onMap(name, undefined, by[0], signal))?.at ?? (cities.some(c => name.includes(c)) ? city : undefined);
+      return (await onList(name, by))?.at ?? (await onMap(name, undefined, by[0], signal))?.at ?? official(name, by[0], 35_000)[0] ?? (cities.some(c => name.includes(c)) ? city : undefined);
     },
     /** 知道要去哪了，先把那一帶的清單抓好 */
     async warm(said = '', signal?: AbortSignal) { if (shopsOn()) await ready(mid(all()) ?? (await center(said, signal)), 20_000); },
@@ -244,8 +266,12 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
       for (const d of days.length ? days : [undefined]) { const at = d ? mid(d.slots.filter(has)) : heart(), by = d ? `第 ${t.days.indexOf(d) + 1} 天附近的` : '附近的'; if (at) for (const k of want.length ? (['吃的'] as const) : (['吃的', '咖啡甜點'] as const)) await around(by, at, k); } return out.join('\n');
     },
     near,
+    /** 要去的那一帶，官方寫著暫停開放的景點。還沒有行程就看他要去的那幾個城市 */
+    shutNow(said = ''): string[] { if (!tourOn()) return []; const at = apart(all()), go = at.length ? at : [...new Set([...citiesOf(turn.trip), ...spotsIn(said)])].slice(0, 3).map(town); return held(go.filter((p): p is Pt => !!p && home(p)), turn.trip?.startDate || undefined); },
+    /** 模型在地圖上找的。加上官方怎麼寫：地圖上沒有的、沒寫幾點開的補上 */
+    tell(q: string, list: Spot[]): Found[] { const s = sightAt(q, here()[0], citiesOf(turn.trip)); note([...list, ...(s ? [spotOf(s)] : [])]); return joined(list, s, turn.trip?.startDate); },
     /** 這個名字查到什麼。ok 是 undefined 就是沒查成，不能說沒有；at 是說得準在哪的才有 */
-    got: (name: string) => ({ ok: real.get(name), at: only.get(name), proof: found.get(name) }),
+    got: (name: string) => { const at = only.get(name), hold = at && holdFor(official(name, at)), proof = found.get(name); return { ok: real.get(name), at, proof: hold ? { ...proof, hold } : proof }; },
     /** 整份寫完，把查不到的一起問模型：地圖上登記的名字是什麼（「暹羅百麗宮」是 Siam Paragon），拿去再查一次。店家要一樣的才算：小模型會把編出來的店硬翻成附近真的地方。模型沒回答就照原本的 */
     async again(ask: (prompt: string) => Promise<string>, signal?: AbortSignal): Promise<void> {
       const list = lost().slice(0, 12); if (!list.length || signal?.aborted) return; maps = Math.max(maps, 24);
@@ -266,18 +292,21 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
     /** 還有幾家在背景查 */ waiting: () => jobs.size, settled, /** 這輪做完了，還在排隊的不用再查 */ close: () => stop.abort(),
     /** 查到的營業時間記在行程上；這輪碰過的那幾站沒寫、或寫「待確認」的，照查到的補上。背景查的晚一點才到，所以寫一天、整份寫完都要再拿一次 */
     proven(): Op[] {
-      const t = turn.trip; if (!t) return []; const here = placesOf(t), had = (n: string): Proof | undefined => (t.proof && Object.hasOwn(t.proof, n) ? t.proof[n] : undefined), patch: Proofs = {}, same = (a: Proof, b?: Proof) => !!b && ('on' in a ? (['from', 'on', 'hours', 'ref', 'free'] as const).every(k => a[k] === b[k]) : true) && (['wheel', 'veg'] as const).every(k => !a[k] || a[k] === b[k]) && (!a.shut || String(a.shut) === String(b.shut)), can = (p?: Proof): Proof => ({ ...(p?.wheel && { wheel: p.wheel }), ...(p?.veg && { veg: p.veg }) });
+      const t = turn.trip; if (!t) return []; const here = placesOf(t), had = (n: string): Proof | undefined => (t.proof && Object.hasOwn(t.proof, n) ? t.proof[n] : undefined), patch: Proofs = {}, same = (a: Proof, b?: Proof) => !!b && ('on' in a ? (['from', 'on', 'hours', 'ref', 'free'] as const).every(k => a[k] === b[k]) : true) && (['wheel', 'veg'] as const).every(k => !a[k] || a[k] === b[k]) && (!a.shut || String(a.shut) === String(b.shut)) && (a.hold === undefined || String(a.hold) === String(b.hold)), can = (p?: Proof): Proof => ({ ...(p?.wheel && { wheel: p.wheel }), ...(p?.veg && { veg: p.veg }) });
       for (const [n, p] of found) if (here.has(n)) { if (p.hours || p.free || !had(n)?.from) patch[n] = p; else if (p.wheel || p.veg) patch[n] = can(p); } for (const n of green) if (here.has(n)) patch[n] = { ...patch[n], veg: 'only' };
       // 網頁上也是這樣寫的：地圖沒寫、或地圖寫的不一樣，就以它為準。官網、新聞通常比地圖新
       if (pages.length) for (const r of rows({ ...t, proof: mergeProof(t.proof, patch) })) { const h = r.state === 'none' || r.state === 'differ' ? backed(r, pages) : undefined; if (h) patch[r.name] = { ...can(patch[r.name]), from: 'web', on: todayISO(), hours: r.said, ref: h.url }; }
-      // 那天還在整修：平常幾點開照記，這個另外記。點名要去、因為沒開才沒排的也記，不然看條件的會叫模型把它排回去
-      const must = (t.brief?.must ?? []).flatMap(either).filter(k => !shopish(k)); if (pages.length) for (const d of t.days) for (const n of new Set([...d.slots.map(s => s.name), ...mealsOf(d).map(m => m.place), ...must])) { const s = n && d.date && !patch[n]?.shut ? closedOn(n, d.date, pages, todayISO(), citiesOf(t)) : undefined; if (s) patch[n!] = { ...patch[n!], shut: s }; }
+      // 官方寫著暫停開放的：整趟都看，以前排的、沒動到的那幾天也要講。後來不寫了就拿掉
+      const mids = t.days.map(d => mid(d.slots.filter(has))); if (tourOn()) for (const [n, p] of Object.entries(news(t.proof, officials(t, official), t.days.flatMap(d => d.slots.flatMap(s => s.name || []))))) patch[n] = { ...patch[n], ...p };
+      // 那天還在整修：平常幾點開照記，這個另外記。網頁上看到的、官方的公告都算。點名要去、因為沒開才沒排的也記，不然看條件的會叫模型把它排回去
+      const must = (t.brief?.must ?? []).flatMap(either).filter(k => !shopish(k));
+      if (pages.length || tourOn()) t.days.forEach((d, i) => { for (const [n, at] of new Map<string | undefined, Pt | undefined>([...must.map(n => [n, undefined] as const), ...mealsOf(d).map(m => [m.place, mids[i]] as const), ...d.slots.map(s => [s.name, has(s) ? s : mids[i]] as const)])) { if (!n || !d.date || patch[n]?.shut) continue; const hits = [...pages, ...newsOf(official(n, at))], s = hits.length ? closedOn(n, d.date, hits, todayISO(), citiesOf(t)) : undefined; if (s) patch[n] = { ...patch[n], shut: s }; } });
       for (const n of Object.keys(patch)) if (same(patch[n], had(n))) delete patch[n]; const all = mergeProof(t.proof, patch), mine = Object.fromEntries(Object.entries(all).filter(([n]) => met.has(n)));
       return [...(Object.keys(patch).length ? [{ set: 'proof', value: patch } as Op] : []), ...t.days.flatMap((d, i) => { const value = filled(d, mine); return value ? [{ set: 'day', n: i + 1, value } as Op] : []; })];
     },
     /** 只查營業時間，行程不動：以前排的、自己加的，他按了才查。服務沒回應的那幾個就沒有 */
     async lookup(list: { name: string; at?: Pt; /** 吃的：只知道在哪一帶 */ meal?: boolean }[], signal?: AbortSignal): Promise<Proofs> {
-      await Promise.all(list.map(async ({ name, at, meal }) => { const s = at && (meal || shopish(name)) ? await onList(name, [at], meal ? undefined : at) : undefined; leafy(name, s?.at); if (meal) proveMeal(name, at, signal); else prove(name, s?.at ?? at, !!s?.at, signal); })); await settled(25_000); for (const n of green) { const p = found.get(n); if (p) found.set(n, { ...p, veg: 'only' }); } return Object.fromEntries(found);
+      await Promise.all(list.map(async ({ name, at, meal }) => { const s = at && (meal || shopish(name)) ? await onList(name, [at], meal ? undefined : at) : undefined; leafy(name, s?.at); if (meal) proveMeal(name, at, signal); else prove(name, s?.at ?? at, !!s?.at, signal); })); await settled(25_000); for (const n of green) { const p = found.get(n); if (p) found.set(n, { ...p, veg: 'only' }); } if (tourOn()) for (const { name, at, meal } of list) { const hold = meal ? undefined : holdFor(official(name, at)); if (hold || found.has(name)) found.set(name, { ...found.get(name), hold: hold ?? null }); } return Object.fromEntries(found);
     },
   };
 }

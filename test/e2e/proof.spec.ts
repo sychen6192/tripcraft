@@ -36,7 +36,20 @@ test('那天還在整修：講哪天到哪天，按一下就看那一頁怎麼�
   const url = 'https://www.example.com/closed', name = '奇美博物館'; await quiet(p); await p.route('**/api/proof', r => r.fulfill({ json: { proof: { [name]: { from: 'osm', on: '2027-01-01', hours: 'Mo-Su 09:30-17:30', ref: 'way/1', shut: ['2026-11-09', '2027-10-31', url, '2026/11/9 到 2027 年 10 月暫停開放'] } } } }));
   await bring(p, { title: '台南一天', destination: '台南', startDate: '2027-03-17', days: [{ slots: [{ name, time: '10:00–12:00', lat: 22.9346, lng: 120.2261, period: 'morning', review: '看雕塑', openingHours: '09:30–17:30', closedDays: '無休' }] }] }); await chip(p).click(); await box(p).getByRole('button', { name: '去地圖上查這 1 處' }).click();
   const bad = box(p).locator('.says li', { hasText: `第 1 天「${name}」排在 2027-03-17（週三），但網頁上寫「2026/11/9 到 2027 年 10 月暫停開放」。換一個點` }); await expect(bad.getByRole('link', { name: '看那一頁' })).toHaveAttribute('href', url); await expect(bad.getByRole('link', { name: '看那一頁' })).toHaveAttribute('rel', 'noopener'); await done(p);
-  const src = stop(p, name).locator('.src'); await expect(src).toHaveText('網頁上寫「2026/11/9 到 2027 年 10 月暫停開放」'); await expect(src).toHaveAttribute('href', url); await chip(p).click(); await bad.getByRole('button', { name: '確認過有開' }).click(); await expect(bad).toHaveCount(0);
+  const src = stop(p, name).locator('.src'); await expect(src).toHaveText('網頁上寫「2026/11/9 到 2027 年 10 月暫停開放」'); await expect(src).toHaveClass(/\boff\b/); await expect(src).toHaveAttribute('href', url); await chip(p).click(); await bad.getByRole('button', { name: '確認過有開' }).click(); await expect(bad).toHaveCount(0);
+});
+test('觀光署寫著暫停開放的：打開就看得到，自己一段，講怎麼寫、哪天更新的；說有開就不再提，也能請 AI 換掉', async ({ page: p }) => {
+  const errors = await quiet(p); await bring(p, { title: '台南一天', destination: '台南', startDate: '2027-03-17', days: [{ slots: [{ name: '河樂廣場', time: '09:00–10:00', lat: 22.9969, lng: 120.1966, period: 'morning', review: '踩水' }, { name: '蚵灰窯文化館', time: '11:00–12:00', lat: 22.9981, lng: 120.1584, period: 'noon', review: '看窯' }] }] });
+  // 廣場沒有幾點開，不用按「去地圖上查」也會講；行程頁上那一行按了直接到那一列
+  const says = /^觀光署的資料寫「暫停開放」（\d{4}\/\d+\/\d+ 更新）$/, src = stop(p, '河樂廣場').locator('.src'); await expect(chip(p)).toHaveText('1 處可能沒開'); await expect(src).toHaveText(says); await expect(src).toHaveClass(/\boff\b/); await expect(src).toHaveCSS('text-align', 'left'); await src.click();
+  await expect(box(p).getByRole('heading', { name: '可能沒開，去之前先確認' })).toBeVisible(); await expect(line(p, '河樂廣場').getByText(says)).toBeVisible(); await expect(line(p, '河樂廣場')).toBeFocused(); await expect(line(p, '河樂廣場').getByRole('link', { name: '去查' })).toHaveAttribute('href', new RegExp(encodeURIComponent('暫停開放')));
+  // 地圖沒寫幾點開的，照觀光署的補上。它沒寫哪天休，就說沒寫，不能說天天開
+  await box(p).getByRole('button', { name: '去地圖上查這 1 處' }).click(); await expect(line(p, '蚵灰窯文化館')).toContainText('10:00–18:00，公休日待確認'); await expect(line(p, '蚵灰窯文化館').getByRole('link', { name: /^觀光署寫 10:00–18:00，沒寫公休日（\d{4}\/\d+\/\d+ 更新）$/ })).toHaveAttribute('href', 'https://www.example.com/kiln');
+  // 他說有開：不再提，反悔就回來
+  const sure = line(p, '河樂廣場').getByRole('button', { name: '確認過有開' }); await sure.click(); await expect(box(p).getByRole('heading', { name: '可能沒開，去之前先確認' })).toBeHidden(); await undo(p).click(); await expect(sure).toBeVisible();
+  // 關掉再開：沒有網路也還在。請 AI 換掉，講的是哪一站、怎麼寫的
+  await done(p); await p.route('**/api/tour', r => r.abort()); await p.reload(); await tab(p, '行程'); await expect(chip(p)).toHaveText('1 處可能沒開'); await chip(p).click(); await box(p).getByRole('button', { name: '請 AI 換掉' }).click(); await expect(p.locator('.log .user').last()).toContainText('幫我把可能沒開的換成別的'); await expect(p.locator('.log .user').last()).toContainText('「河樂廣場」觀光署的資料寫「暫停開放」'); await idle(p);
+  expect(errors.filter(e => !/api\/tour|Failed to load/.test(e))).toEqual([]);
 });
 test('地圖沒有回應：講一句，還是「待確認」，等一下可以再查', async ({ page: p }) => {
   await quiet(p); let down = true; await p.route('**/api/proof', r => (down ? r.fulfill({ json: { proof: {} } }) : r.continue())); await bring(p); await chip(p).click(); const go = box(p).getByRole('button', { name: '去地圖上查這 14 處' }); await go.click();

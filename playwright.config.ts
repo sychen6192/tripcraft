@@ -12,8 +12,8 @@ export default defineConfig({
     // 系統沒設語系時，Chrome 會把中文檔名換成 download
     launchOptions: { env: { ...process.env as Record<string, string>, LC_ALL: 'C.UTF-8' } } },
   webServer: [
-    { command: 'node test/e2e/osm.ts', url: 'http://127.0.0.1:8897/search' }, // 先開：主機一開就會去抓店家清單的目錄
-    { command: 'node scripts/demo.ts', url: 'http://127.0.0.1:8899/healthz', env: { PORT: '8899', BASIC_AUTH: '', DATA_DIR: mkdtempSync(join(tmpdir(), 'tripcraft-')), OSRM_URL: 'http://127.0.0.1:8897/{profile}', NOMINATIM_URL: 'http://127.0.0.1:8897', SHOPS_URL: 'http://127.0.0.1:8894', RATES_URL: 'http://127.0.0.1:8897', WEATHER_URL: 'http://127.0.0.1:8897', MAIL_HOST: '127.0.0.1:8895', MAIL_USER: 'trip@example.com', MAIL_PASS: 'x' } },
+    { command: 'node test/e2e/osm.ts', url: 'http://127.0.0.1:8897/search' }, // 先開：主機一開就會去抓店家清單的目錄、觀光署的景點
+    { command: 'node scripts/demo.ts', url: 'http://127.0.0.1:8899/healthz', env: { PORT: '8899', BASIC_AUTH: '', DATA_DIR: mkdtempSync(join(tmpdir(), 'tripcraft-')), OSRM_URL: 'http://127.0.0.1:8897/{profile}', NOMINATIM_URL: 'http://127.0.0.1:8897', SHOPS_URL: 'http://127.0.0.1:8894', TOUR_URL: 'http://127.0.0.1:8893', RATES_URL: 'http://127.0.0.1:8897', WEATHER_URL: 'http://127.0.0.1:8897', MAIL_HOST: '127.0.0.1:8895', MAIL_USER: 'trip@example.com', MAIL_PASS: 'x' } },
     { command: 'node test/e2e/static.ts', url: 'http://127.0.0.1:8898/' },
   ],
 });

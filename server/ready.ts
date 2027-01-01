@@ -49,6 +49,7 @@ export function ready(c: typeof config, x: Seen): { title: string; rows: Row[] }
       [!c.weather || !!(c.weather.key || c.weather.url), '天氣', !c.weather ? '關掉了' : c.weather.url ? new URL(c.weather.url).hostname : c.weather.key ? 'Open-Meteo 付費版' : 'Open-Meteo 的免費站只給非商業用。設 WEATHER_KEY 或 WEATHER_URL，不查就 WEATHER_URL=off'],
       [!c.nominatim || !/openstreetmap\.org/.test(c.nominatim) || null, '地點', !c.nominatim ? '關掉了' : /openstreetmap\.org/.test(c.nominatim) ? '用公用的，整個網站每秒只能查一次。自架就設 NOMINATIM_URL' : new URL(c.nominatim).hostname],
       [!!c.shops || null, '店家', c.shops ? 'Overture Maps 的開放資料，可以商用' : '關掉了。AI 編的店和真的小店會分不出來'],
+      [!!c.tour || null, '台灣的景點', c.tour ? '觀光署的開放資料，可以商用' : '關掉了。地圖沒寫幾點開的會查不到，也看不出哪裡暫停開放'],
       [!c.osrm || !/openstreetmap\.de/.test(c.osrm) || null, '路線', !c.osrm ? '關掉了' : /openstreetmap\.de/.test(c.osrm) ? '用公用的，上線前先看它的規定。自架就設 OSRM_URL' : new URL(c.osrm.replace('{profile}', 'foot')).hostname],
       [!!c.tiles || null, '地圖圖片', c.tiles ? new URL(c.tiles.url.replace(/\{\w+\}/g, 'x')).hostname : '台灣、日本以外用公用的，用量大會被擋。設 TILES_URL'],
     ] },

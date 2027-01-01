@@ -4,7 +4,7 @@ import test from 'node:test';
 import { bare } from '../shared/brief.ts';
 import { engine } from '../shared/engine.ts';
 import { inWords, openOn } from '../shared/hours.ts';
-import { adopt, asks, credit, filled, mergeProof, OTHER, readAsks, rows, stale, sure, todo, trimProof, type Proofs } from '../shared/proof.ts';
+import { adopt, asks, credit, filled, mergeProof, OTHER, part, readAsks, rows, stale, sure, todo, TOUR_PAGE, trimProof, type Proof, type Proofs } from '../shared/proof.ts';
 import { applyOp, check, plain, sum, tidy, Turn, type Trip } from '../shared/trip.ts';
 
 const MON = '2027-03-15', ON = '2027-01-01';
@@ -123,6 +123,34 @@ test('那天還在整修：平常開著也算沒開，講哪一頁寫的；他�
   // 平常就公休的那天，兩件事都要講：只看到公休，AI 會把它換到別天
   assert.equal(check(trip('乙', { openingHours: '09:00–17:00', closedDays: '週一休' }, { 乙: { shut } } as unknown as Proofs)).errors.length, 2);
   const here = new Set(['甲']); assert.deepEqual(trimProof({ 甲: { shut: [...shut, '多的'] } }, here), { 甲: { shut } }); for (const x of [['2026-11-09', '2027-10-31', page], ['2027-10-31', '2026-11-09', page, said], ['昨天', '今天', page, said], ['2026-11-09', '2027-10-31', 'javascript:alert(1)', said], ['2026-11-09', '2027-10-31', page, '長'.repeat(61)], 'x', [1, 2, 3, 4]]) assert.equal(trimProof({ 甲: { shut: x } }, here), undefined, JSON.stringify(x));
+});
+/** 觀光署的資料：他們 2026-12-20 更新的 */
+const gov = (hours: string, more: object = {}): Proof => ({ from: 'tour', on: ON, upd: '2026-12-20', hours, ...more });
+test('觀光署的資料：一樣就寫跟他們對過、哪天更新的；只寫幾點的不說無休，也不算對過；兩年沒更新的只拿來參考', () => {
+  const at = (name: string, slot: object, p: Proof) => rows(trip(name, slot, { [name]: p }))[0], one = (...a: Parameters<typeof at>) => { const r = at(...a); return [r.state, credit(r).say]; };
+  assert.deepEqual(one('某觀光工廠', { openingHours: '09:00–17:00', closedDays: '週三休' }, gov('Mo-Tu,Th-Su 09:00-17:00')), ['ok', '跟觀光署的資料對過（2026/12/20 更新）']); assert.match(at('某觀光工廠', { openingHours: '09:00–17:00' }, gov('Tu-Su 09:00-17:00')).bad, /但觀光署寫「09:00–17:00，週一休」，那天沒開/);
+  // 海科館就是這樣：官方只寫 09:00~17:00，週一其實休館
+  const some = gov('09:00-17:00', { some: true }); assert.deepEqual(one('某海洋館', { openingHours: '09:00–17:00' }, some), ['none', '觀光署寫 09:00–17:00，沒寫公休日（2026/12/20 更新）']); assert.deepEqual(one('某老街', { openingHours: '09:00–17:00' }, some), ['ok', '跟觀光署的資料對過（2026/12/20 更新）']); assert.equal(one('某海洋館', { openingHours: '09:00–17:00', closedDays: '週二休' }, some)[0], 'ok'); assert.equal(one('某海洋館', { openingHours: '10:00–18:00' }, some)[0], 'differ');
+  const d = (name: string, slot: object, p: Proof) => { const s = filled(trip(name, slot).days[0], { [name]: p })?.slots[0]; return s && [s.openingHours, s.closedDays]; }; assert.deepEqual(d('某海洋館', {}, some), ['09:00–17:00', '公休日待確認']); assert.deepEqual(d('某老街', {}, some), ['09:00–17:00', undefined]); const r = at('某海洋館', { openingHours: '10:00–18:00', closedDays: '週二休' }, some); assert.equal(adopt(trip('某海洋館', { openingHours: '10:00–18:00', closedDays: '週二休' }).days[0], r).slots[0].closedDays, '週二休', '他們沒寫哪天休，這裡寫的留著');
+  const old = gov('Tu-Su 09:00-17:00', { upd: '2023-06-30' }), o = at('某觀光工廠', { openingHours: '09:00–17:00' }, old); assert.equal(o.bad, ''); assert.match(o.soft, /那天沒開；資料有點舊，先確認$/); assert.equal(d('某觀光工廠', {}, old), undefined, '太舊的不拿來補'); assert.equal(one('某觀光工廠', { openingHours: '09:00–17:00', closedDays: '週三休' }, gov('Mo-Tu,Th-Su 09:00-17:00', { upd: '2023-06-30' }))[0], 'none');
+});
+test('觀光署寫著暫停開放：只提醒，不說那天沒開；他確認過就不再講，之後又更新成暫停才再講。模型自己挑的才換', () => {
+  const name = '某步道', hold: [string, string] = ['2026-08-25', '暫停開放'], t = trip(name, {}, { [name]: { on: ON, hold } }), [r] = rows(t); assert.equal(r.state, 'hold', '步道沒有幾點開，還是要講'); assert.deepEqual(credit(r), { ok: false, say: '觀光署的資料寫「暫停開放」（2026/8/25 更新）' }); assert.deepEqual([todo(t, ON).hold.length, todo(t, ON).shut.length], [1, 0]);
+  const c = check(t); assert.deepEqual(c.errors, []); assert.deepEqual(c.warnings.map(plain).filter(w => w.includes('觀光署')), ['第 1 天「某步道」觀光署的資料寫「暫停開放」（2026/8/25 更新），去之前先確認']); assert.match(c.warnings.join(), /；你這次才排進去的，換一個點$/); assert.match(check({ ...t, brief: { must: [name] } }).warnings.join(), /；他點名要去的，留著$/);
+  const ok = applyOp(t, { set: 'proof', value: sure(r, ON) })!.trip; assert.equal(rows(ok)[0].state, 'me'); assert.deepEqual(check(ok).warnings.filter(w => w.includes('觀光署')), []); const again = applyOp(ok, { set: 'proof', value: { [name]: { hold: ['2027-02-01', '暫停開放'] } } })!.trip; assert.equal(rows(again)[0].state, 'hold');
+  // 另外查幾點開，不會把它蓋掉；官方後來不寫了才拿掉
+  const more = mergeProof(t.proof, { [name]: osm('24/7') }); assert.deepEqual(more[name].hold, hold); const gone = applyOp(t, { set: 'proof', value: { [name]: { hold: null } } })!.trip; assert.equal(gone.proof?.[name]?.hold, undefined); assert.deepEqual(rows(gone), []);
+  // 那天本來就沒開的，兩件事寫在一起；出去之前一樣拿掉
+  const both = trip('某館', { openingHours: '09:00–17:00' }, { 某館: { ...osm('Tu-Su 09:00-17:00'), hold } }); assert.match(rows(both)[0].bad, /週一休」，那天沒開.*；觀光署的資料寫「暫停開放」$/); assert.equal('proof' in bare(t), false);
+  const here = new Set(['甲']); assert.deepEqual(trimProof({ 甲: { hold: [...hold, 1] } }, here), { 甲: { hold } }); for (const x of [['昨天', 'x'], ['2026-08-25'], ['2026-08-25', '長'.repeat(61)], 'x', [1, 2], null]) assert.equal(trimProof({ 甲: { hold: x } }, here), undefined, JSON.stringify(x)); assert.deepEqual(trimProof({ 甲: { from: 'osm', on: ON, hours: '24/7', upd: '2026-01-01', some: true } }, here), { 甲: { from: 'osm', on: ON, hours: '24/7' } }, '哪天更新的、只寫幾點，是觀光署的才有');
+});
+test('只有一部分沒開的不叫模型換掉，也不列給它看', () => {
+  for (const s of ['部分路段封閉', '內部整修中', '太空教育館戶外溜滑梯遊憩區整修中', '龍潭大池戲水區115年8月3日起暫停開放', '115年11月23日起公園南側及遊戲場旁部分區域封閉施工', '參觀及乘坐大王蓮活動將於115年11月1日起休園整理', '五號登山口暫停開放', '文化館自今年6月1日起暫時閉館', '內部空間暫停開放']) assert.equal(part(s), true, s);
+  for (const s of ['暫停開放', '停止開放', '115年3月1日起暫時休園整理', '本館將於5月1日起暫停開放參觀', '不對外開放', '11月17日施工，工程期間將進行封閉， 預計116年6月1日開放', '暫時關閉', '封閉中']) assert.equal(part(s), false, s);
+  const t = trip('某館', {}, { 某館: { on: ON, hold: ['2026-12-01', '部分路段封閉'] } }); assert.doesNotMatch(check(t).warnings.join(), /換一個點/); assert.equal(rows(t)[0].state, 'hold');
+});
+test('觀光署公告寫了哪天到哪天的：那天就是沒開，講是觀光署寫的；那裡沒有單獨一頁可以看，就不放連結', () => {
+  const t = trip('乙博物館', { openingHours: '09:00–17:00' }, { 乙博物館: { shut: ['2026-11-09', '2027-10-31', TOUR_PAGE, '2026/11/9 到 2027 年 10 月暫停開放'] } } as unknown as Proofs), [r] = rows(t); assert.equal(plain(r.bad), '第 1 天「乙博物館」排在 2027-03-15（週一），但觀光署的資料寫「2026/11/9 到 2027 年 10 月暫停開放」。換一個點'); assert.deepEqual(credit(r), { ok: false, say: '觀光署的資料寫「2026/11/9 到 2027 年 10 月暫停開放」' });
 });
 test('外面送來的亂寫，收不進去；模型也不能自己說查過了', () => {
   const here = new Set(['甲', '__proto__', 'constructor']); assert.equal(trimProof('x', here), undefined); assert.equal(trimProof([1], here), undefined); assert.equal(trimProof({ 甲: 1, 乙: osm('24/7') }, here), undefined); assert.equal(trimProof({ 甲: { from: 'osm' } }, here), undefined, '沒有日期不算');

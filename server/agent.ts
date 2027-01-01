@@ -66,7 +66,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }, atlas), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
-          const content = buildTurn({ today, web: canSearch, trip: turn.trip, brief: turn.brief, ...check(turn.trip), ...(t === text && { wish: turn.wish, now: turn.strict }), text: t, mode: 'tools' });
+          const content = buildTurn({ today, web: canSearch, trip: turn.trip, brief: turn.brief, ...check(turn.trip), ...(t === text && { wish: turn.wish, now: turn.strict }), text: t, mode: 'tools', off: atlas!.shutNow(text) });
           const r = await agent.stream({ messages: [...before, { role: 'user', content }], abortSignal: signal });
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
@@ -114,7 +114,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const fresh = half?.turn ?? new Turn(trip, today.slice(0, 10)); if (!half) atlas = checker(fresh); if (shopsOn()) status('正在找附近真的有的店'); const shops = await atlas!.menu(half?.asked ?? text, signal).catch(() => ''); if (shown) status('正在想');
         const block = generateId(); let sent = ''; told = true;
         writer.write({ type: 'text-start', id: block });
-        const turn = await textTurn({ call, rules: rules('text'), past, text, turn: fresh, shops, ...half, trip, facts: () => verify(fresh), web: false, today, ...(book && { money: book }), aborted: () => !!signal?.aborted, out: {
+        const turn = await textTurn({ call, rules: rules('text'), past, text, turn: fresh, shops, off: atlas!.shutNow(half?.asked ?? text), ...half, trip, facts: () => verify(fresh), web: false, today, ...(book && { money: book }), aborted: () => !!signal?.aborted, out: {
           op, status, source, text: full => { spoke ||= !!full.trim(); if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
         } });
         writer.write({ type: 'text-end', id: block });

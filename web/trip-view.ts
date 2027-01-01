@@ -51,7 +51,7 @@ button.stop__no{padding:0;cursor:pointer;line-height:1}button.stop__no::after{co
 .unsure{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}.unsure .badge{margin:0}.unsure .ed{background:none;padding-inline:0;color:var(--accent)}
 /* 營業時間是哪裡查來的。對過的接在後面，兩邊寫的不一樣就另起一行 */
 .gap{word-spacing:5px}.src{position:relative;padding:0;color:var(--text-dim);font-size:14px;white-space:nowrap;text-decoration:none}.src::after{content:"";position:absolute;inset:-12px -6px}:is(a,button).src:active{opacity:.55}@media (hover:hover){:is(a,button).src:hover{text-decoration:underline;text-underline-offset:3px}}
-.src .ico{width:14px;height:14px;margin:0 3px 0 0;color:var(--ok);stroke-width:2.8;vertical-align:-2px}.src.off{display:block;margin-top:2px;color:var(--warn);white-space:normal}
+.src .ico{width:14px;height:14px;margin:0 3px 0 0;color:var(--ok);stroke-width:2.8;vertical-align:-2px}.src.off{display:block;margin-top:2px;color:var(--warn);text-align:left;white-space:normal}
 /* 還沒排到的天。正在寫的那一天先擺出它會長成的樣子；停下來了就講還差幾天 */
 .soon{margin-top:20px;padding:16px;border-radius:var(--radius);background:var(--bg-card);color:var(--text-dim);font-weight:600}
 .soon.on{margin-top:52px;padding:0;background:none}.soon.on p{font-size:24px;font-weight:700;line-height:1.3}.trip__days>.soon.on:first-child{margin-top:0}
@@ -162,9 +162,9 @@ export class TripView {
     const today = todayISO(clockOf(t)), lost = new Set(t.doubt), svg = (d: string) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
     for (const r of rows(t)) {
       if ((r.date && r.date < today) || lost.has(r.name)) continue; const { ok, say, href } = credit(r), card = r.slot < 0 ? this.qa(`#day-${r.n} .side:not(.side--ride,.side--stay) .card`).find(n => n.querySelector('h4')?.textContent === r.name) : this.q(`#s${r.n}-${r.slot + 1} .card`); if (!card || card.querySelector('.src')) continue;
-      const n = make(href ? 'a' : r.state === 'none' ? 'button' : 'span', 'src', say, r.state === 'none' ? () => o.onCheck(r.at) : undefined); if (ok) n.insertAdjacentHTML('afterbegin', svg('<path d="M20 6 9 17l-5-5"/>')); else if (r.state === 'differ') n.classList.add('off'); if (href) Object.assign(n, { href, target: '_blank', rel: 'noopener' });
+      const /** 要他看一下的，按了到面板的那一列；寫著閉館的那一頁看得到，就直接去那一頁 */ tap = (r.state === 'none' || r.state === 'hold') && !(r.page && href), n = make(href && !tap ? 'a' : tap ? 'button' : 'span', 'src', say, tap ? () => o.onCheck(r.at) : undefined); if (ok) n.insertAdjacentHTML('afterbegin', svg('<path d="M20 6 9 17l-5-5"/>')); else if (r.state !== 'none' || r.page) n.classList.add('off'); if (href && !tap) Object.assign(n, { href, target: '_blank', rel: 'noopener' });
       const line = r.slot < 0 ? card.querySelector('.side__note') : r.said ? card.querySelector('.facts li span') : null; if (line) { line.append(make('span', 'gap', ' '), n); continue; } // 空格放在外面：這一行放不下、整段換到下一行的時候，前面才不會空一格
-      const li = make('li', ''), box = card.querySelector('.facts') ?? make('ul', 'facts'); li.innerHTML = svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>') + '<span></span>'; if (r.state === 'none') n.textContent = '幾點開還沒確認'; li.lastElementChild!.append(n); box.prepend(li); if (!box.isConnected) card.insertBefore(box, card.querySelector('.links'));
+      const li = make('li', ''), box = card.querySelector('.facts') ?? make('ul', 'facts'); li.innerHTML = svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>') + '<span></span>'; if (r.state === 'none' && !r.theirs) n.textContent = '幾點開還沒確認'; li.lastElementChild!.append(n); box.prepend(li); if (!box.isConnected) card.insertBefore(box, card.querySelector('.links'));
     }
   }
   /** 新的預報：每天標題下面一行，行前須知的天氣換成新的。晚一點才到的話只畫這幾行，不用整頁重來 */

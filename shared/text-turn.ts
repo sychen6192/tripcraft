@@ -30,12 +30,12 @@ export async function finish(turn: Turn, asked: string, said: () => string, agai
   }
 }
 
-export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean; /** 他在講帳：把原話交出去記 */ money?: (text: string) => Promise<unknown>; /** 真的有的店，見 prompt.ts */ shops?: string; /** 寫完就去對地點和營業時間，見 finish。artifact 沒有 */ facts?: () => Promise<void> }): Promise<Turn> {
+export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean; /** 他在講帳：把原話交出去記 */ money?: (text: string) => Promise<unknown>; /** 真的有的店、可能沒開的景點，見 prompt.ts */ shops?: string; off?: string[]; /** 寫完就去對地點和營業時間，見 finish。artifact 沒有 */ facts?: () => Promise<void> }): Promise<Turn> {
   const turn = o.turn ?? new Turn(o.trip, o.today.slice(0, 10)), { out } = o;
   turn.hear(o.past, o.asked ?? o.text, aboutTerms(o.asked ?? o.text, o.today.slice(0, 10)));
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
     const notes: string[] = [], ops = new OpsStream(raw => { if ('ledger' in raw) { if (o.money && notes.length < 3) notes.push(String(raw.ledger)); return; } const op = turn.guard(raw); if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
-    const content = buildTurn({ today: o.today, web, trip: turn.trip, brief: turn.brief, ...check(turn.trip), ...(text === o.text && !o.turn?.touched.length && { wish: turn.wish, now: turn.strict }), text, mode: 'text', shops: o.shops });
+    const content = buildTurn({ today: o.today, web, trip: turn.trip, brief: turn.brief, ...check(turn.trip), ...(text === o.text && !o.turn?.touched.length && { wish: turn.wish, now: turn.strict }), text, mode: 'text', shops: o.shops, off: o.off });
     const r = await o.call([{ role: 'user', content: o.rules }, ...past, { role: 'user', content }], {
       web, onText: full => { show(ops.feed(full)); const last = turn.touched.at(-1); if (ops.inside) out.status('正在寫行程' + (last ? `（${last}好了）` : '')); },
     });

@@ -14,7 +14,7 @@ import { bare } from '../shared/brief.ts';
 import { bald, readOops } from '../shared/oops.ts';
 import { readAsks } from '../shared/proof.ts';
 import { readCells } from '../shared/sky.ts';
-import { DAY, isObj, todayISO, Turn, validISO, type Day, type Trip } from '../shared/trip.ts';
+import { asTrip, DAY, isObj, todayISO, Turn, validISO, type Day, type Trip } from '../shared/trip.ts';
 import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
 import { canSearch, config, hosted, isHome } from './config.ts';
@@ -24,13 +24,14 @@ import { privacyPage, termsPage } from './legal.ts';
 import { canMail, nobody, sendLogin, whyNot } from './mail.ts';
 import { counted, getModel, listModels, pickModel } from './model.ts';
 import { BUSY, CSP, etag, GONE, homePage, hrefOf, makeShelf, NONE, tripPage } from './page.ts';
-import { searchPlace } from './places.ts';
+import { locate, type Spot } from './places.ts';
 import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
 import { makeRuns, type Run } from './runs.ts';
 import { forWhom } from './shops.ts';
+import { joined, sightAt, tourOn } from './tour.ts';
 import { makeTrips } from './trips.ts';
-import { checker } from './verify.ts';
+import { checker, officials } from './verify.ts';
 import { forecast, fresh, resting } from './weather.ts';
 
 /** 使用者在瀏覽器上看到的網址。經過 Tailscale、Cloudflare 時要看它們轉達的，不是自己聽的那個埠 */
@@ -100,7 +101,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const from = c.req.header('origin'); if (!['GET', 'HEAD'].includes(c.req.method) && from && from !== originOf(c) && from !== seenAt(c)) return c.json({ error: '不接受別的網站送來的要求' }, 403);
     await next();
   });
-  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }), ...(config.nominatim && { hours: true }), ...(config.weather && { sky: true }) }));
+  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }), ...(config.nominatim && { hours: true }), ...(config.weather && { sky: true }), ...(config.tour && { gov: true }) }));
   // 客人的畫面出錯了（web/oops.ts）。沒登入也會出錯，所以誰都能送；一天記三百行就夠了，不讓人拿來塞滿紀錄
   app.post('/api/oops', bodyLimit({ maxSize: 4096 }), async c => {
     const x = readOops(await c.req.json().catch(() => null)); if (!x || often('oops:' + ipOf(c), 10, 3600) || often('oops', 300, 86400)) return c.body(null, 204);
@@ -169,7 +170,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   const refuse = async (c: Context) => { const ok = await allowed(c); return !ok ? login(c) : often('look:' + tag(ok.me, c), 30, 60) ? c.json({ error: '查太快了，等一分鐘再來' }, 429) : null; };
   app.get('/api/places', async c => {
     const no = await refuse(c); if (no) return no; const q = (c.req.query('q') ?? '').trim().slice(0, 80), on = c.req.query('on'); if (!q) return c.json([]);
-    try { return c.json(await searchPlace(q, c.req.raw.signal, validISO(on) ? on : undefined)); } catch { return c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502); }
+    let down = false; const list = joined(await locate(q, c.req.raw.signal, undefined, true).catch((): Spot[] => { down = true; return []; }), sightAt(q), validISO(on) ? on : undefined); return down && !list.length ? c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502) : c.json(list);
   });
   app.get('/api/rate/:cur', async c => { const no = await refuse(c); if (no) return no; const cur = c.req.param('cur'); if (!/^[A-Z]{3}$/.test(cur)) return c.json({ error: '格式不對' }, 400); return c.json((await rateOf(cur)) ?? {}); });
   // 手動改過順序之後，把步行、開車時間換成真的
@@ -182,6 +183,11 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const ok = await allowed(c); if (!ok) return login(c); const b = (await c.req.json().catch(() => null)) as { city?: unknown; list?: unknown } | null, list = readAsks(b?.list); if (!list) return c.json({ error: '格式不對' }, 400);
     if (often('proof:' + tag(ok.me, c), 120, 600, list.length)) return c.json({ error: '查太多了，等十分鐘再查' }, 429);
     const atlas = checker(new Turn({ destination: word(b!.city).slice(0, 60), days: [] })); try { return c.json({ proof: await forWhom(tag(ok.me, c), () => atlas.lookup(list.map(({ lat, lng, ...x }) => ({ ...x, ...(lat !== undefined && { at: { lat, lng: lng! } }) })), c.req.raw.signal)) }); } finally { atlas.close(); }
+  });
+  // 打開行程、換了哪幾站，就看觀光署有沒有寫著暫停開放。只看主機上那一份，不連外；也不寫進行程：再查就有的東西，不值得跟別人的修改搶
+  app.post('/api/tour', bodyLimit({ maxSize: 65_536 }), async c => {
+    const ok = await allowed(c); if (!ok) return login(c); const t = asTrip(await c.req.json().catch(() => null)); if (!t) return c.json({ error: '格式不對' }, 400);
+    const n = t.days.reduce((n, d) => n + d.slots.length, 0); if (often('tour:' + tag(ok.me, c), 600, 600, 1 + (n >> 4))) return c.json({ error: '查太多了，晚點再查' }, 429); return c.json(tourOn() ? { proof: officials(t) } : {});
   });
   // 出發前十六天，打開行程就拿新的預報。送來的是哪幾格（五公里一格），去同一帶的人共用一份；次數只算真的要打出去的。拿不到的就不寫，他手上那份還留著
   app.post('/api/sky', bodyLimit({ maxSize: 1024 }), async c => {

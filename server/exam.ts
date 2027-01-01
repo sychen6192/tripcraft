@@ -15,6 +15,7 @@ import { config } from './config.ts';
 import { END, grade, paperOf, read, report, seen, spotsOf, table, tripOf, type Ask, type Known, type Places, type Seen, type Sheet } from './grade.ts';
 import { getModel, pickModel, quick } from './model.ts';
 import { closeShops, openShops, ready, shopsOn } from './shops.ts';
+import { closeTour, openTour, tourReady } from './tour.ts';
 import { checker } from './verify.ts';
 
 export const EXAM = fileURLToPath(new URL('../exam', import.meta.url));
@@ -57,10 +58,10 @@ export async function seek(q: Ask, t: Trip, places: Places, known: Known = {}): 
   const days = t.days.map(d => ({ ...d, slots: d.slots.filter(s => !on(s.name) || had[s.name!].at).map(s => { const at = on(s.name) ? had[s.name!].at : undefined; return { name: as(s.name) ?? s.name, ...(at && { lat: at[0], lng: at[1] }) }; }), dining: ((d.dining ?? []) as { place?: string }[]).filter(m => !on(m.place)).map(m => ({ place: as(m.place) ?? m.place })) })), old = Object.keys(had).map(name => ({ name }));
   const turn = new Turn({ destination: q.where, days: [{ slots: old }] }, todayISO()); turn.trip = { ...t, days, proof: Object.fromEntries(old.map(o => [o.name, { on: todayISO() }])) };
   const c = checker(turn, { maps: 9999, webs: 0, more: 9999, shut: 0 }); for (const d of days) { const now = (await c.day(d)).day; if (now) d.slots = now.slots as typeof d.slots; }
-  await c.settled(5 * 60_000); for (const n of left) { const { ok, at, proof } = c.got(as(n) ?? n); if (ok !== undefined) had[n] = { ok, ...(ok && at && { at: [at.lat, at.lng], ...(wideOf(at.box) && { box: at.box }) }), ...(proof?.from && { proof }), ...(as(n) && { as: as(n) }) }; }
+  await c.settled(5 * 60_000); for (const n of left) { const { ok, at, proof } = c.got(as(n) ?? n); if (ok !== undefined) had[n] = { ok, ...(ok && at && { at: [at.lat, at.lng], ...(wideOf(at.box) && { box: at.box }) }), ...((proof?.from || proof?.hold) && { proof }), ...(as(n) && { as: as(n) }) }; }
   return left.filter(n => !on(n)).length;
 }
-/** 要請人看過的，還沒看的寫成 null：查不到的、地圖寫那天沒開的、地圖寫輪椅進不去和沒有素的 */
+/** 要請人看過的，還沒看的寫成 null：查不到的、地圖寫那天沒開的、觀光署寫著暫停開放的、地圖寫輪椅進不去和沒有素的 */
 export function doubts(x: Exam): { known: Known; lost: string[]; shut: string[]; tags: string[] } {
   const known = structuredClone(x.known), lost = new Set<string>(), shut = new Set<string>(), tags = new Set<string>(); for (const [, a] of mark(x)) for (const m of a) {
     const city = x.asks.find(q => q.n === m.n)!.where, ask = (n: string, blank: Partial<Seen>) => { const all = (known[city] ??= {}), k = (all[n] = { ...blank, ...all[n], see: all[n]?.see ?? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${city} ${n}`) }); return k.see; };
@@ -70,6 +71,8 @@ export function doubts(x: Exam): { known: Known; lost: string[]; shut: string[];
 }
 
 // —— 考 ——
+/** 店家清單和觀光署的資料開起來 */
+const start = async () => { if (config.shops) openShops(config.shops, config.dataDir, config.shopsMB); if (config.tour) { openTour(config.tour, config.dataDir); await tourReady(60_000); } };
 /** 問過的：讀得懂的，和我們記了「第 3 題，⋯⋯問的」的。讀不懂也是它的答案，不能再給一次機會 */
 const answered = (s: string) => new Set([...read(s).keys(), ...[...s.matchAll(/^第 (\d+) 題，/gm)].map(m => +m[1])]);
 /** 打給模型的哪一次是連線、伺服器的問題，記下來 */
@@ -87,7 +90,7 @@ export async function main(dir: string, [what, ...rest]: string[]): Promise<numb
   const file = (f: string) => join(dir, f), x = open(dir), say = (s: string) => console.log('   ' + s); if (!x.asks.length) { console.error(`找不到考題：${file('asks.json')}`); return 1; } try { accessSync(dir, constants.W_OK); } catch { console.error(`寫不進 ${dir}。用 Docker 掛進來的話，在主機上跑 sudo chown -R ${process.getuid?.() ?? 1000} exam`); return 1; }
   if (what === 'ask') {
     const [who = '', ...only] = rest, out = file(join('answers', who + '.txt')), id = await pickModel(); if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u.test(who)) { console.error('要寫是誰考的，例如 npm run exam -- ask tripcraft'); return 1; } if (!id) { console.error('連不到模型，先跑 npm run doctor'); return 1; }
-    const had = answered(existsSync(out) ? readFileSync(out, 'utf8') : ''), list = x.asks.filter(q => (!only.length || only.includes(String(q.n))) && !had.has(q.n)); mkdirSync(file('answers'), { recursive: true }); if (who === OURS && config.shops) openShops(config.shops, config.dataDir, config.shopsMB);
+    const had = answered(existsSync(out) ? readFileSync(out, 'utf8') : ''), list = x.asks.filter(q => (!only.length || only.includes(String(q.n))) && !had.has(q.n)); mkdirSync(file('answers'), { recursive: true }); if (who === OURS) await start();
     if (!list.length) console.log('這幾題都問過了。一題只問一次，讀不懂、沒排完的也算'); for (const q of list) {
       console.log(`${q.n}. ${q.text}`); const t0 = Date.now(); try { const text = who === OURS ? await plan(id, q, say) : await quick(getModel(id), [{ role: 'user', content: paperOf(q) }], undefined, false); appendFileSync(out, `第 ${q.n} 題，${todayISO()} 問的，${id}，${Math.round((Date.now() - t0) / 1000)} 秒\n${text.trim()}\n\n`); say(read(text).has(q.n) ? '好了' : '回答看不懂，記成沒交'); }
       catch (e) { console.error(`沒問成：${(e as Error).message}\n再跑一次，會從這一題接著問`); return 1; }
@@ -95,15 +98,15 @@ export async function main(dir: string, [what, ...rest]: string[]): Promise<numb
     console.log('接著跑 npm run exam -- look，再跑 npm run exam'); return 0;
   }
   if (what === 'look') {
-    if (!config.shops || !config.nominatim) { console.error('店家清單和地圖都要開著才查得準，看一下 SHOPS_URL、NOMINATIM_URL'); return 1; } openShops(config.shops, config.dataDir, config.shopsMB); let left = 0;
+    if (!config.shops || !config.nominatim) { console.error('店家清單和地圖都要開著才查得準，看一下 SHOPS_URL、NOMINATIM_URL'); return 1; } await start(); let left = 0;
     for (const q of x.asks) for (const [who, a] of x.answers) { const t = a.get(q.n); if (!t) continue; const n = todo(q, t, x.places, x.known).length; if (!n) continue; console.log(`${q.n}. ${who}：查 ${n} 處`);
       const c = checker(new Turn({ destination: q.where, days: [] })), at = await c.where(q.where); await ready(at, 180_000); let miss = 0; for (let i = 0; i < 3; i++) { miss = await seek(q, t, x.places, x.known); save(file('places.json'), x.places); if (!miss || !shopsOn()) break; } left += miss; if (miss) say(`有 ${miss} 處沒查成`); }
     const { known, lost, shut, tags } = doubts(x); save(file('known.json'), known);
     if (lost.length) console.log(`\n這 ${lost.length} 個查不到，可能是小店沒登記。點開看一下，真的有就把 known.json 裡的 ok 改成 true，沒有就改成 false：\n${lost.join('\n')}`);
-    if (shut.length) console.log(`\n這 ${shut.length} 個照地圖寫的那天沒開，可是地圖也可能是舊的。點開看一下，地圖沒錯就把 known.json 裡的 hours 改成 true，錯了就寫真的幾點開，例如 "Mo-We,Fr-Su 07:00-17:00"：\n${shut.join('\n')}`);
+    if (shut.length) console.log(`\n這 ${shut.length} 個照地圖、觀光署寫的那天沒開，可是也可能是舊的。點開看一下，真的沒開就把 known.json 裡的 hours 改成 true，有開就寫真的幾點開，例如 "Mo-We,Fr-Su 07:00-17:00"，沒有門的寫 "24/7"：\n${shut.join('\n')}`);
     if (tags.length) console.log(`\n這 ${tags.length} 個地圖上寫輪椅進不去（wheel）、沒有素的（veg），也可能是舊的。看一下，地圖沒錯就把 known.json 裡的 wheel、veg 改成 true，錯了改成 false：\n${tags.join('\n')}`);
     if (left) { console.error(`\n有 ${left} 處沒查成，晚點再跑一次，查過的都記好了`); return 1; }
   }
   const now = open(dir); for (const [f, s] of Object.entries(pages(now, readFileSync(file('README.md'), 'utf8')))) writeFileSync(file(f), s); console.log('\n' + table(mark(now))); return 0;
 }
-if (import.meta.main) { const code = await main(EXAM, process.argv.slice(2)); await closeShops(); process.exit(code); }
+if (import.meta.main) { const code = await main(EXAM, process.argv.slice(2)); await closeShops(); await closeTour(); process.exit(code); }
