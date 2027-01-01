@@ -19,3 +19,11 @@
 ## OpenCC
 
 `shared/words.ts` 的簡繁對照表，從 [OpenCC](https://github.com/BYVoid/OpenCC) 的 `STCharacters.txt` 挑出常用、一對一的八百多個字，部分改成台灣慣用的寫法。Apache License 2.0，全文在 [docs/apache-2.0.txt](docs/apache-2.0.txt)，Copyright 2010-2024 Carbo Kuo and contributors。
+
+## Overture Maps Foundation（店家清單）
+
+主機會去抓 [Overture Maps](https://overturemaps.org) 的 places 資料，拿來核對店家、列出附近真的有的店。`test/fixtures/places.parquet` 是從裡面挑出來的六十幾筆。
+
+- 多數是 [Community Data License Agreement – Permissive 2.0](https://cdla.dev/permissive-2-0/)，全文在 [docs/cdla-permissive-2.0.txt](docs/cdla-permissive-2.0.txt)。來源有 Overture Maps Foundation、Meta、Microsoft、PinMeTo、Uberall、DAC、OpenTravel。
+- Foursquare 提供的是 Apache License 2.0：Copyright 2024 Foursquare Labs, Inc. All rights reserved.
+- AllThePlaces 提供的是 CC0 1.0。

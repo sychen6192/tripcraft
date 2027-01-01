@@ -30,12 +30,12 @@ async function look(slots: object[], o: { dining?: object[]; trip?: Trip; heard?
 }
 
 test('拿去查的只有名字：動作、說明、括號都拿掉；不是地方的不查', async () => {
-  const { toFind } = await import('../server/verify.ts');
+  const { toFind } = await import('../server/names.ts');
   for (const [name, ...want] of [['赤崁樓', '赤崁樓'], ['抵達台南車站', '台南車站'], ['神農街散步', '神農街'], ['漁光島看夕陽', '漁光島'], ['安平古堡（熱蘭遮城）', '安平古堡'], ['安平老街＋安平樹屋', '安平老街', '安平樹屋'], ['安平老街與安平古堡', '安平老街', '安平古堡'], ['國華街：永樂市場', '國華街', '永樂市場'], ['大東夜市小吃', '大東夜市'], ['安平樹屋・德記洋行', '安平樹屋', '德記洋行'], ['ユニバーサル・スタジオ・ジャパン', 'ユニバーサル・スタジオ・ジャパン'], ['林百貨 Hayashi', '林百貨 Hayashi'], ['阿霞飯店', '阿霞飯店'], ['台南市區', '台南'],
     ['回飯店休息'], ['飯店 Check-in'], ['自由活動'], ['搭高鐵回台北'], ['台北 → 台南'], ['飯店附近散步'], ['藍染體驗'], ['租車'], ['寄放行李']]) assert.deepEqual(toFind(name), want, name);
 });
 test('是不是同一個地方：少一個字、多個城市名、簡體都算；只有真的一樣才拿來改位置', async () => {
-  const { match } = await import('../server/verify.ts'), m = (a: string, b: string, also: string[] = []) => match(a, { name: b, also }, ['台南']);
+  const { match } = await import('../server/names.ts'), m = (a: string, b: string, also: string[] = []) => match(a, { name: b, also }, ['台南']);
   assert.equal(m('赤崁樓', '赤嵌樓'), 1); assert.equal(m('赤崁樓', '赤崁樓'), 2); assert.equal(m('台南 林百貨', '林百貨'), 2); assert.equal(m('林百貨 Hayashi', '林百貨'), 2); assert.equal(m('伏見稻荷大社', '伏見稲荷大社'), 2); assert.equal(m('艾菲爾鐵塔', 'Tour Eiffel', ['埃菲尔铁塔']), 2);
   assert.equal(m('花園夜市', '花園夜市停車場'), 1); assert.equal(m('文章牛肉湯安平總店', '文章牛肉湯'), 1); assert.equal(m('台北101', '台北市'), 0); assert.equal(m('海風咖啡館', '海安路'), 0); assert.equal(m('林百貨', '林森路百貨公司地下停車場'), 0);
 });
@@ -70,7 +70,7 @@ test('地圖和網路上都沒有的記在行程上；使用者自己講的、�
   r = await look([fake, at('神農街', 22.9977, 120.1962)]); assert.equal(r.c.mark(), null, '沒有變就不用再送'); assert.equal(applyOp(r.turn.trip, { set: 'title', value: '台南' })!.trip.doubt!.length, 1); assert.equal(applyOp(r.turn.trip, { set: 'day', n: 1, value: { slots: [at('神農街', 22.9977, 120.1962)] } })!.trip.doubt, undefined);
 });
 test('前面多寫了地區：拆掉再查一次；店名不拆，剩下的到處都對得上', async () => {
-  const { drop } = await import('../server/verify.ts'); for (const [name, want] of [['太魯閣砂卡礑步道', '砂卡礑步道'], ['祇園八坂神社', '八坂神社'], ['赤崁樓', ''], ['安平古堡', ''], ['海風老宅咖啡館', ''], ['代官山蔦屋書店', ''], ['阿里山神木', '']]) assert.equal(drop(name), want, name);
+  const { drop } = await import('../server/names.ts'); for (const [name, want] of [['太魯閣砂卡礑步道', '砂卡礑步道'], ['祇園八坂神社', '八坂神社'], ['赤崁樓', ''], ['安平古堡', ''], ['海風老宅咖啡館', ''], ['代官山蔦屋書店', ''], ['阿里山神木', '']]) assert.equal(drop(name), want, name);
   const r = await look([at('太魯閣砂卡礑步道', 24.159, 121.61)], { trip: base({ destination: '花蓮' }) }); assert.deepEqual(r.lost, []); assert.equal(r.moved, false, '不是一模一樣的名字，位置不動'); assert.deepEqual(asked.map.map(u => u.searchParams.get('q')), ['太魯閣砂卡礑步道', '砂卡礑步道']);
 });
 test('整份寫完問一次地圖上登記的名字，再查一次：大景點不會掛著查不到，編出來的還是會提醒', async () => {

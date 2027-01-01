@@ -49,6 +49,7 @@ const TOOLS = `# 工具
 - 更新行程一定要用工具：set_trip、set_day、insert_day、remove_day、set_section。一次 set_day 只寫一天。
 - 每次更新後，工具會回傳檢核結果。有 ERROR 就馬上修（調整順序、時間、換天或換地點）再繼續。
 - 座標不要用猜的：寫某一天之前，先用 search_places 一次查好那天所有點的座標。查不到才用你知道的值。
+- 餐廳、咖啡店、住宿先寫你確定真的有的。沒把握、他吃素、或指定要吃什麼，有 nearby_shops 就從裡面挑真的店，名字照抄；你不熟的只寫它賣什麼，不要編招牌菜、年份和排隊。
 - 出發日確定後，有 get_weather 就查天氣，拿來決定戶外排哪個時段，也寫進 preTrip.weather。
 - 有 web_search 就拿來查會讓人撲空的事：營業時間、公休日、是否停業或整修、要不要預約、當季活動。挑關鍵的查，不用每站都查。沒有這個工具時，在對話裡用一句話說營業時間還沒上網查證。
 - 全部做完後用 suggest_replies 給 2 到 4 個使用者接下來可能會說的話，最後才寫對話文字。`;
@@ -84,7 +85,7 @@ export function buildRules(mode: Mode, contract: string, guide: string) {
 
 /** 還沒問過條件的時候。畫面會先問，會走到這裡的是它聽不出來要排行程的那幾句 */
 const ASK_FIRST = '他要排行程，但還沒講清楚、也還沒問過他：先一次問完，不要動行程。他已經回答過、貼上現成的行程、或說直接排：';
-export interface TurnInfo { today: string; web: boolean; trip: Trip | null; errors: string[]; warnings: string[]; text: string; mode: Mode }
+export interface TurnInfo { today: string; web: boolean; trip: Trip | null; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string }
 /** 每一輪最後那則 user 訊息：現況 + 使用者說的話。行程只在這裡出現一次，永遠是最新版。 */
 export function buildTurn(o: TurnInfo) {
   const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, brief = o.trip?.brief;
@@ -99,6 +100,7 @@ export function buildTurn(o: TurnInfo) {
     const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? `。他${brief.when ? `只說「${brief.when}」` : '還沒決定'}，這天是先抓的，做完要跟他說` : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);
     if (list.length) L.push('', trip ? '【目前這份的條件】改的時候也要符合。跟他後來說的不一樣，以後來說的為準。' : '【這趟的條件】都問過使用者了。跟他後來說的不一樣，以後來說的為準。', ...list.map(x => '- ' + x));
   }
+  if (o.shops) L.push('', '【真的有的店】從開放資料挑的，只知道真的有、在哪、賣哪一類，不知道好不好吃。你確定有的名店可以用；沒把握就從這裡挑，名字照抄。不認得的只寫它賣什麼，不要編招牌菜、年份和排隊。', o.shops);
   L.push('', '【使用者說】', o.text);
   // 放在最後一行：小模型最記得最後看到的東西
   L.push('', '【提醒】' + (o.mode === 'tools'

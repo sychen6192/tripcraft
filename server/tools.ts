@@ -6,9 +6,12 @@ import { fit, toSchema } from '../shared/fit.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
 import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
+import { KINDS } from './kinds.ts';
+import { label } from './names.ts';
 import { lean, locate } from './places.ts';
 import { timed } from './route.ts';
 import { webSearch } from './search.ts';
+import { shopsOn } from './shops.ts';
 import { checker } from './verify.ts';
 import { getWeather } from './weather.ts';
 
@@ -66,6 +69,7 @@ function readDay(x: unknown): Day | undefined {
   return Array.isArray(fit(day, DAY)?.slots) ? (loosen(day) as Day) : undefined;
 }
 const shapeOf = (s: Spec) => (typeof s === 'string' ? '一段文字' : Array.isArray(s) ? '一個陣列' : '一個物件');
+const PLAIN = '你不熟的店只寫它賣什麼，不要編招牌菜、年份和排隊';
 const MAX_SEARCH = 8, AGAIN = '剛才查過了，結果在前面，不用再查。接著用工具把行程寫下去。', NO_MAP = '地點查詢現在連不上，這一輪不用再查。座標先用你知道的值，接著用工具把行程寫下去。', NO_SKY = '天氣現在查不到，這一輪不用再查。先照那個月份平常的氣候排，接著用工具把行程寫下去。';
 
 export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: string, title: string): void; /** 有帳本才有：把他講帳的原話交出去記，回傳有沒有聽懂 */ money?: (text: string) => Promise<boolean> }, atlas = checker(turn)) {
@@ -77,13 +81,16 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...raw: Op[]) => settle(put(...raw), raw);
   const record = () => { const mark = atlas.mark(); if (mark && turn.apply(mark)) emit.op(mark); };
-  /** 查不到的跟模型說。同一天、同一塊只提醒一次，不然小模型會一直換來換去 */
-  const unsure = (at: number | string, lost: string[]) => (lost.length > 0 && !hinted.has(at) && hinted.add(at) ? { PLACES: `查不到${lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；可能只是前面多寫了地區，或國外的譯名不同，換成地圖上的名字再查一次；連你也不確定有沒有這個地方，就換成查得到的；確定有就留著，app 會請使用者先確認` } : {});
+  /** 查不到的跟模型說，附上可以換成什麼。同一天、同一塊只提醒一次，不然小模型會一直換來換去 */
+  const unsure = async (at: number | string, lost: string[]) => {
+    if (!lost.length || hinted.has(at)) return {}; hinted.add(at); const near = typeof at === 'number' ? turn.trip?.days[at - 1] : undefined, more: string[] = []; for (const x of lost.slice(0, 3)) { const s = await atlas.instead(x, near); if (s) more.push(`「${x}」${s}`); }
+    return { PLACES: `查不到${lost.map(x => `「${x}」`).join('')}。名字寫錯就改正；可能只是前面多寫了地區，或國外的譯名不同，換成地圖上的名字再查一次；連你也不確定有沒有這個地方，就換成${more.length ? '下面真的有的，名字照抄' : '查得到的'}；確定有就留著，app 會請使用者先確認${more.length ? `。${more.join('。')}。${PLAIN}` : ''}` };
+  };
   /** 寫一天：地點拿去地圖上對過，站跟站之間的步行、開車時間換成查到的，再檢核 */
   const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
     const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), seen = await atlas.day(turn.trip!.days[n - 1], signal); if (seen.day) put({ set: 'day', n, value: seen.day });
     record(); const fix = await timed(turn.trip!.days[n - 1], signal); if (fix) put({ set: 'day', n, value: fix.day });
-    return { ...unsure(n, seen.lost), ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
+    return { ...(await unsure(n, seen.lost)), ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
   };
   const put = (...raw: Op[]) => {
     let sorted = false;
@@ -107,7 +114,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
         timezone: z.string().optional().describe('出國才寫，IANA 名稱，例如 Europe/Paris。日本、韓國、香港可以省略'), theme: z.enum(engine.THEMES as [string, ...string[]]).optional(),
         startOver: z.boolean().optional().describe('換成完全不同的旅程時設 true，會清掉現有行程'),
       })),
-      execute: ({ startOver, ...o }) => run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)),
+      execute: ({ startOver, ...o }) => { if (o.destination) setTimeout(() => void atlas.warm().catch(() => {})); return run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)); },
     }),
     set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。寫完會拿每個點的名字去地圖上對，步行、開車的時間也會換成查到的。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ set: 'day', n, value }, o?.abortSignal) }),
     insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ insert: 'day', n, value }, o?.abortSignal) }),
@@ -119,7 +126,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
         // 救不回來就請模型重給，不能默默丟掉還回報成功
         if (value !== null && fit(value, engine.TRIP[section]) === undefined) throw new Error(`${section} 的 value 格式不對，要是${shapeOf(engine.TRIP[section])}，不要包成字串。照資料契約再給一次`);
         const r = run({ set: section, value }); if (section !== 'hotelAreas' || !value) return r;
-        const lost = await atlas.hotels(o?.abortSignal); record(); return { ...unsure(section, lost), ...r };
+        const lost = await atlas.hotels(o?.abortSignal); record(); return { ...(await unsure(section, lost)), ...r };
       },
     }),
     search_places: tool({
@@ -130,12 +137,21 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
         for (const q of queries) {
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
+          const shop = await atlas.shop(q, abortSignal); if (shop) { ok++; turn.facts.set(q, `${shop.name} ${shop.lat},${shop.lng}`); out[q] = [{ name: shop.name, address: shop.address, lat: shop.lat, lng: shop.lng, type: shop.type }]; continue; }
           out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(x => lean(x, turn.trip?.startDate)); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
         }
         // 小模型看到失敗會一查再查，慢的機器一次要好幾分鐘。整批失敗兩次就叫它往下寫
         if (!Object.keys(out).length) return AGAIN; broke = ok ? 0 : broke + 1; return broke > 1 ? NO_MAP : nudge(out);
       },
     }),
+    ...(shopsOn() && { nearby_shops: tool({
+      description: '從真的店家清單裡挑：某個地方附近的餐廳、咖啡甜點、酒吧、商店、住宿。店名沒把握、要換一家、他吃素或指定要吃什麼，就用它。只知道店真的有、在哪裡、賣哪一類，不知道好不好吃。',
+      inputSchema: lenient(z.object({ near: z.string().describe('附近的地標，例如 赤崁樓'), kind: z.enum(KINDS), words: z.string().optional().describe('店名或種類裡要有的字，例如 牛肉湯、素食') })),
+      execute: async ({ near, kind, words }, { abortSignal }) => {
+        if (!fresh(`n:${key(near)}:${kind}:${key(words ?? '')}`)) return AGAIN; const at = await atlas.where(near, abortSignal); if (!at) return nudge({ NOTE: `找不到「${near}」在哪裡，換一個附近的景點再查` });
+        const list = await atlas.near(at, kind, words); return nudge(list.length ? { shops: list.map(label), NOTE: PLAIN } : { NOTE: words ? `附近沒有店名或種類寫「${words}」的，換個字，或不要寫 words` : '附近沒有這一種' });
+      },
+    }) }),
     ...(config.weather && { get_weather: tool({
       description: '查某地某段日期的天氣。太遠的日期會回去年同期紀錄。',
       inputSchema: lenient(z.object({ lat: z.number(), lng: z.number(), startDate: date, days: z.number().int().min(1).max(16) })),

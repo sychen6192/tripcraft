@@ -11,6 +11,7 @@ import { getModel, listModels, pickModel } from './model.ts';
 import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { legs } from './route.ts';
+import { closeShops, findShop, openShops } from './shops.ts';
 import { webSearch } from './search.ts';
 import { getWeather } from './weather.ts';
 
@@ -71,6 +72,8 @@ else try {
 
 if (!config.nominatim) line(null, '地點查詢', '關掉了，AI 寫的地點不會拿去對地圖');
 else { const n = await searchPlace('赤崁樓 台南').then(r => r.length, () => -1); line(n > 0, '地點查詢', n > 0 ? '查得到' : n ? `${new URL(config.nominatim).host} 沒有回應，AI 寫的地點不會拿去對地圖` : '連得到，但查不到赤崁樓。自架的話，看一下有沒有匯入台灣的圖資'); }
+if (!config.shops) line(null, '店家清單', '關掉了，AI 編的店和真的小店分不出來');
+else { const warn = console.warn; console.warn = () => {}; openShops(config.shops, config.dataDir, config.shopsMB); let n = null; for (const end = Date.now() + 90_000; n === null && Date.now() < end; ) { n = await findShop(['度小月擔仔麵'], { lat: 22.9925, lng: 120.2032 }); if (n === null) await new Promise(r => setTimeout(r, 2000)); } await closeShops(); console.warn = warn; line(!!n?.length, '店家清單', n?.length ? '查得到' : n ? '連得到，但查不到度小月' : `${new URL(config.shops).host} 沒有回應。小店還是會被說查不到`); }
 if (!config.weather) line(null, '天氣', '關掉了');
 else { const [near, far] = await Promise.all([3, 60].map(n => getWeather(22.99, 120.2, addDays(todayISO(), n), 1).then(() => true, () => false))); line(near && far, '天氣', near && far ? '查得到' : near ? '只查得到 16 天內的。更遠的要看去年同期，Open-Meteo 的付費版要 Professional 以上才有' : '查不到，AI 會照那個月份的氣候排'); }
 if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');

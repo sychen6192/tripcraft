@@ -1,8 +1,9 @@
-// 假的 OpenStreetMap、匯率和寄信主機：地點查詢和路線，每段路走路都要 17 分鐘、開車 8 分鐘（加上找路變 12）；1 日圓是 0.21 元
+// 假的 OpenStreetMap、店家資料站、匯率和寄信主機：地點查詢和路線，每段路走路都要 17 分鐘、開車 8 分鐘（加上找路變 12）；1 日圓是 0.21 元
 import { createServer } from 'node:http';
 import { mailbox } from '../mailbox.ts';
+import { shopSite } from '../shop-site.ts';
 
-const box = await mailbox(8895);
+const box = await mailbox(8895); await shopSite(8894);
 createServer((q, s) => {
   const u = new URL(q.url!, 'http://x'), route = /^\/(foot|car)\/route\/v1\/driving\/(.+)$/.exec(u.pathname); s.setHeader('content-type', 'application/json');
   if (route) return s.end(JSON.stringify({ code: 'Ok', routes: [{ legs: route[2].split(';').slice(1).map(() => ({ duration: (route[1] === 'foot' ? 17 : 8) * 60, distance: 1300 })) }] }));

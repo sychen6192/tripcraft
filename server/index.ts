@@ -4,11 +4,13 @@ import { createApp } from './app.ts';
 import { canSearch, config } from './config.ts';
 import { backup, openDB } from './db.ts';
 import { fade } from './gate.ts';
+import { openShops, warm } from './shops.ts';
 
 /** 更新、重開的時候，等正在寫的行程寫完，最多等這麼久。systemd、Docker 要比這個晚才強制關掉，見 install.sh 和 compose.yaml */
 const WAIT = 120_000;
 const db = openDB(config.dataDir), app = await createApp({ db });
 const save = async () => { try { fade(db); await backup(db, config.dataDir, { also: config.backupDir }); } catch (e) { console.error('[backup] 今天的備份沒做成，一小時後再試：', e instanceof Error ? e.message : e); } };
+if (config.shops) { openShops(config.shops, config.dataDir, config.shopsMB); warm(); }
 let saving = save(); setInterval(() => { saving = save(); }, 3600_000).unref();
 // 關掉時把還在 -wal 裡的寫回主檔。搬家的人只複製 tripcraft.db，也不會少東西
 const bye = () => { try { db.close(); } catch { /* 已經關了 */ } process.exit(0); };

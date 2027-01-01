@@ -6,12 +6,8 @@ import { turn } from './mend.ts';
 import { join } from 'node:path';
 import type { DatabaseSync as DB } from 'node:sqlite';
 import { todayISO } from '../shared/trip.ts';
+import { backup as copy, DatabaseSync } from './sqlite.ts';
 
-// Node 會為 node:sqlite 印一行「實驗性功能」，每次啟動都看到只會讓人擔心
-const warn = process.emitWarning;
-process.emitWarning = ((w: unknown, ...a: any[]) => { if (!/SQLite/.test(String(w))) (warn as any).call(process, w, ...a); }) as typeof warn;
-const { DatabaseSync, backup: copy } = await import('node:sqlite');
-process.emitWarning = warn;
 export type { DB };
 
 // 一步一版，只能往後加，不能改舊的。帳號那幾張表（user、session、account）由 Better Auth 自己管

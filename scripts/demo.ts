@@ -2,6 +2,6 @@
 import { demoLLM } from '../test/mock-llm.ts';
 
 const llm = await demoLLM({ delay: 25 });
-Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_MODEL: '', LLM_MODELS: '', LLM_API_KEY: '', LLM_EXTRA_BODY: '', AGENT_MODE: 'tools' });
+Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_MODEL: '', LLM_MODELS: '', LLM_API_KEY: '', LLM_EXTRA_BODY: '', AGENT_MODE: 'tools' }); process.env.SHOPS_URL ||= 'off'; // 演的都是真的店，不用抓清單來對
 console.log('示範模式：不管打什麼都會排台南');
 await import('../server/index.ts');

@@ -11,6 +11,12 @@ test('查不到的地方：對話裡講出來，行程頁標在那一站，說�
   await stop.getByRole('button', { name: '真的有' }).click(); await expect(p.locator('.unsure')).toHaveCount(0); await expect(p.locator('.act.ok')).toBeVisible(); await tab(p, '對話'); await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+test('編出來的店換成附近真的有的，對話下面講換了哪一家；AI 說確定有的就留著、照樣標', async ({ page: p }) => {
+  const errors = await quiet(p); await p.goto('http://127.0.0.1:8899/'); await plan(p, '台南三天，亂編兩家也沒關係'); await idle(p);
+  const line = p.locator('.log .did', { hasText: '換成附近真的有的' }); await expect(line).toHaveText(/^查不到「沒有這家小館」，換成附近真的有的「.+」。$/); const real = /有的「(.+)」/.exec(await line.innerText())![1]; await expect(p.locator('.log .did', { hasText: `查不到「${FAKE}」。` })).toBeVisible();
+  await tab(p, '行程'); await expect(p.locator('.day').first()).toContainText(real); await expect(p.locator('.day').first()).not.toContainText('開了五十年'); await expect(p.locator('.unsure')).toHaveCount(1);
+  await p.reload(); await tab(p, '對話'); await expect(line).toBeVisible(); expect(errors).toEqual([]);
+});
 test('還在寫的時候先不標；寫到一半按停止，已經寫好的那幾天照樣標', async ({ page: p }) => {
   await quiet(p); await p.goto('http://127.0.0.1:8899/'); await plan(p, '台南三天，亂編一家也沒關係'); await tab(p, '行程'); await expect(p.locator('.stop', { hasText: FAKE })).toBeVisible();
   await expect(p.locator('.day')).toHaveCount(2); await expect(p.locator('.unsure')).toHaveCount(0); await tab(p, '對話'); await p.getByRole('button', { name: '停止' }).click(); await idle(p);

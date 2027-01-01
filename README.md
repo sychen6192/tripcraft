@@ -78,7 +78,8 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - 寫完一天畫面就更新一天，不用等整份跑完。改行程時會捲到改過的地方。
 - 手機切出去、鎖螢幕、換到別份行程，主機都會把那一輪寫完，回來從斷掉的地方接著看。按停止才會停，寫好的留著，之後按「接著排」從那一天繼續。網頁被手機收掉再打開，也會回到剛才那一頁，打到一半的字還在。
 - 每次修改都會檢查公休日、時間順序、營業時間、交通來不來得及，有衝突就叫模型當場修。
-- 寫完一天，就拿每一站的名字去 OpenStreetMap 找，位置差太多就換成地圖上的。中文譯名對不上的，會再用當地的名字查一次。還是查不到的會標出來，請你去之前先確認。有打開上網查證的話，餐廳、住宿也會對。
+- 店是不是真的有，每一家都會對。店家對的是 Overture Maps 的開放資料，巷子裡的小吃店多半也在裡面；景點對的是 OpenStreetMap。位置差太多就換成查到的。
+- AI 編出來的店，會換成附近真的有、賣差不多東西的，對話下面會寫換了哪幾家。AI 說它確定有的就留著，標成查不到，請你去之前先確認。
 - 營業時間和公休日可以上網查，要另外接自架的 SearXNG 或 Tavily（選填）。
 - 步行和開車要多久，是問 OpenStreetMap 的路線服務，AI 猜得太離譜就換掉。大眾運輸查不到，維持 AI 寫的。
 - 簡體字、中國用語、半形標點、表情符號，寫進行程前都會換掉。「必訪」「充滿⋯⋯氣息」這種空話會請模型重寫一次，不想多花那幾秒就設 `LLM_POLISH=off`。
@@ -242,10 +243,11 @@ SITE_CONTACT=聯絡信箱或網址
 | :-- | :-- | :-- | :-- |
 | 天氣 | Open-Meteo 免費站 | [只給非商業用](https://open-meteo.com/en/terms) | `WEATHER_KEY` 填付費版的金鑰，或自架填 `WEATHER_URL`。太遠的日子是看去年同期，付費版要 Professional 以上才有 |
 | 地點 | OpenStreetMap 的 Nominatim | [整個網站每秒一次](https://operations.osmfoundation.org/policies/nominatim/) | 自架，填 `NOMINATIM_URL` |
+| 店家 | [Overture Maps](https://overturemaps.org) 的開放資料 | 可以商用，不用金鑰，每個月更新。去哪裡才抓哪裡，存在主機上 | 不用換；不要就 `SHOPS_URL=off` |
 | 走路、開車時間 | OpenStreetMap 德國分會的 OSRM | 社群出錢維持的，[上線前先看使用規定](https://www.fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen/)（德文） | 自架，填 `OSRM_URL` |
 | 台日以外的地圖圖片 | OpenStreetMap | [用量大會被擋，不會先通知](https://operations.osmfoundation.org/policies/tiles/) | `TILES_URL`、`TILES_CREDIT` 填別家的 |
 
-換好跑 `npm run doctor`，天氣、地點、路線會各查一次給你看。
+換好跑 `npm run doctor`，天氣、地點、店家、路線會各查一次給你看。
 
 **程式幫不了、要你決定的**：
 
@@ -311,7 +313,7 @@ SITE_CONTACT=聯絡信箱或網址
 - 地點和路線都用公用的免費服務，整台主機每秒只能查一次。很多人一起用請自架，設 `NOMINATIM_URL`、`OSRM_URL`，就沒有這個限制。
 - 沒有收費、訂閱，也沒有管理後台。帳號用 `npm run user` 管。
 - 只能跑在一台主機上。資料是一個 SQLite 檔，寫到一半的行程記在記憶體裡，不能開好幾台分流。
-- 地圖上沒登記的小店，跟 AI 編出來的店分不出來，都會說查不到。
+- 剛開的小店，店家清單和地圖可能都還沒有，會說查不到。
 
 ## 開發
 
