@@ -12,17 +12,18 @@ import { DatabaseSync } from './sqlite.ts';
 const { url, file, most } = workerData as { url: string; file: string; /** 最多佔幾個位元組 */ most: number };
 const DAY = 86400_000, /** 一個月才出一版，不用一直問 */ FRESH = 30 * DAY, /** 它自己說的「真的有這家」的機率，太低的不算數 */ SURE = 0.35;
 /** 抓一帶，往外幾度（十幾公里） */
-const WIDE = 0.15, /** 大城市一次最多幾塊，從近的開始 */ PARTS = 60, /** 同時抓幾塊。多了也快不了多少，只是多吃記憶體 */ CREW = 2, /** 一小時最多抓幾塊，大約 1 GB。有人一直換地方，也用不光主機的流量 */ HOURLY = 1800;
+const WIDE = 0.15, /** 大城市一次最多幾塊，從近的開始 */ PARTS = 60, /** 同時抓幾塊，大家加起來。多了也快不了多少，只是多吃記憶體 */ CREW = 2, /** 大家一小時最多抓幾塊，大約 1 GB */ HOURLY = 1800, /** 一個人一天最多抓幾塊，二十幾個城市。有人一直換地方，也用不光大家的 */ MINE = 600, /** 沒抓成先休息多久，從半分鐘起跳 */ REST = 5 * 60_000;
 /** 只拿這幾欄 */
 const NEED = ['names.primary', 'names.common.key_value.key', 'names.common.key_value.value', 'basic_category', 'taxonomy.primary', 'confidence', 'operating_status', 'websites.list.element', 'phones.list.element', 'addresses.list.element.freeform', 'bbox.xmin', 'bbox.ymin'];
 
 const db = new DatabaseSync(file);
-// 都是抓得回來的東西，寫的時候不等硬碟：停電弄壞了，shops.ts 會整份丟掉重抓
-db.exec(`pragma busy_timeout = 5000; pragma journal_mode = wal; pragma synchronous = off; pragma auto_vacuum = incremental;
+// 都是抓得回來的東西，寫的時候不等硬碟：停電弄壞了，shops.ts 會整份丟掉重抓。auto_vacuum 要最先講，開了 wal 才講就沒有用
+db.exec(`pragma busy_timeout = 5000; pragma auto_vacuum = incremental; pragma journal_mode = wal; pragma synchronous = off;
   create table if not exists meta (k text primary key, v text not null) without rowid;
   create table if not exists part (id integer primary key, file text not null, size integer not null, rows integer not null, x0 real not null, x1 real not null, y0 real not null, y1 real not null, cols text not null, got integer not null default 0, used integer not null default 0);
   create table if not exists shop (id integer primary key, part integer not null, cell integer not null, kind text not null, what text not null, name text not null, also text not null, lat real not null, lng real not null, addr text not null, tel text not null, site text not null, sure real not null);
   create index if not exists shop_cell on shop(cell); create index if not exists shop_part on shop(part);
+  create table if not exists spent (hour integer not null, who text not null, n integer not null, primary key (hour, who)) without rowid;
   create virtual table if not exists word using fts5(g, content='', contentless_delete=1);`);
 const get = <T>(sql: string, ...a: (string | number)[]) => db.prepare(sql).get(...a) as T | undefined, all = <T>(sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a) as T[], run = (sql: string, ...a: (string | number)[]) => db.prepare(sql).run(...a);
 const meta = (k: string) => get<{ v: string }>('select v from meta where k = ?', k)?.v, keep = (k: string, v: string | number) => run('insert into meta values (?, ?) on conflict do update set v = excluded.v', k, String(v));
@@ -84,8 +85,10 @@ function grams(s: string): string[] {
   const out = new Set<string>(); for (const w of trad(s).normalize('NFKC').toLowerCase().replace(/臺/g, '台').match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]+|[\p{L}\p{N}]+/gu) ?? []) { if (w.length < 2 || /^[a-z0-9\u00c0-\u024f]+$/.test(w)) out.add(w); else for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2)); }
   return [...out].slice(0, 40);
 }
-async function fill(p: Part): Promise<void> {
-  const release = meta('release'), rows = (await parquetReadObjects({ file: slice(p.file, p.size), metadata: metaOf(p), compressors })) as Raw[]; if (meta('release') !== release) return; // 抓到一半換版了
+/** 抓到一半換成新的一版了。同一個號碼在新的那版是別的地方，不能寫進去 */
+const MOVED = '抓到一半換版了', still = (release: string) => { if (meta('release') !== release) throw new Error(MOVED); };
+async function fill(p: Part, release: string): Promise<void> {
+  still(release); const rows = (await parquetReadObjects({ file: slice(p.file, p.size), metadata: metaOf(p), compressors })) as Raw[]; still(release);
   whole(() => {
     const put = db.prepare('insert into shop (part, cell, kind, what, name, also, lat, lng, addr, tel, site, sure) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'), word = db.prepare('insert into word (rowid, g) values (?, ?)');
     for (const r of rows) {
@@ -107,14 +110,39 @@ function partsAt(lat: number, lng: number) {
   const gap = (a: number, lo: number, hi: number) => Math.max(lo - a, a - hi, 0), far = (p: Part) => gap(lng, p.x0, p.x1) + gap(lat, p.y0, p.y1);
   return all<Part>('select * from part where x0 <= ? and x1 >= ? and y0 <= ? and y1 >= ?', lng + WIDE, lng - WIDE, lat + WIDE, lat - WIDE).sort((a, b) => far(a) - far(b)).slice(0, PARTS);
 }
-const going = new Map<number, Promise<void>>(), spent: number[] = [];
+/** 排隊要抓的，一帶一條。輪流拿，一次 CREW 塊：後來的只要一小塊，不用等前面的人抓完整個東京 */
+const lines: { go(): Promise<void>; no(e: unknown): void }[][] = []; let hands = 0;
+function pull() { while (hands < CREW && lines.length) { const line = lines.shift()!, job = line.shift()!; if (line.length) lines.push(line); hands++; void job.go().finally(() => { hands--; pull(); }); } }
+/** 正在抓的。代號帶著是哪一版 */
+const going = new Map<string, Promise<void>>();
+/** 抓這幾塊。有一塊不行，後面還沒抓的就不抓了，skip 說有幾塊沒動到 */
+async function fetchAll(todo: Part[], release: string, skip: (n: number) => void): Promise<void> {
+  const line: (typeof lines)[number] = [], jobs = todo.map(p => { const k = release + p.id, job = new Promise<void>((ok, no) => line.push({ go: () => fill(p, release).then(ok, no), no })).finally(() => going.delete(k)); going.set(k, job); return job; }); lines.push(line); pull();
+  const stop = (e: unknown) => { const at = lines.indexOf(line), rest = line.splice(0); if (at >= 0) lines.splice(at, 1); if (rest.length) skip(rest.length); for (const x of rest) x.no(e); throw e; }; await Promise.all(jobs.map(j => j.catch(stop)));
+}
+/** 抓了幾塊，記在檔案裡：執行緒閒著會關掉，記在記憶體就忘了。先記再抓，同時來十幾個才不會一起混過去。who 是 shops.ts 給的亂碼，看不出是誰 */
+function pay(who: string, n: number) {
+  const hour = Math.floor(Date.now() / 3600_000), sum = (w: string, ...a: (string | number)[]) => get<{ n: number | null }>(`select sum(n) n from spent where ${w}`, ...a)!.n ?? 0; run('delete from spent where hour <= ? or hour > ?', hour - 24, hour); if (n > 0 && (sum('hour = ?', hour) + n > HOURLY || (who && sum('who = ?', who) + n > MINE))) throw hush('抓太多了');
+  run('insert into spent values (?1, ?2, max(0, ?3)) on conflict do update set n = max(0, n + ?3)', hour, who, n);
+}
+/** 這一帶現在沒有，可是抓好的別帶還能用。hush 是連試都沒試，不用記 */
+const soft = (e: unknown, quiet = false) => Object.assign(e instanceof Error ? e : new Error(String(e)), { soft: quiet ? 'hush' : 'say' }), hush = (s: string) => soft(new Error(s), true);
+/** 沒抓成的先休息。空的是整個資料站：連不上的時候，別帶也不用試 */
+const sore = new Map<string, { at: number; n: number }>(), resting = (k: string) => { const x = sore.get(k); return !!x && Math.abs(Date.now() - x.at) < Math.min(REST, 30_000 * 2 ** (x.n - 1)); };
+const hurt = (k: string) => { const n = (sore.get(k)?.n ?? 0) + 1; sore.delete(k); sore.set(k, { at: Date.now(), n }); if (sore.size > 500) sore.delete(sore.keys().next().value!); };
+/** 是網路或那一台的問題，不是這一塊的 */
+const offline = (e: unknown) => { const { status, name } = e as { status?: number; name?: string }; return status ? status === 429 || status >= 500 : name === 'TimeoutError' || /fetch failed|terminated|socket/i.test((e as Error).message); };
 /** 把一帶的資料準備好。抓過的直接就有。回傳有幾塊，0 是那裡什麼都沒有 */
-async function load(y: number, x: number, second = false): Promise<number> {
-  await ready(); const lat = +y.toFixed(1), lng = +x.toFixed(1), parts = partsAt(lat, lng), ids = new Set(parts.map(p => p.id)), todo = parts.filter(p => !p.got); if (!parts.length) return 0;
+async function load(y: number, x: number, who: string, second = false): Promise<number> {
+  await ready(); const release = meta('release')!, lat = +y.toFixed(1), lng = +x.toFixed(1), area = `${lat},${lng}`, parts = partsAt(lat, lng), ids = new Set(parts.map(p => p.id)), todo = parts.filter(p => !p.got); if (!parts.length) return 0;
   if (todo.length) {
-    while (spent[0] < Date.now() - 3600_000) spent.shift(); if (spent.length + todo.length > HOURLY) throw new Error('這一小時抓太多了'); trim(ids);
-    try { await crew(CREW, todo, p => { let job = going.get(p.id); if (!job) { spent.push(Date.now()); going.set(p.id, (job = fill(p).finally(() => going.delete(p.id)))); } return job; }); }
-    catch (e) { if (second || ![403, 404, 416].includes((e as { status?: number }).status!)) throw e; await ready(true); return load(y, x, true); } // 放在網路上的只留最近兩版
+    const now = todo.flatMap(p => going.get(release + p.id) ?? []), more = todo.filter(p => !going.has(release + p.id)); if (more.length) { if (resting(area) || resting('')) throw hush('剛才沒抓成，等一下再抓'); pay(who, more.length); trim(ids); }
+    try { await Promise.all([...now, ...(more.length ? [fetchAll(more, release, n => pay(who, -n))] : [])]); sore.delete(area); sore.delete(''); }
+    catch (e) {
+      const { status, message } = e as Error & { status?: number }, moved = message === MOVED;
+      if (!second && (moved || [403, 404, 416].includes(status!))) { if (!moved) await ready(true).catch(x => { hurt(''); throw soft(x); }); return load(y, x, who, true); } // 放在網路上的只留最近兩版
+      hurt(area); if (offline(e)) hurt(''); throw soft(e);
+    }
   }
   run(`update part set used = ? where id in (${[...ids].join()})`, Date.now()); return parts.length;
 }
@@ -145,9 +173,9 @@ function near(lat: number, lng: number, kind: string, words: string[], within: n
   return out;
 }
 
-type Ask = { id: number } & ({ op: 'load'; lat: number; lng: number } | { op: 'index' } | { op: 'find'; names: string[]; lat: number; lng: number; wide: number } | { op: 'near'; lat: number; lng: number; kind: string; words: string[]; within: number; n: number });
+type Ask = { id: number; who: string } & ({ op: 'load'; lat: number; lng: number } | { op: 'index' } | { op: 'find'; names: string[]; lat: number; lng: number; wide: number } | { op: 'near'; lat: number; lng: number; kind: string; words: string[]; within: number; n: number });
 async function answer(q: Ask): Promise<unknown> {
-  if (q.op === 'index') return ready().then(() => meta('release')); const n = await load(q.lat, q.lng); if (q.op === 'load') return n > 0;
+  if (q.op === 'index') return ready().then(() => meta('release')); const n = await load(q.lat, q.lng, q.who); if (q.op === 'load') return n > 0;
   return !n ? [] : q.op === 'find' ? find(q.names, q.lat, q.lng, q.wide) : near(q.lat, q.lng, q.kind, q.words, q.within, q.n);
 }
-parentPort!.on('message', (q: Ask) => void answer(q).then(value => parentPort!.postMessage({ id: q.id, value }), e => parentPort!.postMessage({ id: q.id, error: (e as Error).message })));
+parentPort!.on('message', (q: Ask) => void answer(q).then(value => parentPort!.postMessage({ id: q.id, value }), e => parentPort!.postMessage({ id: q.id, error: (e as Error).message, soft: (e as { soft?: string }).soft })));

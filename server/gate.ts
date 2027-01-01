@@ -59,7 +59,7 @@ export async function take(r: HonoRequest, count: (n: number) => number): Promis
 export function makeLimit(room = 20_000) {
   const all = new Map<string, number[]>();
   return Object.assign((key: string, max: number, per: number, n = 1): number => {
-    const now = Date.now(), had = (all.get(key) ?? []).filter(t => now - t < per * 1000), over = had.length > 0 && had.length + n > max; all.delete(key); all.set(key, over ? had : [...had, ...Array<number>(n).fill(now)]); if (all.size > room) all.delete(all.keys().next().value!);
+    const now = Date.now(), had = (all.get(key) ?? []).filter(t => Math.abs(now - t) < per * 1000), over = had.length > 0 && had.length + n > max; all.delete(key); all.set(key, over ? had : [...had, ...Array<number>(n).fill(now)]); if (all.size > room) all.delete(all.keys().next().value!);
     return over ? Math.ceil((had[0] + per * 1000 - now) / 1000) : 0;
   }, { /** 沒做成，最近這一次不算 */ undo: (key: string) => void all.get(key)?.pop() });
 }

@@ -3,15 +3,16 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { mock } from 'node:test';
-import { closeShops, findShop, around, openShops, ready, shopsOn } from '../server/shops.ts';
+import { closeShops, findShop, forWhom, around, openShops, ready, shopsOn } from '../server/shops.ts';
 import { core, listed } from '../server/names.ts';
 import { kindOf } from '../server/kinds.ts';
+import { DatabaseSync } from '../server/sqlite.ts';
 import { FILE, OSAKA, shopSite, TAINAN } from './shop-site.ts';
 
 let site: Awaited<ReturnType<typeof shopSite>>, dir = '';
 const open = (o: { most?: number; again?: boolean } = {}) => { if (!o.again) { dir = mkdtempSync(join(tmpdir(), 'shops-')); dirs.push(dir); } site.asked.length = 0; openShops(site.url, dir, o.most); }, dirs: string[] = [], names = (a: { name: string }[] | null) => (a ?? []).map(s => s.name);
 test.before(async () => { site = await shopSite(); for (const k of ['log', 'warn'] as const) mock.method(console, k, () => {}); });
-test.afterEach(async () => { await closeShops(); site.releases = ['2026-11-18.0', '2026-12-16.0']; site.broken = 'no'; });
+test.afterEach(async () => { await closeShops(); site.releases = ['2026-11-18.0', '2026-12-16.0']; site.broken = 'no'; site.wait = site.most = 0; });
 test.after(() => { site.close(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 test('沒有開就是沒得找，不會自己連出去', async () => {
@@ -44,6 +45,34 @@ test('分類：牙醫這種用不到的不收；不知道是什麼的只拿來�
 });
 test('資料站連不上、回怪東西：當作沒得找，先休息，不會每個人都等一次', async () => {
   for (const how of ['down', 'garbage'] as const) { site.broken = how; open(); assert.equal(await findShop(['福泰飯桌'], TAINAN), null, how); const n = site.asked.length; assert.equal(shopsOn(), false); assert.equal(await findShop(['福泰飯桌'], TAINAN), null); assert.equal(site.asked.length, n); await closeShops(); }
+});
+/** 假的資料站只有兩塊。多列幾座大城市進目錄：第 i 座在 (40, 1 + 2i)，每座 per 塊，抓的都是大阪那一小塊 */
+async function cities(n: number, per: number) {
+  open(); await ready({ lat: 0, lng: 0 }); await closeShops(); const db = new DatabaseSync(join(dir, 'shops.db')), one = db.prepare('select * from part where id = 2').get()!, put = db.prepare('insert into part (file, size, rows, x0, x1, y0, y1, cols) values (?, ?, ?, ?, ?, ?, ?, ?)');
+  db.exec('begin'); for (let i = 0; i < n; i++) for (let j = 0; j < per; j++) put.run(one.file, one.size, one.rows, 0.9 + 2 * i, 1.1 + 2 * i, 39.9, 40.1, one.cols); db.exec('commit'); db.close(); open({ again: true }); return (i: number) => ({ lat: 40, lng: 1 + 2 * i });
+}
+test('一座城市抓失敗，抓好的別座照樣問得到；那邊剛斷線，先不要一直敲，過一下自己再試', async t => {
+  open(); await ready(TAINAN); site.broken = 'down'; assert.equal(await findShop(['美津の'], OSAKA), null, '說不知道，不是沒有'); const n = site.asked.length; assert.equal(shopsOn(), true); assert.ok(names(await findShop(['福泰飯桌'], TAINAN)).includes('福泰飯桌')); assert.ok((await around(TAINAN, '吃的')).length);
+  for (let i = 0; i < 5; i++) assert.equal(await findShop(['美津の'], OSAKA), null); assert.equal(site.asked.length, n); site.broken = 'no'; assert.equal(await findShop(['美津の'], OSAKA), null, '還在休息');
+  // 執行緒有自己的時鐘，調不到；關掉再開，記著的就沒了
+  await closeShops(); open({ again: true }); assert.ok(names(await findShop(['美津の'], OSAKA)).includes('美津の')); t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 365 * 86400_000 }); assert.equal(shopsOn(), true);
+});
+test('時鐘調過：快了一年的時候斷線，調回來不用等一年', async t => {
+  const now = Date.now(); t.mock.timers.enable({ apis: ['Date'], now: now + 365 * 86400_000 }); site.broken = 'down'; open(); assert.equal(await findShop(['福泰飯桌'], TAINAN), null); assert.equal(shopsOn(), false); t.mock.timers.setTime(now); assert.equal(shopsOn(), true); site.broken = 'no'; assert.ok((await findShop(['福泰飯桌'], TAINAN))!.length);
+});
+test('同時要好幾座城市，一次還是只抓兩塊，輪流抓：只要一塊的不用等別人抓完', async () => {
+  const at = await cities(3, 12); site.wait = 15; const order: string[] = [], load = (i: number, p: Promise<unknown>) => p.then(() => order.push(String(i))); await Promise.all([load(0, ready(at(0))), load(1, ready(at(1))), load(2, ready(at(2))), load(3, ready(TAINAN))]); assert.equal(order[0], '3'); assert.equal(site.most, 2); assert.equal(site.asked.length, 37);
+});
+test('一個人一直換地方，抓到他一天的量就停；別人照樣抓得到，抓好的他也還能用，執行緒關掉再開還記得', async () => {
+  const at = await cities(12, 60), he = <T>(f: () => Promise<T>) => forWhom('一直換地方的人', f); const got = await Promise.all(Array.from({ length: 12 }, (_, i) => he(() => ready(at(i))))); assert.equal(got.filter(Boolean).length, 10, '一天六百塊'); assert.equal(site.asked.length, 600, '同時送來的也要一起算');
+  assert.equal(await he(() => findShop(['福泰飯桌'], TAINAN)), null); assert.equal(await he(() => ready(at(got.indexOf(true)))), true); assert.equal(shopsOn(), true); assert.ok((await forWhom('別人', () => findShop(['福泰飯桌'], TAINAN)))!.length);
+  const db = new DatabaseSync(join(dir, 'shops.db')), rows = db.prepare('select who, n from spent order by n').all().map(r => [String(r.who), r.n]); db.close(); assert.deepEqual(rows.map(r => r[1]), [1, 600]); assert.ok(rows.every(r => /^[\w-]{12}$/.test(String(r[0]))), '只留亂碼，不寫是誰');
+  await closeShops(); open({ again: true }); assert.equal(await he(() => ready(at(got.indexOf(false)))), false); assert.equal(site.asked.length, 0, '重開還記得');
+});
+test('抓到一半資料站換了新的一版：舊的那幾塊不能寫進新的號碼底下，會變成「台南沒有這家」', async () => {
+  const at = await cities(1, 8); site.wait = 60; await closeShops(); const db = new DatabaseSync(join(dir, 'shops.db')); db.exec('pragma busy_timeout = 5000; delete from part where id < 3; update part set id = id - 2'); open({ again: true }); // 舊的那版，1 號是那座城市；新的那版，1 號是台南
+  const other = ready(at(0)); while (site.asked.length < 2) await new Promise(r => setTimeout(r, 5)); site.releases = ['2026-12-16.0', '2027-01-20.0']; db.prepare("update meta set v = '0' where k = 'at'").run(); site.wait = 10; await ready({ lat: 0, lng: 0 }); assert.equal(await other, false, '新的那版，那裡什麼都沒有');
+  assert.match(String(db.prepare("select v from meta where k = 'release'").get()!.v), /2027-01-20/); assert.deepEqual(db.prepare('select count(*) n from shop').get()!.n, 0); db.close(); assert.ok(names(await findShop(['福泰飯桌'], TAINAN)).includes('福泰飯桌'));
 });
 test('網路上的舊版被拿掉了，換新的一版再抓；看不到新的就先用舊的', async () => {
   open(); await ready(TAINAN); site.releases = ['2027-01-20.0']; assert.ok(names(await findShop(['美津の'], OSAKA)).includes('美津の')); assert.ok(site.asked.some(a => a.includes('2027-01-20'))); assert.ok(names(await findShop(['福泰飯桌'], TAINAN)).includes('福泰飯桌'));

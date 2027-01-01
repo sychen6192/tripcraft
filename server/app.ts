@@ -28,9 +28,10 @@ import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
 import { makeRuns, type Run } from './runs.ts';
+import { forWhom } from './shops.ts';
 import { makeTrips } from './trips.ts';
 import { checker } from './verify.ts';
-import { forecast, fresh } from './weather.ts';
+import { forecast, fresh, resting } from './weather.ts';
 
 /** 使用者在瀏覽器上看到的網址。經過 Tailscale、Cloudflare 時要看它們轉達的，不是自己聽的那個埠 */
 const seenAt = (c: Context) => `${c.req.header('x-forwarded-proto')?.split(',')[0] ?? new URL(c.req.url).protocol.slice(0, -1)}://${c.req.header('x-forwarded-host') ?? c.req.header('host') ?? new URL(c.req.url).host}`;
@@ -46,7 +47,7 @@ const OWN = ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsaf
 /** 一句話最多幾個字、行程最多多大。沒有上限的話，塞一份超長的進來，一次就能燒掉好幾百次的錢。貼一整份排好的行程、排滿四十天都還夠 */
 const LONG = 20_000, BIG = 250_000;
 /** 公用的天氣站一天只給一萬次，留一半給 AI 排行程的時候用。付費的、自己架的不用管 */
-const SKY = 5000, shared = !config.weather?.url && !config.weather?.key;
+const SKY = 5000, /** 一個人一天最多幾格：幾趟一起排、一天看好幾次都夠。沒登入的只看得出位址，可能是好幾個人 */ MY_SKY = [400, 1000], shared = !config.weather?.url && !config.weather?.key;
 /** 分享頁會用到的檔案。公開的網址只開 /t，所以也要從這裡拿得到 */
 const FILES = new Set(['sw.js', 'cover.png', 'icon-192.png', 'apple-touch-icon.png']);
 
@@ -180,12 +181,13 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.post('/api/proof', bodyLimit({ maxSize: 8192 }), async c => {
     const ok = await allowed(c); if (!ok) return login(c); const b = (await c.req.json().catch(() => null)) as { city?: unknown; list?: unknown } | null, list = readAsks(b?.list); if (!list) return c.json({ error: '格式不對' }, 400);
     if (often('proof:' + tag(ok.me, c), 120, 600, list.length)) return c.json({ error: '查太多了，等十分鐘再查' }, 429);
-    const atlas = checker(new Turn({ destination: word(b!.city).slice(0, 60), days: [] })); try { return c.json({ proof: await atlas.lookup(list.map(({ lat, lng, ...x }) => ({ ...x, ...(lat !== undefined && { at: { lat, lng: lng! } }) })), c.req.raw.signal) }); } finally { atlas.close(); }
+    const atlas = checker(new Turn({ destination: word(b!.city).slice(0, 60), days: [] })); try { return c.json({ proof: await forWhom(tag(ok.me, c), () => atlas.lookup(list.map(({ lat, lng, ...x }) => ({ ...x, ...(lat !== undefined && { at: { lat, lng: lng! } }) })), c.req.raw.signal)) }); } finally { atlas.close(); }
   });
   // 出發前十六天，打開行程就拿新的預報。送來的是哪幾格（五公里一格），去同一帶的人共用一份；次數只算真的要打出去的。拿不到的就不寫，他手上那份還留著
   app.post('/api/sky', bodyLimit({ maxSize: 1024 }), async c => {
     const ok = await allowed(c); if (!ok) return login(c); if (!config.weather) return c.json({ sky: {} }); const list = readCells(((await c.req.json().catch(() => null)) as { at?: unknown } | null)?.at); if (!list) return c.json({ error: '格式不對' }, 400);
-    const miss = list.filter(x => !fresh(x)).length; if (miss && often('sky:' + tag(ok.me, c), 120, 600, miss)) return c.json({ error: '查太多了，等十分鐘再查' }, 429);
+    // 那邊剛才沒回應的，不會打出去，也就不算次數
+    const miss = resting() ? 0 : list.filter(x => !fresh(x)).length, by = tag(ok.me, c); if (miss && (often('sky:' + by, 120, 600, miss) || (shared && often('sky-day:' + by, MY_SKY[ok.me ? 0 : 1], 86400, miss)))) return c.json({ error: '查太多了，晚點再查' }, 429);
     const full = shared && miss > 0 && often('sky', SKY, 86400, miss) > 0, got = await Promise.all(list.filter(x => !full || fresh(x)).map(x => forecast(x).then(s => [[x, s]], () => []))); return c.json({ now: Date.now(), sky: Object.fromEntries(got.flat()) });
   });
 
@@ -212,7 +214,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const room = !(money && aboutMoney(said)) && ok.me && typeof b.id === 'string' && trips?.role(trips.get(b.id), ok.me.id) ? b.id : '', busy = (x: boolean) => { if (room) trips!.tell(room, 'busy', { id: ok.me!.id, name: ok.me!.name, on: x }); };
     // 沒寫出東西就不算一次：AI 連不上、還在排隊就按了停止。已經輪到了才按的要算，不然一直送一直停也是在花錢
     let began = false; const over = (r: Run, cut: boolean) => { if (r.gave) beat('ai', true); else if (began && !cut && !r.stop.signal.aborted) beat('ai', false); if (cut || (!r.gave && !(began && r.stop.signal.aborted))) refund(db, by, day); };
-    const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } }), by, over);
+    const run = runs.start(named && !runs.has(b.run!) ? b.run! : randomBytes(18).toString('base64url'), mine, signal => forWhom(by, () => runAgent({ model: counted(resolve(id), (read, wrote) => tally(db, by, day, read, wrote)), messages, trip, money, signal, enter: async tell => { const leave = await enter(n => tell(`前面還有 ${n} 份，輪到你會自動開始`), signal); began = true; busy(true); return () => { leave(); busy(false); }; } })), by, over);
     if (!named) c.req.raw.signal.addEventListener('abort', () => run.stop.abort()); // 沒給代號的接不回來，人走了就別寫了
     return runs.listen(run);
   });

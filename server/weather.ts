@@ -14,16 +14,18 @@ async function ask(how: 'forecast' | 'archive', cell: string, q: Record<string, 
 }
 
 const DAILY = 'temperature_2m_max,temperature_2m_min,precipitation_sum';
-/** 預報三個小時內問過就用剛才的；連不上就先休息五分鐘 */
-const FRESH = 3 * 3600_000, held = new Map<string, { at: number; got: Promise<Sky> }>(); let rest = 0;
+/** 預報三個小時內問過就用剛才的；連不上就先休息五分鐘。時鐘調過的，往前往後都算 */
+const FRESH = 3 * 3600_000, REST = 300_000, held = new Map<string, { at: number; got: Promise<Sky> }>(); let broke = -Infinity;
+/** 剛才沒有回應，先不打出去 */
+export const resting = (now = Date.now()) => Math.abs(now - broke) < REST;
 /** 這一格剛問過，不用再打出去 */
-export const fresh = (cell: string, now = Date.now()) => now - (held.get(cell)?.at ?? -Infinity) < FRESH;
+export const fresh = (cell: string, now = Date.now()) => Math.abs(now - (held.get(cell)?.at ?? -Infinity)) < FRESH;
 /** 一格十六天的預報。沒得查就丟錯 */
 export function forecast(cell: string, now = Date.now(), at: At = config.weather): Promise<Sky> {
-  const had = held.get(cell); if (had && fresh(cell, now)) return had.got; if (now < rest) return Promise.reject(new Error('天氣服務剛才沒有回應'));
+  const had = held.get(cell); if (had && fresh(cell, now)) return had.got; if (resting(now)) return Promise.reject(new Error('天氣服務剛才沒有回應'));
   const got = ask('forecast', cell, { forecast_days: '16', daily: DAILY + ',wind_gusts_10m_max', hourly: 'precipitation_probability' }, at).then(days => ({ at: now, days }));
   held.delete(cell); held.set(cell, { at: now, got }); if (held.size > 2000) held.delete(held.keys().next().value!);
-  got.catch(() => { rest = now + 300_000; if (held.get(cell)?.got === got) held.delete(cell); }); return got;
+  got.catch(() => { broke = now; if (held.get(cell)?.got === got) held.delete(cell); }); return got;
 }
 
 const avg = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
