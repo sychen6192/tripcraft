@@ -1,4 +1,5 @@
 // 名字對名字：AI 寫的這個地方，跟地圖上、店家清單上的是不是同一個。全是看字，不連外。
+import { holds, leadOf } from '../shared/spots.ts';
 import { same, trad } from '../shared/words.ts';
 import type { Kind } from './kinds.ts';
 import type { Spot } from './places.ts';
@@ -16,12 +17,37 @@ export function toFind(name: string): string[] {
   return [...new Set(bits.map(b => b.trim().replace(HEAD, '').replace(TAIL, '').trim()))].filter(b => b.length > 1 && !IDLE.test(b.replace(/\s/g, ''))).slice(0, 2);
 }
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, wide = (s: string) => s.match(CJK)?.length ?? 0;
-export const flat = (s: string) => trad(s).normalize('NFKC').toLowerCase().replace(/臺/g, '台').replace(/[^\p{L}\p{N}]+/gu, '');
-/** 名字裡只有它才有的部分：城市名、隔著空格的英文名、哪一家分店都拿掉。「台南 林百貨 Hayashi」→「林百貨」 */
-export function own(s: string, cities: string[] = []): string {
-  const cut = (x: string) => { const f = flat(x), y = cities.reduce((a, c) => a.replace(new RegExp(flat(c) + '[市縣]?'), ''), f).replace(/(?:總店|本店|創始店|旗艦店|分店|門市)$/, ''); return y.length > 1 ? y : f; };
-  const a = cut(s.split(/\s+/).filter(w => wide(w)).join('')); return wide(a) > 1 ? a : cut(s);
+/** 同一個字的別種寫法：日本的漢字（「伏見稲荷大社」）、香港的、招牌上的（「魯肉飯」「担仔麵」）。兩個兩個一組 */
+const ODD = new Map([...'沢澤戸戶広廣国國県縣浜濱辺邊桜櫻竜龍滝瀧関關条條伝傳楽樂栄榮静靜学學会會宝寶鉄鐵図圖庁廳湾灣歩步円圓万萬対對当當体體旧舊帰歸斎齋斉齊浅淺塩鹽稲稻芸藝豊豐黒黑横橫発發変變観觀覧覽総總郷鄉仏佛蔵藏満滿徳德桟棧焼燒恵惠軽輕亀龜応應覚覺実實巌巖嶋島峯峰瀬瀨亜亞駆驅団團売賣麦麥戦戰砕碎緑綠礼禮霊靈歴歷恋戀労勞楼樓録錄経經継繼渓溪茎莖薫薰権權厳嚴効效恒恆鉱礦号號済濟雑雜参參蚕蠶残殘児兒写寫釈釋寿壽収收渋澀獣獸縦縱奨獎状狀乗乘浄淨畳疊縄繩穣穰醸釀触觸尽盡粋粹酔醉穂穗随隨数數声聲専專践踐銭錢潜潛繊纖禅禪双雙壮壯捜搜巣巢争爭窓窗荘莊装裝増增属屬続續帯帶滞滯択擇担擔単單弾彈断斷遅遲昼晝虫蟲鋳鑄聴聽鎮鎮転轉点點灯燈闘鬪独獨読讀悩惱脳腦拝拜廃廢髪髮抜拔蛮蠻払拂宮宮薬藥与與誉譽揺搖様樣謡謠来來頼賴両兩猟獵塁壘齢齡炉爐彦彥鶏雞鷄雞氷冰桧檜舘館衞衛麪麵裏裡羣群着著爲為衆眾眞真啓啟綫線鈎鉤牀床粧妝坂阪嵌崁埃艾魯滷卷捲舂精荳豆粄粿羮羹蚝蚵菓果餻糕'].flatMap((c, i, a) => (i % 2 ? [] : [[c, a[i + 1]] as const]))), ODDS = new RegExp(`[${[...ODD.keys()].join('')}]`, 'g');
+/** 換成台灣的寫法 */
+export const kanji = (s: string) => s.replace(ODDS, c => ODD.get(c)!);
+/** 算過的先記著：同一個名字要跟附近一百多家比 */
+const kept = <T>(f: (s: string) => T, most = 4000) => { const m = new Map<string, T>(); return (s: string): T => { if (s.length > 80) return f(s); const had = m.get(s); if (had !== undefined) return had; if (m.size >= most) m.clear(); const x = f(s); m.set(s, x); return x; }; };
+export const flat = kept((s: string) => kanji(trad(s).normalize('NFKC').toLowerCase().replace(/臺/g, '台')).replace(/[^\p{L}\p{N}]+/gu, ''));
+
+// —— 是不是同一個名字 ——
+/** 有寫沒寫都是同一個地方的字拿掉，同一種地方的幾種講法換成一樣的：「國立故宮博物院」「華山1914文化創意產業園區」「東京駅」 */
+const calm = (f: string) => f.replace(/國立(?!公園)|恩賜|觀光(?=夜市|工廠|漁市|果園)|國家(?=森林|風景)|(?<=\p{L})(?:1[89]|20)\d\d(?!\d)/gu, '').replace(/文化創意(?:產業)?園區?|文創園(?!區)/g, '文創園區').replace(/(?:火車|車)站|[駅驛]/g, '站').replace(/博物院/g, '博物館').replace(/孔子廟/g, '孔廟').replace(/主教座堂|大?(?:聖堂|教堂)/g, '教堂').replace(/通り/g, '通').replace(/の/g, '之').replace(/第?([一二三四五六七八九])(?=館|航廈|期)/g, (_, n) => String('一二三四五六七八九'.indexOf(n) + 1)).replace(/第(?=\d+(?:館|航廈|期))/g, '');
+/** 到處都有的：只剩「車站」「美術館」「牛肉湯」，要講得出是同一個城市才算同一個 */
+const ANY = new RegExp(`^(?:國際|中央|第?[一二三四五\\d]|總|老|大|舊|古|新|觀光|高鐵|捷運|轉運|客運|市立|縣立|現代|當代|歷史|科學|自然|文創|藝術|藝文|森林|河濱|海濱|紀念|鐵|電視|展望|觀景|[東西南北])*(?:站|機場|航廈|港|碼頭|市場|夜市|街|商圈|步道|古道|公園|園區|特區|美術館|博物館|水族館|動物園|植物園|圖書館|文學館|紀念館|紀念堂|(?:文化|藝術|購物|遊客)中心|歌劇院|音樂廳|忠烈祠|孔廟|文廟|城隍廟|媽祖廟|天后宮|神社|大社|神宮|寺|廟|宮|教堂|城|塔|台|橋|運河|海灘|浴場|大學|市政府|巨蛋|體育[館場]|遊樂園|纜車|摩天輪|溫泉|瀑布|農場|百貨|書店|飯店|酒店|民宿|旅館)$`);
+const common = kept((s: string) => ANY.test(s) || DISH.some(d => d.includes(s))), near = (a: string, b: string) => a === b || holds(a, b) || holds(b, a);
+interface Form { s: string; /** 前面拿掉的是哪個城市 */ at: string }
+/** 一個名字的幾種講法：原本的，前面的國家、城市一層一層拿掉的。英文擺在後面的是翻譯，不用看；「% Arabica 京都 東山」的英文才是店名。店名前面的城市常常是招牌（「杭州小籠湯包」），只拿掉要去的那幾個 */
+function forms(name: string, cities: string[], shop: boolean): Form[] {
+  const w = name.split(/\s+/), i = w.findIndex(x => wide(x)), zh = w.filter(x => wide(x)).join(''), f = flat(wide(zh) > 1 && w.slice(0, i).every(x => !/\p{L}/u.test(x) || COMMON.test(x)) ? zh : name);
+  const out: Form[] = [{ s: cut(f), at: '' }]; for (let n = 0; n < 3; n++) { const { s } = out[n], at = cities.find(c => s.startsWith(c)) ?? (shop ? '' : leadOf(s)), rest = at && s.slice(at.length).replace(/^[市縣都府道省]?立(?!法)|^[市縣都府省]/, ''); if (!rest || (rest.length < 2 && !common(rest))) break; out.push({ s: cut(rest), at }); }
+  return out;
 }
+const cut = kept((x: string) => { const y = calm(x).replace(/^jr(?=\p{Script=Han})/u, '').replace(/^(?:台灣)?(高鐵|台鐵|捷運|地鐵)(.{1,8})站$/, '$2$1站').replace(/(?:總店|本店|創始店|旗艦店|分店|門市|(?<=.{3})店)$/, ''); return y || x; });
+const towns = (cities: string[]) => cities.map(flat).map(c => leadOf(c) || c).filter(c => c.length > 1);
+/** 兩個名字是不是同一個：拿掉城市之後要一模一樣，差一個字就不算（「華山文創園區」「松山文創園區」）。講的是不同城市就是 null */
+function twin(a: string, b: string, cities: string[], shop: boolean): boolean | null {
+  const at = towns(cities), one = at.length === 1 ? at[0] : '', x = forms(a, at, shop), y = forms(b, at, shop); if (!x[0].s || !y[0].s) return false; if (x[0].s === y[0].s) return true;
+  if (x.some(p => y.some(q => p.s === q.s && (common(p.s) ? !!(p.at || one) && !!(q.at || one) && near(p.at || one, q.at || one) : !p.at || !q.at || near(p.at, q.at))))) return true;
+  const p = x.slice(1), q = y.slice(1); return p.length && q.length && !p.some(f => q.some(g => near(f.at, g.at))) ? null : false;
+}
+/** 名字裡只有它才有的部分：城市名、隔著空格的英文名、哪一家分店都拿掉。「台南 林百貨 Hayashi」→「林百貨」。剩下到處都有的就不拿：「宜蘭車站」不能變成「車站」 */
+export const own = (s: string, cities: string[] = []) => forms(s, towns(cities), true).filter((f, i) => !i || !common(f.s)).at(-1)!.s;
 /** 像店家、住宿的。編出來的幾乎都是這種，對的時候要嚴一點 */
 export const SHOP = /咖啡|茶|酒|食堂|餐廳|小館|冰室|書店|民宿|旅館|旅店|文旅|行館|甜點|麵包|[店屋坊舖鋪]$/;
 /** 名字看得出來賣什麼的，先看店家清單，不用去地圖排隊 */
@@ -42,15 +68,14 @@ export const spell = (w: string) => DISH.find(d => d.includes(w.toLowerCase())) 
 const words = new Intl.Segmenter('zh-Hant', { granularity: 'word' });
 /** 「太魯閣砂卡礑步道」前面多寫了地區，地圖上只有「砂卡礑步道」。剩下太短的、是店的不拆，「海風老宅咖啡館」拆出來的「老宅咖啡館」到處都對得上 */
 export function drop(name: string): string { const first = [...words.segment(name)][0]?.segment ?? '', rest = name.slice(first.length); return first.length > 1 && wide(rest) > 3 && !SHOP.test(rest) ? rest.trim() : ''; }
-/** 地圖上這個是不是他寫的那個：2 就是，1 應該是，0 不是。只有 2 才拿來改位置，「花園夜市停車場」證明得了有花園夜市，但不是花園夜市 */
+/** 地圖上這個是不是他寫的那個：2 就是，1 應該是，0 不是。只有 2 才拿來改位置，「花園夜市停車場」證明得了有花園夜市，但不是花園夜市；差一個字的也常常是另一個地方，「國立新美術館」跟「國立西洋美術館」有八成像 */
 export function match(name: string, spot: Pick<Spot, 'name' | 'also'>, cities: string[] = []): 0 | 1 | 2 {
-  const a = own(name, cities), least = wide(a) ? 0.5 : 0.6;
-  return Math.max(0, ...[spot.name, ...spot.also].map(x => own(x, cities)).filter(Boolean).map(b => { const n = same(a, b), mine = n / a.length, its = n / b.length; return a === b || (a.length > 2 && mine >= 0.8 && its >= 0.65) ? 2 : mine >= least && its >= 0.3 ? 1 : 0; })) as 0 | 1 | 2;
+  const shop = shopish(name), a = own(name, cities), whole = a === own(name), least = wide(a) ? 0.5 : 0.6; let out: 0 | 1 = 0;
+  for (const x of [spot.name, ...spot.also]) { const is = twin(name, x, cities, shop); if (is) return 2; if (is === null) continue; const b = own(x, whole ? [] : cities), n = same(a, b); if (n / a.length >= least && n / b.length >= 0.3) out = 1; }
+  return out;
 }
 /** 地名結尾的不是店：「神農街月光酒館」前面三個字是一條街 */
 const AREA = /(?:[街路巷寺宮廟橋城港站園場市閣塔山湖溪島灣前町區里村]|丁目|大學|通り|駅)$/;
-/** 同一個字的不同寫法，招牌上都有人用 */
-const SAME: Record<string, string> = { 魯: '滷', 担: '擔', 卷: '捲', 舂: '精', 荳: '豆', 粄: '粿', 羮: '羹', 蚝: '蚵', 菓: '果', 餻: '糕' }, even = (s: string) => s.replace(/[魯担卷舂荳粄羮蚝菓餻]/g, c => SAME[c]);
 /** 前面多寫了在哪條街、後面多寫了哪家分店：「國華街阿松割包」「度小月擔仔麵 中正旗艦店」。剩下兩個字的（一蘭）要後面真的像分店才拆 */
 export function core(name: string): string[] {
   const s = name.trim(), road = /^\S{1,4}?(?:老街|[街路]|夜市|市場|商圈|車站)(?:口|旁|邊|裡)?\s*(\S.{2,})$/.exec(s)?.[1], m = /^(\S.*?)\s+(\S{1,10}(?:[店館]|支店))$/.exec(s), head = m ? flat(m[1]) : '';
@@ -61,16 +86,18 @@ const latin = (s: string) => { const w = (s.normalize('NFKC').replace(/(?<=\b[A-
 const COMMON = /^(?:the|and|of|by|at|in|de|la|le|old|new|big|little|hotel|hostel|motel|inn|house|home|homestay|guesthouse|bnb|resort|stay|cafe|café|coffee|tea|bar|pub|bistro|restaurant|kitchen|food|bakery|dessert|shop|store|studio|book|books|space|taiwan|tainan|taipei|taichung|kaohsiung|hualien|tokyo|osaka|kyoto|japan)$/i;
 /** 店家清單上這一家是不是他寫的那家。清單一帶就十幾萬筆，像的一定找得到，所以比地圖嚴：2 是同一家，位置可以用；1 是同一家的別種叫法（「蜷尾家」「蜷尾家甘味處」），只知道真的有。差一個字的不算（「七星潭海風民宿」和「七星潭海灣民宿」是兩家） */
 export function listed(name: string, shop: Pick<Shop, 'name' | 'also' | 'kind' | 'often'>, cities: string[] = []): 0 | 1 | 2 {
-  const a = even(own(name, cities)), en = latin(name); if (en && [shop.name, ...shop.also].some(x => latin(x) === en)) return 2;
-  return Math.max(0, ...[shop.name, ...shop.also].flatMap(x => [x, x.replace(/[（(【[][^）)】\]]*[）)】\]]/g, '')]).map(x => even(own(x, cities))).filter(Boolean).map(b => {
-    if (a === b) return 2; const [s, l] = a.length < b.length ? [a, b] : [b, a], head = l.startsWith(s), n = same(a, b); if (s.length < 3 || n < s.length) return 0;
+  const a = own(name, cities), en = latin(name); if (en && [shop.name, ...shop.also].some(x => latin(x) === en)) return 2;
+  return Math.max(0, ...[...new Set([shop.name, ...shop.also].flatMap(x => [x, x.replace(/[（(【[][^）)】\]]*[）)】\]]/g, '')]))].filter(x => flat(x)).map(x => {
+    const is = twin(name, x, cities, true); if (is !== false) return is ? 2 : 0; const b = own(x, cities), [s, l] = a.length < b.length ? [a, b] : [b, a], head = l.startsWith(s), n = same(a, b); if (s.length < 3 || n < s.length) return 0;
     // 短的那個每個字都在長的裡面。差很多的，要開頭一樣、又不是地名（「道頓堀」在一百多家的店名裡）才算
     if (s.length / l.length >= 0.7 && (head || a.slice(0, 2) === b.slice(0, 2))) return 2; if (!/吃|甜|酒|買/.test(shop.kind) || AREA.test(s) || (shop.often ?? 0) > 8) return 0;
     return head || (s === a && s.length > 3 && a.slice(0, 2) === b.slice(0, 2)) ? 1 : 0;
   })) as 0 | 1 | 2;
 }
-/** 這段字有沒有提到它：開頭兩個字對得上，後面照順序有七成一樣就算 */
+/** 第幾館、第幾航廈 */
+const nth = (s: string) => s.replace(/[^一二三四五六七八九十\d]/g, '');
+/** 這段字有沒有提到它：開頭兩個字對得上，後面照順序有七成一樣就算。「第二航廈」不是在講「第一航廈」 */
 export function mentions(text: string, name: string): boolean {
-  const k = own(name); for (let i = text.indexOf(k.slice(0, 2)); i >= 0; i = text.indexOf(k.slice(0, 2), i + 1)) if (same(k, text.slice(i, i + k.length + 3)) >= k.length * 0.7) return true;
+  const t = calm(text), f = forms(name, [], true)[0].s, k = f.length > 1 ? f : flat(name), n = nth(k); for (let i = t.indexOf(k.slice(0, 2)); i >= 0; i = t.indexOf(k.slice(0, 2), i + 1)) { const s = t.slice(i, i + k.length + 3); if (same(k, s) >= k.length * 0.7 && same(n, nth(s)) === n.length) return true; }
   return false;
 }

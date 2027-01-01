@@ -3,6 +3,7 @@ import { jsonrepair } from 'jsonrepair';
 import { z } from 'zod';
 import { engine, type Spec } from '../shared/engine.ts';
 import { fit, toSchema } from '../shared/fit.ts';
+import { find, isDay, merge, seen as marks } from '../shared/merge.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
 import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
@@ -88,10 +89,14 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   };
   /** 寫一天：地點拿去地圖上對過，站跟站之間的步行、開車時間換成查到的，再檢核 */
   const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
-    const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), seen = await atlas.day(turn.trip!.days[n - 1], signal); if (seen.day) put({ set: 'day', n, value: seen.day });
-    record(); const fix = await timed(turn.trip!.days[n - 1], signal); if (fix) put({ set: 'day', n, value: fix.day });
+    const sorted = put(op); let n = Math.min(op.n, turn.trip!.days.length), old = turn.trip!.days[n - 1]; const seen = await atlas.day(old, signal); n = back(n, old, seen.day);
+    record(); old = turn.trip!.days[n - 1]; const fix = old && (await timed(old, signal)); if (old) n = back(n, old, fix?.day); if (!n) return settle(sorted, [op]);
     const wish = turn.wishes(n).filter(s => !told.has(s)); wish.forEach(s => told.add(s)); // 他講的條件，這一天哪裡沒照做。同一句只講一次
     return { ...(await unsure(n, seen.lost)), ...(fix?.notes.length && { ROUTE: fix.notes }), ...(wish.length && { CONDITION: wish }), ...settle(sorted, [op]) };
+  };
+  /** 查到的寫回去。一次叫兩個工具，等的時候另一個可能插了一天、拿掉一天，所以先找它現在是第幾天，只換查到的那幾格。回它現在是第幾天，不在了是 0 */
+  const back = (n: number, old: Day, now?: Day | null): number => {
+    const was = marks(old, now ?? old), days = turn.trip!.days, i = find(days, n - 1, was); if (!isDay(days[i], was)) return 0; if (now) put({ set: 'day', n: i + 1, value: merge(days[i], now, was) }); return i + 1;
   };
   const put = (...raw: Op[]) => {
     let sorted = false;

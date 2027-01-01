@@ -22,6 +22,8 @@ const M = 111_320;
 export const meters = (a: Pt, b: Pt) => Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180)) * M;
 /** 寫的位置在那個地方的範圍裡（外面多留三百公尺）就算對。公園、老街、湖這種大地方才不會被搬到正中央；一條路在地圖上切成好幾段，留到一公里 */
 export const inside = (p: Pt, { box, lat, lng, road }: Spot) => { const [s, n, w, e] = box ?? [lat, lat, lng, lng], out = road ? 0.01 : 0.003; return p.lat > s - out && p.lat < n + out && p.lng > w - out && p.lng < e + out; };
+/** 借了旁邊那個地方的名字：站牌、停車場、租腳踏車的。腳踏車站也叫「國立臺灣美術館」，寫著 24 小時 */
+export const BORROWED = /^(?:bus_stop|platform|stop_position|subway_entrance|bicycle_(?:rental|parking)|motorcycle_parking|parking(?:_\w+)?|toilets|taxi|charging_station|car_rental|atm|vending_machine|board)$/;
 /** 街、山、海邊、公園，本來就沒有幾點關。公車站、山洞、溫泉不算 */
 const OPEN = /^(?:highway\/(?:pedestrian|living_street|residential|unclassified|service|primary|secondary|tertiary|trunk|road|footway|path|track|steps|cycleway)|natural\/(?!cave|hot_spring)\w+|waterway\/\w+|place\/(?!house)\w+|boundary\/\w+|bridge\/\w+|leisure\/(?:park|nature_reserve|playground)|tourism\/(?:viewpoint|artwork)|man_made\/(?:bridge|pier|breakwater))$/;
 /** 地圖上寫的輪椅、素食。「專用」也是進得去；全素的店，吃蛋奶素的也能吃。沒寫、寫別的就當不知道 */
@@ -43,7 +45,7 @@ export async function locate(raw: string, signal?: AbortSignal, near?: Pt, later
     const out = ((await r.json()) as any[]).map((p): Spot => ({
       name: p.name || String(p.display_name).split(',')[0], address: p.display_name, lat: +(+p.lat).toFixed(5), lng: +(+p.lon).toFixed(5), type: p.type,
       ...(p.extratags?.opening_hours ? { hours: String(p.extratags.opening_hours) } : OPEN.test(`${p.category}/${p.type}`) && { free: true as const }), ...(/^(?:node|way|relation)$/.test(p.osm_type) && Number.isInteger(p.osm_id) && { ref: `${p.osm_type}/${p.osm_id}` }),
-      also: [...new Set(Object.values(p.namedetails ?? {}).map(String))], ...(p.boundingbox?.length === 4 && { box: p.boundingbox.map(Number) }), ...(p.category === 'highway' && { road: true as const }), ...(/^(?:place|boundary)$/.test(p.category) && { area: true as const }), ...access(p.extratags ?? undefined),
+      also: [...new Set(Object.values(p.namedetails ?? {}).flatMap(x => String(x).split(/\s*[;；]\s*/)).filter(Boolean))], ...(p.boundingbox?.length === 4 && { box: p.boundingbox.map(Number) }), ...(p.category === 'highway' && { road: true as const }), ...(/^(?:place|boundary)$/.test(p.category) && { area: true as const }), ...access(p.extratags ?? undefined),
     }));
     if (cache.size > 2000) cache.clear();
     cache.set(key, out);

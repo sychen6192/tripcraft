@@ -4,18 +4,16 @@ import { moon } from '../shared/feasts.ts';
 import { engine } from '../shared/engine.ts';
 import { shutOn } from '../shared/proof.ts';
 import { count, trad } from '../shared/words.ts';
-import { toFind } from './names.ts';
+import { kanji, toFind } from './names.ts';
 import type { Hit } from './search.ts';
 
 /** 從哪天到哪天（to 是空的：沒寫到什麼時候）、哪一頁寫的、怎麼寫的 */
 export type Closed = [from: string, to: string, url: string, said: string];
 
 // —— 字 ——
-/** 日本的漢字。「金沢21世紀美術館」就是「金澤21世紀美術館」 */
-const KANJI = new Map([...'沢澤戸戶広廣国國県縣浜濱辺邊桜櫻竜龍滝瀧関關駅驛条條伝傳楽樂栄榮静靜学學会會宝寶鉄鐵図圖庁廳湾灣歩步円圓万萬対對当當体體旧舊帰歸斎齋浅淺塩鹽稲稻芸藝豊豐黒黑横橫発發変變観觀覧覽総總郷鄉'].map((c, i, a) => [c, a[i + 1]] as const).filter((_, i) => i % 2 === 0));
 /** 報紙寫的「二〇二七年三月一日」 */
 const HAN = /(二[〇零][〇零一二三四五六七八九]{2})年(?:([一二三四五六七八九十]{1,2})月(?:([一二三四五六七八九十]{1,3})日)?)?/g, COUNT = '零一二三四五六七八九十';
-const norm = (s: string) => [...trad(s).normalize('NFKC').replace(/臺/g, '台').replace(/〜/g, '~')].map(c => KANJI.get(c) ?? c).join('').replace(/\((\d{2,4})\)\s*年/g, '$1年').replace(HAN, (_, y: string, m?: string, d?: string) => `${[...y].map(c => Math.max(0, COUNT.indexOf(c))).join('')}年${m ? `${count(m)}月` : ''}${d ? `${count(d)}日` : ''}`);
+const norm = (s: string) => kanji(trad(s).normalize('NFKC').replace(/臺/g, '台').replace(/〜/g, '~')).replace(/\((\d{2,4})\)\s*年/g, '$1年').replace(HAN, (_, y: string, m?: string, d?: string) => `${[...y].map(c => Math.max(0, COUNT.indexOf(c))).join('')}年${m ? `${count(m)}月` : ''}${d ? `${count(d)}日` : ''}`);
 const two = (n: number) => String(n).padStart(2, '0');
 
 // —— 日子 ——

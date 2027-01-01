@@ -52,6 +52,7 @@ test('有誰不吃什麼、走不動，講的是裡面的一個人，不是一�
   ] as [string, Heard][]) { const { where, days, ...got } = h(s); assert.equal(days, 3, s); assert.ok(where, s); assert.deepEqual(got, want, s); }
 });
 test('不想去的是要避開，不是愛那一種', () => {
+  for (const x of ['夜市不去也可以', '不去夜市也可以']) assert.deepEqual(h('台南三天，' + x), { where: '台南', days: 3 }, x);
   assert.deepEqual(h('花蓮四天，不想去夜市'), { where: '花蓮', days: 4, care: ['不去夜市'] }); assert.deepEqual(h('東京五天，不要去迪士尼，想去晴空塔').care, ['不去迪士尼']); assert.deepEqual(h('不想去夜市'), { care: ['不去夜市'] });
   for (const s of ['台南三天，不想逛街', '沖繩四天，不愛購物', '不喜歡爬山，花蓮兩天', '台南三天，不要夜市']) assert.equal(h(s).like, undefined, s); assert.deepEqual(h('花蓮三天不要爬山，想看海').like, ['海邊']);
 });

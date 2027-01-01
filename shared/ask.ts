@@ -264,7 +264,7 @@ export function hear(text: string, today: string): Heard {
   for (const [k, r] of rides) if (!h.ride && take(r)) h.ride = k;
 
   // 「不想去夜市」是要避開，不是愛吃小吃
-  const shun = shuns(whole), glad = unwish(whole.replace(SHUN, ',').replace(DULL, ',')), care = uniq([...needs(whole).yes, ...shun]), like = LIKES.filter(([, r]) => r.test(glad)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' '); for (const x of shun) s = s.replace(x.slice(2), ',');
+  const shun = shuns(whole), glad = unwish(whole.replace(DULL, ',').replace(SHUN, ',')), care = uniq([...needs(whole).yes, ...shun]), like = LIKES.filter(([, r]) => r.test(glad)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' '); for (const x of shun) s = s.replace(x.slice(2), ',');
 
   // 去哪：先看「去…玩」，再看每一句開頭那個詞；都不像地名，但還有認不得的字，就當他講過了
   const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走[走春]|散[散步心]|放[鬆空]|逛|[度渡]假|騎|泡|賞|看|吃|喝|拍照|過[年夜節]|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕|嗎|吧|呢|可以|好嗎|好不好|行嗎|安?排|規[劃畫]|大概|大約)', name = `((?!去|不(?!丹)|別|沒|你|您|能(?!登)|謝|行程|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;

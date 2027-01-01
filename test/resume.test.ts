@@ -5,7 +5,7 @@ import { bare } from '../shared/brief.ts';
 import { told } from '../shared/chat.ts';
 import { settle } from '../shared/ask.ts';
 import { buildTurn } from '../shared/prompt.ts';
-import { applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, Turn, wants, type Op, type Trip } from '../shared/trip.ts';
+import { applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, Turn, wants, wrote, type Op, type Trip } from '../shared/trip.ts';
 import { retitle } from '../shared/words.ts';
 import { engine } from '../shared/engine.ts';
 import { sample } from './mock-llm.ts';
@@ -60,6 +60,8 @@ test('一輪動了哪幾天：號碼會跟著動，連拿三次第 2 天是拿�
   const say = (had: number, ...log: string[]) => told(notes(log, had));
   assert.equal(say(5, '拿掉第 2 天', '拿掉第 2 天', '拿掉第 2 天'), '拿掉第 2 到 4 天'); assert.equal(say(5, '拿掉第 2 天', '拿掉第 4 天'), '拿掉第 2 天、第 5 天'); assert.equal(say(3, '新增第 2 天', '新增第 2 天'), '加了第 2 天、第 3 天'); assert.equal(say(3, '第 4 天'), '加了第 4 天'); assert.equal(say(3, '第 4 天', '第 4 天'), '加了第 4 天', '同一天寫兩次');
   assert.equal(say(3, '第 1 天', '第 1 天', '預算', '預算'), '改了第 1 天、預算'); assert.equal(say(4, '第 3 天', '拿掉第 1 天'), '拿掉第 1 天，改了第 2 天', '改的是現在的第 2 天'); assert.equal(say(3, '新增第 2 天', '拿掉第 2 天'), '', '加了又拿掉，等於沒動'); assert.equal(say(3, '第 2 天', '拿掉第 2 天'), '拿掉第 2 天');
+  // 寫過的那幾天現在是第幾天：寫完才要拿去對地圖，這時候號碼可能都動過了
+  assert.deepEqual([wrote(['第 4 天', '拿掉第 2 天'], 4), wrote(['第 3 天', '新增第 2 天'], 4), wrote(['第 2 天', '拿掉第 2 天'], 4), wrote(['第 5 天', '預算', '第 1 天'], 4), wrote(['第 3 天', '全新行程', '第 1 天', '第 2 天'], 3)], [[3], [2, 4], [], [1, 5], [1, 2]]);
   const t = new Turn(half(5, 5)); t.apply({ set: 'dayCount', value: 3 }); assert.equal(told(t.did), '拿掉第 4 天、第 5 天'); t.apply({ remove: 'day', n: 1 }); assert.equal(told(t.did), '拿掉第 1 天、第 4 天、第 5 天');
 });
 test('接著排的那一輪：沒寫滿要催；總共幾天沒人知道，先問清楚才寫；只是改別的，不催', () => {

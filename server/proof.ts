@@ -3,15 +3,17 @@
 import { engine } from '../shared/engine.ts';
 import type { Proof, Row } from '../shared/proof.ts';
 import { flat, listed, match, mentions, toFind } from './names.ts';
-import { inside, meters, proofOf, type Pt, type Spot } from './places.ts';
+import { BORROWED, inside, meters, proofOf, type Pt, type Spot } from './places.ts';
 import type { Hit } from './search.ts';
 
+/** 有門的。同一個名字在地圖上常常有兩個：「國立故宮博物院南部院區」的園區是 24 小時，博物館不是，有館就只看館 */
+const INDOOR = /^(?:museum|gallery|arts_centre|theatre|library|aquarium|zoo|theme_park|place_of_worship|castle|restaurant|cafe|attraction)$/;
 /** 查過的這幾個裡面，哪一個就是它。sure 是位置對過了，只看旁邊的；不確定位置的，附近要只有一個地方叫這個名字才算，連鎖店每一家的時間不一樣 */
 export function proofIn(name: string, spots: Spot[], at: Pt | undefined, sure: boolean, cities: string[] = []): Proof | undefined {
   const [x, two] = toFind(name); if (!x || two || !at) return;
-  const all = spots.filter(s => s.ref && (match(x, s, cities) === 2 || listed(x, { ...s, kind: '' }, cities) === 2)).sort((a, b) => meters(at, a) - meters(at, b)), by = all.filter(s => inside(at, s) || meters(at, s) < 300);
+  const all = spots.filter(s => s.ref && !BORROWED.test(s.type) && (match(x, s, cities) === 2 || listed(x, { ...s, kind: '' }, cities) === 2)).sort((a, b) => meters(at, a) - meters(at, b)), by = all.filter(s => inside(at, s) || meters(at, s) < 300);
   if (!by.length && !sure) { const near = all.filter(s => meters(at, s) < 6000); if (near.every(s => meters(s, near[0]) < 300)) by.push(...near); }
-  const list = by.map(s => proofOf(s)!); return list.find(p => p.hours) ?? list.find(p => p.free) ?? list[0];
+  const real = by.filter(s => INDOOR.test(s.type)), list = (real.length ? real : by).map(s => proofOf(s)!); return list.find(p => p.hours) ?? list.find(p => p.free) ?? list[0];
 }
 
 const ZH = ['[日天]', '一', '二', '三', '四', '五', '六'], JP = '日月火水木金土', EN = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], DAY = '(?:[週周]|星期|禮拜)[一二三四五六日天、,，和及與]*', GAP = '[^。.;；|\\d]{0,8}';

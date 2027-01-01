@@ -12,7 +12,7 @@ import { canSearch, config } from './config.ts';
 import type { Kind } from './kinds.ts';
 import { core, dishes, drop, flat, kindOf, label, listed, match, mentions, own, SHOP, shopish, spell, toFind } from './names.ts';
 import { same } from '../shared/words.ts';
-import { inside, locate, meters, type Pt, type Spot } from './places.ts';
+import { BORROWED, inside, locate, meters, type Pt, type Spot } from './places.ts';
 import { backed, proofIn } from './proof.ts';
 import { webSearch, type Hit } from './search.ts';
 import { around as nearby, findShop, ready, shopsOn, type Shop } from './shops.ts';
@@ -24,7 +24,7 @@ const apart = (list: (Pt | undefined)[]) => list.reduce<Pt[]>((a, p) => (p && a.
 /** 同一帶。跟 places.ts 找附近的範圍一樣大 */
 const close = (a: Pt, b: Pt) => Math.abs(a.lat - b.lat) < 0.35 && Math.abs(a.lng - b.lng) < 0.35;
 /** 地圖上的這幾種，多半是借用旁邊那個地方的名字 */
-const SIDE = /^(?:restaurant|cafe|fast_food|food_court|bar|pub|bus_stop|bus_station|station|stop|halt|stop_position|platform|subway_entrance|parking|parking_entrance|toilets|bank|pharmacy|hotel|hostel|guest_house|motel|convenience|supermarket)$/;
+const SIDE = /^(?:restaurant|cafe|fast_food|food_court|bar|pub|bus_station|station|stop|halt|bank|pharmacy|hotel|hostel|guest_house|motel|convenience|supermarket)$/;
 /** 在台灣。這裡的中文名就是本名，問來的正式名稱要跟原本的像，不能換成另一家 */
 const home = (p?: Pt) => !!p && p.lat > 21.8 && p.lat < 26.5 && p.lng > 118.1 && p.lng < 122.2;
 const LAND = '(日本|南?韓國?|泰國|越南|[台臺]灣|中國|新加坡|馬來西亞|印尼|菲律賓|柬埔寨|土耳其|法國|英國|德國|義大利|西班牙|葡萄牙|瑞士|奧地利|捷克|匈牙利|荷蘭|希臘|美國|加拿大|澳洲|紐西蘭)', LED = new RegExp(`^${LAND}(?=.{2})`);
@@ -67,7 +67,7 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
   const note = (list: Spot[]) => void spots.push(...list), learn = (hits: Hit[]) => { pages.push(...hits); pages.splice(0, pages.length - 80); read = (read + '\n' + hits.map(h => flat(h.title + ' ' + h.snippet)).join('\n')).slice(-60_000); };
 
   /** 景點的名字常常也是旁邊的車站、餐廳的名字：首爾的「景福宮」有宮、有站、還有一家餐廳。寫的不是店、不是站，就先看別種的 */
-  const main = <T extends Spot>(name: string, h: { s: T; how: number }[]) => { const a = /站$/.test(name) || shopish(name) ? [] : h.filter(x => !SIDE.test(x.s.type)); return a.some(x => x.how === 2) ? a : h; };
+  const main = <T extends Spot>(name: string, h: { s: T; how: number }[]) => { const a = /站$/.test(name) || shopish(name) ? [] : h.filter(x => !SIDE.test(x.s.type) && !BORROWED.test(x.s.type)); return a.some(x => x.how === 2) ? a : h; };
   /** 對上的裡面挑一個來改位置。就在寫的位置上、同名的有好幾個、寫了哪家分店卻對不上的，都不動它 */
   const pick = <T extends Spot>(name: string, all: { s: T; how: number }[], p?: Pt): { at?: T } => {
     const h = main(name, all), exact = h.filter(x => x.how === 2); if (exact.length) only.set(name, exact.every(x => off(x.s, exact[0].s) < 0.012) ? exact[0].s : undefined); if (!p) return { at: exact[0]?.s }; const shop = /[（(\s]([^（(）)\s]{2,8}[店館])[）)]?$/.exec(name)?.[1], same = h.filter(x => x.how === 2 && (!shop || [x.s.name, x.s.address, ...x.s.also].some(y => flat(y).includes(flat(shop).slice(0, 2)))));
@@ -120,7 +120,7 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
   /** 一個城市熱鬧的那一帶在哪。常去的查表，沒列到的問地圖：同名的很多，講了國家就加上去，沒講就先看台灣的。國家太大，沒有 */
   async function cityAt(c: string, signal?: AbortSignal): Promise<Pt | undefined> {
     const had = town(c); if (had !== undefined || down || !config.nominatim) return had ?? undefined;
-    const land = new RegExp(LAND).exec(turn.trip?.destination ?? '')?.[1] ?? '', list = (await find(`${land} ${c}`.trim(), signal)).filter(s => match(c, s) === 2 || match(c, s, ['市', '縣', '鄉', '鎮', '區', '村']) === 2); return list.find(s => s.area && home(s)) ?? list.find(s => s.area) ?? list[0] ?? spotsIn(c).map(town).find(Boolean) ?? undefined;
+    const land = new RegExp(LAND).exec(turn.trip?.destination ?? '')?.[1] ?? '', list = (await find(`${land} ${c}`.trim(), signal)).filter(s => [s.name, ...s.also].some(x => [flat(x), flat(x).replace(/[市縣鄉鎮區村町]$/, '')].includes(flat(c)))); return list.find(s => s.area && home(s)) ?? list.find(s => s.area) ?? list[0] ?? spotsIn(c).map(town).find(Boolean) ?? undefined;
   }
   /** 要去的那個城市在哪。q 裡有講到哪一個就是那一個 */
   const center = async (q = '', signal?: AbortSignal): Promise<Pt | undefined> => { const all = citiesOf(turn.trip), c = all.find(x => q.includes(x)) ?? all[0] ?? spotsIn(q).find(town); return c ? cityAt(c, signal).catch(() => undefined) : undefined; };

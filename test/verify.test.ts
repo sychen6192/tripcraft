@@ -7,6 +7,7 @@ import { mockLLM, type Step } from './mock-llm.ts';
 const MAP: Record<string, { at: [number, number]; box?: number[]; also?: Record<string, string>; type?: string; road?: boolean; /** 城市、一區 */ area?: true; /** 只有在那附近找才有 */ near?: true; /** 查這些字的時候，不是它也回它 */ hears?: string }> = {
   赤崁樓: { at: [22.9975, 120.2025] }, 臺南孔子廟: { at: [22.9905, 120.2042] }, 花園夜市: { at: [23.0112, 120.2005] }, 花園夜市停車場: { at: [23.0109, 120.1991] }, 神農街: { at: [22.9977, 120.1962] }, 林百貨: { at: [22.9917, 120.2024], also: { 'name:en': 'Hayashi Department Store' } },
   墾丁國家公園: { at: [21.98, 120.79], box: [21.88, 22.08, 120.68, 120.9] }, 度小月: { at: [22.9925, 120.2032] }, 台南大飯店: { at: [22.9956, 120.2065], type: 'hotel' }, 'Tour Eiffel': { at: [48.8583, 2.2945], also: { 'name:zh': '埃菲尔铁塔' } }, 'Siam Paragon': { at: [13.7468, 100.535] }, 國際通: { at: [26.2168, 127.6918], road: true }, 砂卡礑步道: { at: [24.1612, 121.6126] }, 臥佛寺: { at: [13.7465, 100.493] }, 해운대고양이골목길벽화마을: { at: [35.161, 129.162] }, 해운대해수욕장해변: { at: [35.1587, 129.1604] },
+  松山文創園區: { at: [25.0438, 121.5606] }, 華山1914文化創意產業園區: { at: [25.044, 121.5294], hears: '華山文創園區' },
   // 同名的：井號後面只是用來分
   '中山公園#台北': { at: [25.0386, 121.56] }, '中山公園#台中': { at: [24.1447, 120.6848] }, 台中車站: { at: [24.1372, 120.6869] }, '春水堂#台北': { at: [25.04, 121.56] }, 鹿港天后宮: { at: [24.0567, 120.4328] }, '天后宮#1': { at: [23.9, 120.58] }, '天后宮#2': { at: [24.2, 120.5] }, '鼎泰豐#信義店': { at: [25.0334, 121.5301] },
   // 真的地圖就是這樣回的：「花蓮 七星潭」找不到；圖書館和博物館在隔壁，名字有六成像；沒有「赤崁蔬食」就拿別家蔬食來回
@@ -41,8 +42,17 @@ test('拿去查的只有名字：動作、說明、括號都拿掉；不是地�
 });
 test('是不是同一個地方：少一個字、多個城市名、簡體都算；只有真的一樣才拿來改位置', async () => {
   const { match } = await import('../server/names.ts'), m = (a: string, b: string, also: string[] = []) => match(a, { name: b, also }, ['台南']);
-  assert.equal(m('赤崁樓', '赤嵌樓'), 1); assert.equal(m('赤崁樓', '赤崁樓'), 2); assert.equal(m('台南 林百貨', '林百貨'), 2); assert.equal(m('林百貨 Hayashi', '林百貨'), 2); assert.equal(m('伏見稻荷大社', '伏見稲荷大社'), 2); assert.equal(m('艾菲爾鐵塔', 'Tour Eiffel', ['埃菲尔铁塔']), 2);
+  assert.equal(m('赤崁樓', '赤嵌樓'), 2); assert.equal(m('赤崁樓', '赤崁樓'), 2); assert.equal(m('台南 林百貨', '林百貨'), 2); assert.equal(m('林百貨 Hayashi', '林百貨'), 2); assert.equal(m('伏見稻荷大社', '伏見稲荷大社'), 2); assert.equal(m('艾菲爾鐵塔', 'Tour Eiffel', ['埃菲尔铁塔']), 2);
   assert.equal(m('花園夜市', '花園夜市停車場'), 1); assert.equal(m('文章牛肉湯安平總店', '文章牛肉湯'), 1); assert.equal(m('台北101', '台北市'), 0); assert.equal(m('海風咖啡館', '海安路'), 0); assert.equal(m('林百貨', '林森路百貨公司地下停車場'), 0);
+});
+test('差一個字的常常是另一個地方，位置、幾點開都不能拿來用；同一個地方的不同寫法才算', async () => {
+  const { match, mentions, flat } = await import('../server/names.ts'), m = (a: string, b: string, cities: string) => match(a, { name: b, also: [] }, cities.split('、'));
+  for (const [a, b, c] of [['華山文創園區', '松山文創園區', '台北'], ['國立新美術館', '國立西洋美術館', '東京'], ['東大門市場', '南大門市場', '首爾'], ['宜蘭車站', '台北車站', '台北、宜蘭'], ['京都水族館', '大阪水族館', '大阪、京都'], ['大阪城', '京都城', '大阪、京都'], ['台北市立美術館', '新北市立美術館', '台北、新北'], ['中正紀念堂', '中山紀念堂', '台北'], ['桃園國際機場第一航廈', '桃園國際機場第二航廈', '台北'], ['台南市美術館一館', '台南市美術館2館', '台南'], ['象山步道', '虎山步道', '台北'], ['高鐵台南站', '高鐵台中站', '台南、台中'], ['高鐵台南站', '台南車站', '台南'], ['新左營車站', '左營車站', '高雄'], ['中央博物館', '佛教中央博物館', '首爾'],
+    ['國立台灣博物館', '國立台灣歷史博物館', '台北'], ['東京車站', '東京車站畫廊', '東京'], ['太魯閣國家公園', '太魯閣國家公園管理處', '花蓮'], ['台南火車站', '台中火車站', '台南'], ['嘉義市立美術館', '嘉義市立美術館(蘭井街)', '嘉義'], ['% Arabica 京都 東山', '東山', '京都'], ['台中港', 'MITSUI OUTLET PARK 台中港', '台中']]) assert.notEqual(m(a, b, c), 2, `${a}≠${b}`);
+  for (const [a, b, c] of [['華山文創園區', '華山1914文化創意產業園區', '台北'], ['國立新美術館', '国立新美術館', '東京'], ['台南市美術館一館', '臺南市美術館1館', '台南'], ['台南車站', '臺南火車站', '台南'], ['東京車站', '東京駅', '東京'], ['台南高鐵站', '高鐵臺南站', '台南'], ['國家歌劇院', '臺中國家歌劇院', '台中、南投'], ['京都清水寺', '清水寺', '大阪、京都'], ['士林夜市', '士林觀光夜市', '台北'], ['哲學之道', '哲学の道', '京都'], ['中央博物館', '韓國國立中央博物館', '首爾'], ['台南孔廟', '臺南孔子廟', '台南'], ['高雄市立美術館', '高雄市美術館', '高雄、屏東'], ['故宮博物院', '國立故宮博物院', '台北'], ['濱離宮恩賜庭園', '浜離宮恩賜庭園', '東京'], ['嵐山', '岚山', '京都']]) assert.equal(m(a, b, c), 2, `${a}＝${b}`);
+  assert.equal(m('宜蘭車站', '宜蘭', '宜蘭'), 1, '地圖上的車站常常只寫「宜蘭」'); assert.equal(mentions(flat('桃園機場第二航廈整修'), '桃園機場第一航廈'), false); assert.equal(mentions(flat('國立西洋美術館 營業時間'), '國立新美術館'), false); assert.equal(mentions(flat('華山1914文化創意產業園區｜逛展'), '華山文創園區'), true);
+  // 先查到的松山，不能拿來當華山
+  const r = await look([at('松山文創園區'), at('華山文創園區')], { trip: base({ destination: '台北' }) }); assert.deepEqual(r.slots.map(s => s.lng), [121.5606, 121.5294]); assert.deepEqual(r.lost, []); assert.equal((await look([at('松山文創園區', 25.0438, 121.5606), at('華山文創園區', 25.0478, 121.528)], { trip: base({ destination: '台北' }) })).slots[1].lng, 121.5294);
 });
 test('位置差太多就換成地圖上的；在範圍裡的大地方、差一點點的不動；沒寫的補上', async () => {
   let r = await look([at('赤崁樓', 22.9977, 120.2028), at('林百貨', 22.97, 120.24), at('神農街')]); assert.deepEqual(r.slots.map(s => [s.lat, s.lng]), [[22.9977, 120.2028], [22.9917, 120.2024], [22.9977, 120.1962]]); assert.deepEqual(r.lost, []); assert.equal(asked.map[0].searchParams.get('bounded'), '1'); assert.equal(asked.map[0].searchParams.get('q'), '赤崁樓');
@@ -113,9 +123,9 @@ test('地點查詢整批失敗兩次，就叫模型往下寫，不要一查再�
 });
 
 const user = (text: string) => ({ id: 'u', role: 'user' as const, parts: [{ type: 'text' as const, text }] });
-async function run(script: Step[], text = '台南一天，直接排', mode?: 'text') {
-  const { runAgent } = await import('../server/agent.ts'), { getModel } = await import('../server/model.ts'); llm.script = script; llm.seen.length = 0; const chunks: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user(text)], trip: null, ...(mode && { mode }) }) as unknown as AsyncIterable<any>) chunks.push(c);
-  const ops = chunks.filter(c => c.type === 'data-op').map(c => c.data); return { ops, trip: ops.reduce<Trip | null>((t, o) => applyOp(t, o)?.trip ?? t, null)!, doubt: chunks.find(c => c.type === 'data-doubt')?.data };
+async function run(script: Step[], text = '台南一天，直接排', mode?: 'text', trip: Trip | null = null) {
+  const { runAgent } = await import('../server/agent.ts'), { getModel } = await import('../server/model.ts'); llm.script = script; llm.seen.length = 0; const chunks: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user(text)], trip, ...(mode && { mode }) }) as unknown as AsyncIterable<any>) chunks.push(c);
+  const ops = chunks.filter(c => c.type === 'data-op').map(c => c.data); return { ops, trip: ops.reduce<Trip | null>((t, o) => applyOp(t, o)?.trip ?? t, trip)!, doubt: chunks.find(c => c.type === 'data-doubt')?.data };
 }
 const slot = (name: string, time: string, lat = 22.97, lng = 120.22) => ({ name, time, lat, lng, period: 'morning', openingHours: '全天開放', closedDays: '無休' });
 test('用工具寫：當場告訴模型哪個查不到，它換掉就沒事；同一天不會一直唸', async () => {
@@ -131,6 +141,14 @@ test('寫一天就記一次查不到的，中途按停止才不會漏掉；整�
   let r = await run([{ calls: [{ name: 'set_trip', args: { ...head, dayCount: 2 } }] }, { calls: [{ name: 'set_day', args: { n: 1, day: { slots } } }] }, { calls: [{ name: 'set_day', args: { n: 2, day: { slots: two } } }] }, { text: '排好了。' }], '曼谷兩天，直接排'); assert.deepEqual(steps(r), [1, both, 2, ['月光下的老宅咖啡']]); assert.deepEqual(r.doubt, ['月光下的老宅咖啡']);
   assert.equal(llm.seen.filter(b => /在地圖上登記的名字/.test(JSON.stringify(b.messages))).length, 1, '整份只問一次');
   r = await run([{ text: `排好了。\n<trip-ops>\n${[...Object.entries(head).map(([set, value]) => ({ set, value })), { set: 'day', n: 1, value: { slots } }, { set: 'day', n: 2, value: { slots: two } }].map(o => JSON.stringify(o)).join('\n')}\n</trip-ops>` }], '曼谷兩天，直接排', 'text'); assert.deepEqual(steps(r), [1, 2, both, ['月光下的老宅咖啡']]); assert.deepEqual(r.trip.doubt, ['月光下的老宅咖啡']);
+});
+test('一次叫兩個工具：查地圖的時候另一個拿掉一天、插了一天，查到的要寫回對的那一天；文字模式改完又拿掉別天，改的那天照樣要對', async () => {
+  const day = (name: string, lat = 22.97, lng = 120.22) => ({ slots: [slot(name, '10:00–11:00', lat, lng)] }), trip = base({ title: '台南 4 天 3 夜', goal: 4, days: [day('神農街', 22.9977, 120.1962), day('臺南孔子廟', 22.9905, 120.2042), day('花園夜市', 23.0112, 120.2005), day('赤崁樓', 22.9975, 120.2025)] }), names = (t: Trip) => t.days.map(d => `${d.slots[0].name}@${d.slots[0].lat}`).join(), set = (n: number, name: string) => ({ name: 'set_day', args: { n, day: day(name) } }), end = Array<Step>(4).fill({ text: '改好了。' });
+  const A = '神農街@22.9977', B = '臺南孔子廟@22.9905', C = '花園夜市@23.0112', D = '赤崁樓@22.9975', X = '林百貨@22.9917', Y = '台中車站@24.1372', go = async (...calls: { name: string; args: object }[]) => names((await run([{ calls }, ...end], '改一下', undefined, structuredClone(trip))).trip);
+  assert.equal(await go(set(4, '林百貨'), { name: 'remove_day', args: { n: 2 } }), [A, C, X].join(), '不會變成兩天'); assert.equal(await go(set(3, '林百貨'), { name: 'remove_day', args: { n: 2 } }), [A, X, D].join(), '後面那天不會被蓋掉'); assert.equal(await go(set(2, '林百貨'), { name: 'remove_day', args: { n: 2 } }), [A, C, D].join(), '拿掉的那天不會又跑回來');
+  assert.equal(await go(set(3, '林百貨'), { name: 'insert_day', args: { n: 1, day: day('台中車站', 24.1372, 120.6869) } }), [Y, A, B, X, D].join()); assert.equal(await go(set(2, '林百貨'), set(2, '台中車站')), [A, Y, C, D].join(), '同一天寫兩次，後面那次算數，位置不能是前面那次的');
+  const text = async (...ops: object[]) => names((await run([{ text: `改好了。\n<trip-ops>\n${ops.map(o => JSON.stringify(o)).join('\n')}\n</trip-ops>` }, ...end], '改一下', 'text', structuredClone(trip))).trip), put = (n: number) => ({ set: 'day', n, value: day('林百貨') });
+  assert.equal(await text(put(4), { remove: 'day', n: 2 }), [A, C, X].join()); assert.equal(await text(put(3), { insert: 'day', n: 2, value: day('台中車站', 24.1372, 120.6869) }), [A, Y, B, X, D].join());
 });
 test('模型不能自己把查不到的記號拿掉', () => {
   const t = new Turn(base({ days: [{ slots: [at('甲', 1, 1)] }], doubt: ['甲'] })); t.apply(t.guard({ set: 'doubt', value: [] })); assert.deepEqual(t.trip!.doubt, ['甲']);

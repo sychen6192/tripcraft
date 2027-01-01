@@ -121,14 +121,19 @@ const missing = (t: Trip): string[] => SECTIONS.filter(k => k !== 'disclaimer' &
 export const wants = (t: Trip) => { const n = due(t), a = missing(t); return n ? `還有 ${n} 天沒排` : t.goal && a.length ? `${a.map(k => LABEL[k]).join('、')}還沒寫` : '還沒排完'; };
 /** 整趟一起排的那一輪排到哪了，chat.ts 的 told 換成人話。total 是總共幾天，不知道就是 0；cut 是中途停的，每天都有了，後面的可能還沒寫 */
 export const reach = (t: Trip, total: number, cut = false) => { const have = t.days.length; return total > have || !have || (cut && (!total || missing(t).length)) ? `排到第 ${have} 天` + (total ? `（總共 ${Math.max(total, have)} 天）` : '') : `完整行程（${have} 天、${t.days.reduce((a, d) => a + d.slots.length, 0)} 站）`; };
-/** 改行程的那一輪動了什麼。log 是照順序記下來的每一個修改，had 是原本有幾天。拿掉一天、插進一天，後面的號碼都會動，所以從頭走一遍：
- *  拿掉的寫原本的號碼（連拿三次第 2 天，拿掉的是第 2 到 4 天），加的、改的寫現在的號碼 */
-export function notes(log: Iterable<string>, had: number): string {
-  /** 現在的每一天原本是第幾天，新加的是 0 */ const days = Array.from({ length: had }, (_, i) => i + 1), gone: number[] = [], hit = new Set<number>(), rest = new Set<string>();
+/** log 是照順序記下來的每一個修改，had 是原本有幾天。拿掉一天、插進一天，後面的號碼都會動，所以從頭走一遍。days 是現在的每一天原本是第幾天，新加的是 0 */
+function trace(log: Iterable<string>, had: number) {
+  const days = Array.from({ length: had }, (_, i) => i + 1), gone: number[] = [], hit = new Set<number>(), rest = new Set<string>();
   for (const l of [...log].flatMap(x => x.split('、'))) {
-    const m = /^(新增|拿掉)?第 (\d+) 天$/.exec(l), i = m ? +m[2] - 1 : 0; if (!m) rest.add(l); else if (m[1] === '拿掉') gone.push(...days.splice(i, 1).filter(Boolean)); else if (m[1] || i >= days.length) days.splice(i, 0, 0); else if (days[i]) hit.add(days[i]);
+    const m = /^(新增|拿掉)?第 (\d+) 天$/.exec(l), i = m ? +m[2] - 1 : 0; if (l === ANEW) { days.length = gone.length = 0; hit.clear(); } if (!m) rest.add(l); else if (m[1] === '拿掉') gone.push(...days.splice(i, 1).filter(Boolean)); else if (m[1] || i >= days.length) days.splice(i, 0, 0); else if (days[i]) hit.add(days[i]);
   }
-  const now = (f: (x: number) => boolean, w = '') => days.flatMap((x, i) => (f(x) ? [`${w}第 ${i + 1} 天`] : [])); return [...now(x => !x, '新增'), ...gone.sort((a, b) => a - b).map(x => `拿掉第 ${x} 天`), ...now(x => hit.has(x)), ...rest].join('、');
+  return { days, gone, hit, rest };
+}
+/** 寫過的那幾天，現在是第幾天 */
+export const wrote = (log: Iterable<string>, had: number): number[] => { const { days, hit } = trace(log, had); return days.flatMap((x, i) => (!x || hit.has(x) ? [i + 1] : [])); };
+/** 改行程的那一輪動了什麼。拿掉的寫原本的號碼（連拿三次第 2 天，拿掉的是第 2 到 4 天），加的、改的寫現在的號碼 */
+export function notes(log: Iterable<string>, had: number): string {
+  const { days, gone, hit, rest } = trace(log, had), now = (f: (x: number) => boolean, w = '') => days.flatMap((x, i) => (f(x) ? [`${w}第 ${i + 1} 天`] : [])); return [...now(x => !x, '新增'), ...gone.sort((a, b) => a - b).map(x => `拿掉第 ${x} 天`), ...now(x => hit.has(x)), ...rest].join('、');
 }
 export interface Applied { trip: Trip; label: string | null; expect?: number; sorted?: boolean }
 

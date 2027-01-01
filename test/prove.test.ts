@@ -10,6 +10,8 @@ interface Spot { name: string; at: [number, number]; hours?: string; kind?: stri
 const MAP: Spot[] = [
   { name: '故宮', at: [25.1023, 121.5485], hours: 'Tu-Su 09:00-17:00; Mo off', id: 1 }, { name: '林百貨', at: [22.9917, 120.2024], hours: 'Mo-Su 11:00-21:00', id: 2 }, { name: '赤崁樓', at: [22.9975, 120.2025], id: 3 }, { name: '赤崁樓', at: [22.9976, 120.2029], kind: 'highway/bus_stop', id: 4 },
   { name: '漁光島沙灘', at: [22.978, 120.155], kind: 'natural/beach', id: 5, more: { wheelchair: 'limited' } }, { name: '阿堂鹹粥', at: [22.9939, 120.198], hours: 'We-Mo 05:00-12:00', id: 6, more: { 'diet:vegetarian': 'no', wheelchair: 'hopeless' } }, { name: '小滿食堂', at: [22.994, 120.2], id: 10, more: { 'diet:vegan': 'yes', wheelchair: 'designated' } }, { name: '星巴克', at: [22.99, 120.2], hours: 'Mo-Su 07:00-22:00', id: 7 }, { name: '星巴克', at: [23.01, 120.21], hours: 'Mo-Su 08:00-21:00', id: 8 }, { name: '神奇屋', at: [22.9925, 120.203], hours: 'by appointment', id: 9 },
+  // 真的地圖就是這樣：腳踏車站也叫美術館，離寫的位置還比較近；故宮南院的園區是 24 小時，博物館不是
+  { name: '國立臺灣美術館', at: [24.1415, 120.6632], kind: 'tourism/museum', hours: 'Tu-Fr 09:00-17:00; Sa-Su 09:00-18:00; Mo off', id: 11 }, { name: '國立臺灣美術館', at: [24.141, 120.6617], kind: 'amenity/bicycle_rental', hours: '24/7', id: 12 }, { name: '故宮南院', at: [23.4759, 120.294], kind: 'leisure/park', hours: '24/7', id: 13 }, { name: '故宮南院', at: [23.4738, 120.2919], kind: 'tourism/museum', id: 14 }, { name: '美術館門口', at: [24.1, 120.6], kind: 'amenity/bicycle_rental', hours: '24/7', id: 15 },
 ];
 let llm: Mock, map: { q: string; wide: number }[] = [], web: { title: string; url: string; content: string }[] = [], sought: string[] = [], slow = 0, broken = false; const real = globalThis.fetch;
 test.before(async () => {
@@ -29,6 +31,7 @@ test('哪一個才是它：旁邊的先看，有寫時間的先看；同名的�
   assert.deepEqual({ ...await on('林百貨', [22.992, 120.2026]), on: '' }, { from: 'osm', on: '', hours: 'Mo-Su 11:00-21:00', ref: 'way/2' });
   const fort = await on('赤崁樓', [22.9975, 120.2025]); assert.deepEqual([fort!.ref, fort!.hours, fort!.free], ['way/3', undefined, undefined], '公車站也叫赤崁樓，可是它不是一條街'); assert.equal((await on('漁光島沙灘', [22.978, 120.155]))!.free, true);
   assert.equal(await on('林百貨', [22.96, 120.24]), undefined, '位置對過了，旁邊卻沒有'); assert.equal((await on('林百貨', [22.96, 120.24], false))!.hours, 'Mo-Su 11:00-21:00', '位置是猜的，附近又只有這一家'); assert.equal((await on('星巴克', [22.9902, 120.2001]))!.hours, 'Mo-Su 07:00-22:00', '旁邊那一家'); assert.equal(await on('星巴克', [23.0, 120.19], false), undefined, '附近有兩家，不知道是哪一家');
+  assert.equal((await on('國立臺灣美術館', [24.1411, 120.6618]))!.ref, 'way/11', '腳踏車站的 24 小時不是美術館的'); assert.equal(await on('美術館門口', [24.1, 120.6]), undefined); const south = await on('故宮南院', [23.4757, 120.2938]); assert.deepEqual([south!.ref, south!.hours], ['way/14', undefined], '園區整天開著，博物館不是');
   assert.deepEqual({ ...await on('神奇屋', [22.9925, 120.203]), on: '' }, { from: 'osm', on: '', ref: 'way/9' }, '看不懂的寫法當作沒寫'); assert.equal(await on('安平老街＋安平樹屋', [22.9975, 120.2025]), undefined);
 });
 test('輪椅進不進得去、有沒有素的：地圖上有寫就一起記；沒寫、看不懂的當不知道；後來查的那邊沒寫，不是變了', async () => {
