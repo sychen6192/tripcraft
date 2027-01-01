@@ -1,5 +1,5 @@
 import { asking, short } from './ask.ts';
-import { bare, terms } from './brief.ts';
+import { bare, terms, type Brief } from './brief.ts';
 import { due, todayISO, UNSEEN, type Trip } from './trip.ts';
 import { CLICHE } from './words.ts';
 
@@ -85,10 +85,10 @@ export function buildRules(mode: Mode, contract: string, guide: string) {
 
 /** 還沒問過條件的時候。畫面會先問，會走到這裡的是它聽不出來要排行程的那幾句 */
 const ASK_FIRST = '他要排行程，但還沒講清楚、也還沒問過他：先一次問完，不要動行程。他已經回答過、貼上現成的行程、或說直接排：';
-export interface TurnInfo { today: string; web: boolean; trip: Trip | null; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string; /** 程式數過，條件還沒照做的；now 是這次就要一起改好 */ wish?: string[]; now?: boolean }
+export interface TurnInfo { today: string; web: boolean; trip: Trip | null; /** 還算數的條件，沒給就看行程裡的 */ brief?: Brief; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string; /** 程式數過，條件還沒照做的；now 是這次就要一起改好 */ wish?: string[]; now?: boolean }
 /** 每一輪最後那則 user 訊息：現況 + 使用者說的話。行程只在這裡出現一次，永遠是最新版。 */
 export function buildTurn(o: TurnInfo) {
-  const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, brief = o.trip?.brief;
+  const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, { brief = o.trip?.brief } = o;
   if (trip) {
     L.push('目前的行程：', JSON.stringify(bare(trip), (k, v) => (UNSEEN.has(k) || k === 'disclaimer' ? undefined : v)));
     if (due(trip)) L.push(`說好總共 ${trip.goal} 天，只排到第 ${trip.days.length} 天，後面的還沒排。他沒叫你排就先不用補`);

@@ -7,7 +7,7 @@ import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
 import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
-import { met, unmet } from './met.ts';
+import { afresh, met, unmet } from './met.ts';
 import { mergeProof, TELL, trimProof, weighed, type Proofs } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
@@ -21,7 +21,7 @@ export type Op =
   | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was }
   | { insert: 'day'; n: number; value: unknown }
   | { remove: 'day'; n: number; was?: Was }
-  | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown; /** 復原才有：按下去那一刻的行程（sum）。別人又改過就不算數，不然會把他改的一起退掉 */ on?: string; /** 主機從備份還原過，這台看過更新的第幾版 */ seen?: number; /** 裡面已經有哪幾個修改 */ has?: string[]; /** 還沒送的也算在裡面了，是哪幾個。它們會跟在後面送來 */ with?: string[] }
+  | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown; /** AI 換去別的地方才有：還算數的條件，見 met.ts 的 afresh */ brief?: Brief; /** 復原才有：按下去那一刻的行程（sum）。別人又改過就不算數，不然會把他改的一起退掉 */ on?: string; /** 主機從備份還原過，這台看過更新的第幾版 */ seen?: number; /** 裡面已經有哪幾個修改 */ has?: string[]; /** 還沒送的也算在裡面了，是哪幾個。它們會跟在後面送來 */ with?: string[] }
   | { chips: string[] }
   | { /** 不是改行程：使用者在講帳，把原話轉給 money-talk.ts */ ledger: string };
 /** 要送上雲端的修改。k 是它的代號：回應掉在路上再送一次、兩個分頁都送，主機照代號認，同一個只套一次 */
@@ -137,7 +137,7 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   if ('reset' in op) {
     const v = op.value; if (isObj(v) && Array.isArray(v.days)) return op.on && op.on !== sum(trip) ? null : { trip: tidy(structuredClone(v) as Trip), label: null };
     // 還沒開始排就重來等於沒做；排過的換一趟，人和步調通常一樣，留著
-    if (trip && !trip.days.length) return { trip, label: ANEW }; const { days, ...rest } = trip?.brief ?? {}; return { trip: { days: [], ...(trip?.brief && { brief: rest }) }, label: ANEW };
+    if (trip && !trip.days.length) return { trip, label: ANEW }; const b = trimBrief(op.brief) ?? trip?.brief, { days, ...rest } = b ?? {}; return { trip: { days: [], ...(b && { brief: rest }) }, label: ANEW };
   }
   if ('chips' in op) return null;
   const t: Trip = trip ? structuredClone(trip) : { days: [] }, days = t.days;
@@ -230,7 +230,11 @@ export class Turn {
   /** 還沒排完，但條件都問過了：該動手，不該再問 */
   get told() { return (this.wasNew || this.more) && !!this.start?.brief; }
   /** 使用者到目前為止說過的話 */
-  heard = '';
+  heard = ''; private said: string[] = [];
+  /** 還算數的條件。他說要換去別的地方，為原本那裡點名的就不算了 */
+  get brief() { return afresh(this.trip, this.said); }
+  /** 第一次問模型的時候，程式數到還沒照做的 */
+  get wish(): string[] { return this.brief === this.trip?.brief ? unmet(this.trip) : []; }
   /** 這一輪是把上次排到一半的排完：跟第一次一樣，沒寫滿就要催 */
   private more = false;
   /** 接著排，可是總共幾天沒人知道 */
@@ -239,10 +243,10 @@ export class Turn {
   get strict() { return this.wasNew || this.more || this.recheck; }
   private recheck = false;
   /** 聽他說了什麼，now 是這一句，terms 是這一句在講整趟的條件 */
-  hear(before: Plain[], now: string, terms = false) { this.recheck ||= terms || unmet(this.start).some(s => now.includes(s)); this.heard = [...before.filter(m => m.role === 'user').map(m => m.content), now].join('\n'); const all = resume(now, this.start); if (all !== null && !this.more) { this.more = true; this.expect = all; } }
+  hear(before: Plain[], now: string, terms = false) { this.recheck ||= terms || unmet(this.start).some(s => now.includes(s)); this.said = [...before.filter(m => m.role === 'user').map(m => m.content), now]; this.heard = this.said.join('\n'); const all = resume(now, this.start); if (all !== null && !this.more) { this.more = true; this.expect = all; } }
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
-    if ('reset' in raw) return { reset: true };
+    if ('reset' in raw) { const b = this.brief; return { reset: true, ...(b !== this.trip?.brief && { brief: b }) }; }
     if ('set' in raw && ['brief', 'doubt', 'proof'].includes(raw.set)) return { set: '', value: null }; // 條件是使用者說的，查不查得到、哪裡查的是伺服器對的，模型都不能改
     // 出發日是他自己挑的，小模型偶爾會寫成別天。他的話裡真的有那天，就是前面聽錯了，照模型的
     if ('set' in raw && raw.set === 'startDate' && this.told && !this.start!.brief!.guess && this.start!.startDate && !spoken(this.heard, raw.value)) return { ...raw, value: this.start!.startDate };

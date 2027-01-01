@@ -8,8 +8,8 @@ export type Span = [number, number];
 /** 幾月幾日到幾月幾日（3 月 5 日是 305），y、z 是起訖的年份，沒寫就是每年 */
 interface Dates { from: number; to: number; y?: number; z?: number }
 /** 一條規則。後面的蓋掉前面的；add 是接在前面的後面，or 是前面都沒講到才算 */
-interface Rule { add: boolean; or: boolean; dates: Dates[]; days: number[]; nth: [day: number, which: number][]; /** 也包含國定假日 */ ph: boolean; /** 只有國定假日、學校放假的時候才算 */ only: '' | 'ph' | 'sh'; spans: Span[]; say: string[]; /** 只寫「日落」「幾點起」，算不出幾點關 */ loose: boolean; off: boolean; open: boolean }
-interface Hit { off: boolean; spans: Span[]; say: string[]; loose: boolean }
+interface Rule { add: boolean; or: boolean; dates: Dates[]; days: number[]; nth: [day: number, which: number][]; /** 也包含國定假日 */ ph: boolean; /** 只有國定假日、學校放假的時候才算 */ only: '' | 'ph' | 'sh'; spans: Span[]; say: string[]; /** 只寫「日落」「幾點起」，算不出幾點關 */ loose: boolean; /** 算不出來的，最早到最晚可能是幾點。dark 是開到日落 */ wide: Span[]; dark: boolean; off: boolean; open: boolean }
+type Hit = Pick<Rule, 'off' | 'spans' | 'say' | 'loose' | 'wide' | 'dark'>;
 
 const WD = ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'], ZH = '日一二三四五六', MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], DIM = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const SUN: Record<string, string> = { sunrise: '日出', sunset: '日落', dawn: '天亮', dusk: '天黑' };
@@ -30,23 +30,25 @@ function read(raw: string): Rule[] | null {
 }
 function parse(raw: string): Rule[] | null {
   const rules: Rule[] = []; let sep = ';', r = null as Rule | null, note = false, hol = ''; TOKEN.lastIndex = 0;
-  const body = (x: Rule) => x.say.length > 0 || x.off || x.open, fresh = () => { r = { add: !!rules.length && sep !== ';' && sep !== '||', or: sep === '||', dates: [], days: [], nth: [], ph: false, only: '', spans: [], say: [], loose: false, off: false, open: false }; rules.push(r); return r; };
+  const body = (x: Rule) => x.say.length > 0 || x.off || x.open, fresh = () => { r = { add: !!rules.length && sep !== ';' && sep !== '||', or: sep === '||', dates: [], days: [], nth: [], ph: false, only: '', spans: [], say: [], loose: false, wide: [], dark: false, off: false, open: false }; rules.push(r); return r; };
   /** 講到哪幾天：前一段已經講完時間了，就是新的一條 */ const pick = () => (r && !body(r) ? r : fresh()), at = () => r ?? fresh();
   while (TOKEN.lastIndex < raw.length) {
     const m = TOKEN.exec(raw); if (!m) return null; const [all, full, a, b, more, plus, d1, d2, nth, rest, y, m1, n1, z, m2, n2, state, mark] = m;
     if (full) Object.assign(at(), { spans: [[0, 1440]], say: ['全天開放'] });
     else if (a) {
-      const x = at(), min = (s: string) => { const [h, n] = s.split(':').map(Number); return h <= 48 && n < 60 ? h * 60 + n : -1; }, word = (s: string) => SUN[/[a-z]+/i.exec(s)?.[0].toLowerCase() ?? '']; if (x.off) return null;
+      const x = at(), min = (s: string) => { const [h, n] = s.split(':').map(Number); return h <= 48 && n < 60 ? h * 60 + n : -1; }, word = (s: string) => { const k = SUN[/[a-z]+/i.exec(s)?.[0].toLowerCase() ?? ''], o = k && /([+-])\s*(\d{1,2}):(\d{2})/.exec(s); return o ? `${k}${o[1] === '+' ? '後' : '前'}${[+o[2] && ` ${+o[2]} 小時`, +o[3] && ` ${+o[3]} 分鐘`].filter(Boolean).join('')}` : k; }; if (x.off) return null;
       if (!word(a) && min(a) < 0) return null; if (b && !word(b) && min(b) < 0) return null;
-      if (!b || more || word(a) || word(b)) { x.loose = true; x.say.push(!b || more ? `${word(a) ?? clock(min(a))} 起` : `${word(a) ?? clock(min(a))} 到${word(b) ?? ` ${clock(min(b))}`}`.replace(/^(日出|天亮) 到/, '$1到')); continue; }
-      const s = min(a), e = min(b); if (s >= 1440) return null; const end = e <= s ? e + 1440 : e; x.spans.push([s, end]); x.say.push(s === 0 && end === 1440 ? '全天開放' : `${clock(s)}–${clock(end)}`);
+      if (!b || more || word(a) || word(b)) {
+        const from = !word(a) ? min(a) : /set|dusk/i.test(a) ? 930 : 0, till = !b || more ? 1800 : word(b) ? (/set|dusk/i.test(b) ? 1440 : 1860) : min(b) <= from ? min(b) + 1440 : min(b); x.loose = true; x.wide.push([from, till]); x.dark ||= !!b && !more && /^(?:sunset|dusk)$/i.test(b);
+        const [f, t] = [a, b ?? ''].map(k => word(k) ?? (k && clock(min(k)))); x.say.push(!b || more ? `${f} 起` : `${f}到${t}`.replace(/(\d)到/, '$1 到').replace(/到(\d)/, '到 $1')); continue; }
+      const s = min(a), e = min(b); if (s >= 1440) return null; const end = e <= s ? e + 1440 : e; x.spans.push([s, end]); x.wide.push([s, end]); x.say.push(s === 0 && end === 1440 ? '全天開放' : `${clock(s)}–${clock(end)}`);
     } else if (d1) {
       const x = pick(), i = WD.indexOf(d1.slice(0, 2).toLowerCase()); if (hol) { x.only = hol as 'ph' | 'sh'; x.ph = false; } if (nth) { const list = nth.match(/-?\d/g)!.map(Number); if (/\d\s*-\s*\d/.test(nth)) for (let k = list[0]; k <= Math.abs(list.at(-1)!); k++) x.nth.push([i, k]); else x.nth.push(...list.map(k => [i, k] as [number, number])); }
       else for (let k = i, last = d2 ? WD.indexOf(d2.slice(0, 2).toLowerCase()) : i; ; k = (k + 1) % 7) { x.days.push(k); if (k === last) break; }
     } else if (rest) { if (/ph/i.test(rest)) pick().ph = true; else if (!r || body(r) || !r.days.length) pick().only = 'sh'; hol = rest.toLowerCase(); continue; } // 「SH Mo-Fr」是放假期間的週一到週五，「Mo-Fr,SH」是再加上放假
     else if (m1) {
       const x = pick(), i = MON.indexOf(m1.toLowerCase()) + 1, j = m2 ? MON.indexOf(m2.toLowerCase()) + 1 : i, range = /[-–—~〜]/.test(all); if (range && !m2 && !n2) return null;
-      const from = i * 100 + +(n1 ?? 1), last = range ? +(n2 ?? DIM[j - 1]) : +(n1 ?? DIM[i - 1]); x.dates.push({ from, to: j * 100 + last, ...(y && { y: +y, z: +(z ?? y) }) });
+      const from = i * 100 + +(n1 ?? 1), ends = (k: number) => (k === 2 ? 29 : DIM[k - 1]), last = range ? +(n2 ?? ends(j)) : +(n1 ?? ends(i)); x.dates.push({ from, to: j * 100 + last, ...(y && { y: +y, z: +(z ?? y) }) });
     } else if (state) { const x = at(); if (/open/i.test(state)) x.open = true; else if (x.say.length) return null; else x.off = true; }
     else if (mark && mark !== ':') { if (mark !== ',') r = null; sep = mark; } else if (all[0] === '"') note = true;
     if (all.trim()) hol = ''; if (rules.length > 40) return null;
@@ -56,29 +58,32 @@ function parse(raw: string): Rule[] | null {
   return out.length ? out : null;
 }
 
-/** 某一天照規則是什麼樣子。w 是星期幾，ph 是當作國定假日。y 是哪一年，沒給就不看寫了年份的；dim 是那個月有幾天，沒給就不看「第幾個星期幾」 */
-function look(rules: Rule[], md: number, w: number, ph: boolean, y = 0, dim = 0): Hit | null {
+/** 某一天照規則是什麼樣子。w 是星期幾，ph 是當作國定假日，sh 是當作學校放假。y 是哪一年，沒給就不看寫了年份的；dim 是那個月有幾天，沒給就不看「第幾個星期幾」 */
+function look(rules: Rule[], md: number, w: number, ph: boolean, sh: boolean, y = 0, dim = 0): Hit | null {
   let hit: Hit | null = null; const d = md % 100, year = (x: Dates) => { if (x.y === undefined) return x.from <= x.to ? md >= x.from && md <= x.to : md >= x.from || md <= x.to; const n = y * 10000 + md; return n >= x.y * 10000 + x.from && n <= x.z! * 10000 + x.to; };
   const nth = ([x, k]: [number, number]) => x === w && !!dim && (k > 0 ? Math.ceil(d / 7) === k : Math.ceil((dim - d + 1) / 7) === -k);
   for (const r of rules) {
-    if (r.only === 'sh' || (r.only === 'ph' && !ph) || (r.dates.length && !r.dates.some(year)) || (r.or && hit)) continue;
+    if ((r.only === 'sh' && !sh) || (r.only === 'ph' && !ph) || (r.dates.length && !r.dates.some(year)) || (r.or && hit)) continue;
     if ((r.days.length || r.nth.length || r.ph) && !(r.days.includes(w) || (ph && r.ph) || r.nth.some(nth))) continue;
-    hit = r.add && hit && !hit.off && !r.off ? { off: false, spans: [...hit.spans, ...r.spans], say: [...hit.say, ...r.say], loose: hit.loose || r.loose } : { off: r.off, spans: r.spans, say: r.say, loose: r.loose };
+    hit = r.add && hit && !hit.off && !r.off ? { off: false, spans: [...hit.spans, ...r.spans], say: [...hit.say, ...r.say], loose: hit.loose || r.loose, wide: [...hit.wide, ...r.wide], dark: hit.dark || r.dark } : r;
   }
   return hit;
 }
 
-/** 那一天開不開、開幾點；沒寫幾點的 spans 是空的。maybe 是說不準：遇到國定假日就不一樣，或只寫了別天有開。看不懂回 null。地圖的縮寫和中文（觀光署的資料）都吃 */
-export function openOn(raw: string, iso: string): { off: boolean; spans: Span[]; maybe: boolean } | null {
-  const w = engine.weekdayIndex(iso), rules = read(raw); if (w === null) return null;
+/** 七、八月學校都在放暑假；寒假、春假每個地方不一樣，不當作放假，只說說不準 */
+const vacation = (m: number) => m === 7 || m === 8;
+export interface Open { off: boolean; /** 沒寫幾點的是空的 */ spans: Span[]; /** 說不準：國定假日、學校放假就不一樣，或只寫了別天有開 */ maybe: boolean; /** 寫「17:00 起」「到日落」的：最早到最晚可能是幾點。這個範圍外面一定沒開 */ wide?: Span[]; /** 開到日落 */ dark?: true }
+/** 那一天開不開、開幾點。看不懂回 null。地圖的縮寫和中文（觀光署的資料）都吃。fest 是知道那天是國定假日 */
+export function openOn(raw: string, iso: string, fest = false): Open | null {
+  const w = engine.weekdayIndex(iso), rules = read(raw) ?? (/[\u4e00-\u9fff]/.test(raw) ? null : read(raw.replace(/[、，]/g, ',').replace(/；/g, ';'))); if (w === null) return null;
   if (!rules) {
     if (!/[\u4e00-\u9fff]/.test(raw)) return null; const spec = engine.parseWeekdaySpec(raw), spans = engine.hoursOn(raw, w);
     const off = !!spec && (spec.closed ? spec.closed.includes(w) : !(spec.open ?? spec.listed)!.includes(w)); return spec || spans.length ? { off, spans: off ? [] : spans, maybe: off && !!(spec!.holidayException || spec!.listed) } : null;
   }
-  const [y, m, d] = iso.split('-').map(Number), on = (ph: boolean) => look(rules, m * 100 + d, w, ph, y, new Date(Date.UTC(y, m, 0)).getUTCDate()), hit = on(false), fest = on(true);
+  const [y, m, d] = iso.split('-').map(Number), on = (ph: boolean, sh = vacation(m)) => look(rules, m * 100 + d, w, ph, sh, y, new Date(Date.UTC(y, m, 0)).getUTCDate()), hit = on(fest);
   // 整串只寫了哪天休，沒講到的日子不能當成沒開
   if (!hit && rules.every(r => r.off)) return { off: false, spans: [], maybe: false };
-  const off = !hit || hit.off; return { off, spans: off || hit!.loose ? [] : hit!.spans, maybe: off && !!fest && !fest.off };
+  const off = !hit || hit.off; return { off, spans: off || hit!.loose ? [] : hit!.spans, maybe: off && [on(!fest), on(fest, !vacation(m))].some(h => h && !h.off), ...(!off && hit!.loose && { wide: hit!.wide, ...(hit!.dark && { dark: true as const }) }) };
 }
 
 /** 星期幾連成一串：三天以上寫「週一到週五」 */
@@ -106,7 +111,7 @@ export function inWords(raw: unknown, iso = ''): Words {
 }
 function words(rules: Rule[], iso: string): Words {
   const y = +iso.slice(0, 4), now = +iso.slice(5, 7) * 100 + +iso.slice(8), only = rules.every(r => r.off);
-  const row = (md: number, ph = false, year = 0) => [0, 1, 2, 3, 4, 5, 6].map(w => { const h = look(rules, md, w, ph, year); return !h ? (only ? '' : SHUT) : h.off ? SHUT : h.say.join('、') || '有開'; });
+  const row = (md: number, ph = false, year = 0) => [0, 1, 2, 3, 4, 5, 6].map(w => { const h = look(rules, md, w, ph, !!year && vacation(Math.floor(md / 100)), year); return !h ? (only ? '' : SHUT) : h.off ? SHUT : h.say.join('、') || '有開'; });
   // 只有規則裡提到的日子前後會變，從那裡切開；樣子一樣的接回去，年底接得上年初就算同一段
   const at = (md: number) => Math.max(0, YEAR.findLastIndex(x => x <= md)), cuts = [...new Set([0, ...rules.flatMap(r => r.dates.filter(d => !d.y).flatMap(d => [at(d.from), at(d.to) + 1]))])].filter(i => i < YEAR.length).sort((a, b) => a - b);
   const join = (a: Run[]) => { const out: Run[] = []; for (const r of a) { const last = out.at(-1); if (last?.key === r.key) { last.to = r.to; last.n += r.n; } else out.push({ ...r }); } if (out.length > 1 && out[0].key === out.at(-1)!.key) { const tail = out.pop()!; out[0].from = tail.from; out[0].n += tail.n; } return out; };
@@ -127,6 +132,6 @@ function words(rules: Rule[], iso: string): Words {
   const md = iso ? now : terms[0].from, norm = row(md), fest = row(md, true), moved = fest.filter((c, w) => c !== norm[w]), ph = !moved.length ? '' : fest.every(c => c === SHUT) ? '休' : norm.some((c, w) => c === SHUT && fest[w] !== SHUT) ? '照開' : ` ${[...new Set(moved)].join('、')}`;
   const label = (when: string, x: string) => (!x || !when ? x : mine ? `${x}（${when}）` : `${when} ${x}`), same = all.every(x => x.shut === all[0].shut);
   const open = [all.map(x => label(x.when, x.open)).filter(Boolean).join('；'), ...odd.filter(x => !x.off).map(x => x.text), ph && ph !== '照開' && `國定假日${ph}`].filter(Boolean).join('，');
-  const shut = [same ? all[0].shut && `${all[0].shut}休` : all.map(x => x.shut && (x.shut === ALL ? off(x.when) : `${x.when} ${x.shut}休`)).filter(Boolean).join('，'), ...odd.filter(x => x.off).map(x => x.text), ...runs.filter(gap).map(g => off(during(g.from, g.to))), ph === '照開' && '國定假日照開'].filter(Boolean).join('，') || (only ? '' : '無休');
+  const shut = [same ? all[0].shut && `${all[0].shut}休` : all.map(x => x.shut && (x.shut === ALL ? off(x.when) : `${x.when} ${x.shut}休`)).filter(Boolean).join('，'), ...odd.filter(x => x.off).map(x => x.text), ...runs.filter(gap).map(g => off(during(g.from, g.to))), ph === '照開' && '國定假日照開'].filter(Boolean).join('，') || (only ? '' : ph === '休' ? '平常無休' : '無休');
   return { ...(open && { openingHours: open }), ...(shut && { closedDays: shut }) };
 }

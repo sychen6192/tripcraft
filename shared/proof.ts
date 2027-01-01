@@ -1,8 +1,10 @@
 // 每一站幾點開、哪天休，是哪裡查來的、哪天查的。AI 自己寫的不算：要地圖、觀光署、網頁上也這樣寫，或有人確認過，才叫有根據。
 // 拿「那一天、那個時間去」跟查到的比。兩邊寫的不一樣就兩邊都講，不悄悄換掉；那天根本沒開才當成衝突，模型看到會換一天。
 // 跟著行程一起存、一起同步，可是不算行程：出去之前 brief.ts 的 bare 會拿掉，模型也不能寫（trip.ts 的 guard）。
+import { either } from './brief.ts';
 import { engine } from './engine.ts';
-import { inWords, openOn, type Span, type Words } from './hours.ts';
+import { holiday, taiwan } from './feasts.ts';
+import { inWords, openOn, type Open, type Span, type Words } from './hours.ts';
 import type { Day, Trip } from './trip.ts';
 
 /** 地圖（OpenStreetMap）、觀光署的開放資料、網頁 */
@@ -19,7 +21,6 @@ export interface Proof {
 }
 export type Proofs = Record<string, Proof>;
 type Obj = Record<string, any>;
-type Hours = NonNullable<ReturnType<typeof openOn>>;
 
 // —— 存 ——
 /** 一份最多記幾個。四十天、一天十幾個地方 */
@@ -49,41 +50,43 @@ const vague = (s: unknown) => !s || /待確認|待查|不確定|不明|未知/.t
 const two = (n: number) => String(n).padStart(2, '0'), clock = (m: number) => `${two(Math.floor(m / 60) % 24)}:${two(m % 60)}`, over = (a: Span, b: Span) => a[0] < b[1] && a[1] > b[0], sorted = (a: Span[]) => [...a].sort((x, y) => x[0] - y[0]);
 const WHERE: Record<From, string> = { osm: '地圖上', tour: '觀光署', web: '網頁上' }, line = (w: Words) => [w.openingHours, w.closedDays].filter(Boolean).join('，');
 /** 行程上寫的這一句，那天開不開 */
-const mine = (said: string, date: string): Hours | null => (ALL_DAY.test(said) ? { off: false, spans: [[0, 1440]], maybe: false } : said ? openOn(said, date) : null);
-/** 那天的時間一樣嗎。那邊沒寫幾點的，開不開一樣就算 */
-const alike = (a: Hours | null, b: Hours) => !!a && a.off === b.off && (b.off || !b.spans.length || String(sorted(a.spans)) === String(sorted(b.spans)));
+const mine = (said: string, date: string): Open | null => (ALL_DAY.test(said) ? { off: false, spans: [[0, 1440]], maybe: false } : said ? openOn(said, date) : null);
+/** 那天的時間一樣嗎。那邊沒寫幾點的，開不開一樣就算；寫「17:00 起」「到日落」這種算不出來的，要寫得一模一樣才算 */
+const flat = (s: string) => s.replace(/\s/g, ''), alike = (said: string, date: string, b: Open, theirs: string) => { if (b.wide) return flat(said) === flat(theirs); const a = mine(said, date); return !!a && a.off === b.off && (b.off || !b.spans.length || String(sorted(a.spans)) === String(sorted(b.spans))); };
 
 /** 一個地方、一天。ok 是查到的跟這裡寫的一樣；differ 是去得了，可是兩邊寫的不一樣；web、me 是網頁、有人確認過；none 是沒有根據 */
 export interface Row { /** 跟 validate.js 一樣的寫法 */ at: string; name: string; /** 第幾天，從 1 算 */ n: number; /** 這一天的第幾站，從 0 算；吃的是 -1 */ slot: number; date: string; said: string; state: 'ok' | 'differ' | 'web' | 'me' | 'none'; /** 那邊寫的，換成中文 */ theirs: string; p?: Proof; /** 那天沒開、時間完全對不上 */ bad: string; /** 早到、待太晚、說不準 */ soft: string; /** 那天還在整修、閉館：寫在哪一頁 */ page?: string }
 /** 那天還在整修、閉館。沒寫到什麼時候的只信半年，說不定早就開了 */
 export const shutOn = (p: Proof | undefined, date = '') => (p?.shut && date >= p.shut[0] && (p.shut[1] ? date <= p.shut[1] : engine.daysBetween(p.shut[0], date) < 184) ? p.shut : undefined);
 
-const onDay = (date: string) => `排在 ${date}（週${'日一二三四五六'[engine.weekdayIndex(date)!]}）`;
-/** 照查到的，那天那個時間去行不行。分寸跟 validate.js 的 checkOpen 一樣：完全對不上才算衝突，早到半小時以上、待到打烊後只是提醒 */
-function weigh(h: Hours, at: string, date: string, time: unknown, meal: string, said: string): Pick<Row, 'bad' | 'soft'> {
+const onDay = (date: string, fest = '') => `排在 ${date}（週${'日一二三四五六'[engine.weekdayIndex(date)!]}${fest && `，${fest}`}）`;
+/** 照查到的，那天那個時間去行不行。分寸跟 validate.js 的 checkOpen 一樣：完全對不上才算衝突，早到半小時以上、待到打烊後只是提醒。fest 是那天的國定假日，lng 是在哪裡：日落幾點只有東亞、東南亞說得準 */
+function weigh(h: Open, at: string, date: string, time: unknown, meal: string, said: string, fest: string, lng?: number): Pick<Row, 'bad' | 'soft'> {
   const bad = (s: string) => ({ bad: `${at} ${s}`, soft: '' }), soft = (s: string) => ({ bad: '', soft: `${at} ${s}` }), none = { bad: '', soft: '' };
-  if (h.off) { const s = `${onDay(date)}，但${said}`; return h.maybe ? soft(`${s}；先確認那天有沒有開`) : bad(`${s}，那天沒開。換一天，或換一個點`); }
-  const open = sorted(h.spans), go = engine.parseRange(time) as Span | null, win = go || !meal ? null : (engine.mealWindow(meal) as Span | null); if (!open.length) return none;
+  if (h.off) { const s = `${onDay(date, fest)}，但${said}`; return h.maybe ? soft(`${s}；先確認那天有沒有開`) : bad(`${s}，那天沒開。換一天，或換一個點`); }
+  const open = sorted(h.wide ?? h.spans), go = engine.parseRange(time) as Span | null, win = go || !meal ? null : (engine.mealWindow(meal) as Span | null); if (!open.length) return none;
   if (!go) return win && !open.some(o => over(win, o)) ? soft(`寫${meal}，但${said}，那時候沒開`) : none;
   const v: Span = open.some(o => over(go, o)) ? go : [go[0] + 1440, go[1] + 1440], hit = open.filter(o => over(v, o)); if (!hit.length) return bad(`排 ${time}，但${said}，那時候沒開。改時間，或換一個點`);
+  if (h.dark && go[0] >= 1200 && lng && lng > 95 && lng < 150) return soft(`排 ${time}，但${said}，那時候天多半黑了`);
   const end = hit.at(-1)![1]; return v[0] < hit[0][0] - 30 ? soft(`${clock(v[0])} 就到，但${said}，${clock(hit[0][0])} 才開`) : v[1] > end + 5 && engine.parseTimeRanges(time).length ? soft(`排到 ${clock(v[1])}，但${said}，${clock(end)} 就打烊`) : none;
 }
 /** 整趟有營業時間的每一站、每一餐，各有什麼根據 */
 export function rows(t: Trip | null): Row[] {
   const out: Row[] = [], all = t?.proof ?? {};
-  const add = (at: string, name: unknown, n: number, slot: number, date = '', time: unknown, said: string, meal = '') => {
+  const add = (at: string, name: unknown, n: number, slot: number, date = '', time: unknown, said: string, meal = '', here?: { lat?: number; lng?: number }) => {
     if (typeof name !== 'string' || !name) return; const p = Object.hasOwn(all, name) ? all[name] : undefined, row: Row = { at: `${at}「${name}」`, name, n, slot, date, said, state: 'none', theirs: '', ...(p && { p }), bad: '', soft: '' };
     const plain = vague(said) || ALL_DAY.test(said), shut = shutOn(p, date); if (!shut && (slot < 0 ? !said : plain && !p?.hours && (p?.free || PASSING.test(name) || OUTDOOR.test(name)))) return;
     if (p?.me && p.me[1].split(',').includes(date) && p.me[2] === said) row.state = 'me'; else if (shut) { row.page = shut[2]; row.theirs = shut[3]; row.bad = `${row.at} ${onDay(date)}，但網頁上寫「${row.theirs}」。${t!.days.every(d => shutOn(p, d.date)) ? '換一個點' : '換一天，或換一個點'}`; } else if (p?.from === 'web') { if (p.hours === said) row.state = 'web'; }
     else if (p?.from && p.hours) {
-      const h = date ? openOn(p.hours, date) : null; row.theirs = line(inWords(p.hours, date)); if (!row.theirs) return void out.push(row);
-      row.state = h && alike(mine(said, date), h) ? 'ok' : 'differ'; if (h) Object.assign(row, weigh(h, row.at, date, time, meal, `${WHERE[p.from]}寫「${row.theirs}」`));
+      const fest = date && here && taiwan(here.lat!, here.lng!) ? holiday(date) : '', h = date ? openOn(p.hours, date, !!fest) : null; row.theirs = line(inWords(p.hours, date)); if (!row.theirs) return void out.push(row);
+      row.state = h && alike(said, date, h, row.theirs) ? 'ok' : 'differ'; if (h) Object.assign(row, weigh(h, row.at, date, time, meal, `${WHERE[p.from]}寫「${row.theirs}」`, fest, here?.lng));
     }
     out.push(row);
   };
   t?.days.forEach((d, i) => {
-    d.slots?.forEach((s, k) => add(`days[${i}].slots[${k}]`, s.name, i + 1, k, d.date, s.time, [s.openingHours, s.closedDays].filter(Boolean).join('，')));
-    (d.dining as Obj[] | undefined)?.forEach((m, k) => add(`days[${i}].dining[${k}]`, m.place, i + 1, -1, d.date, m.time, m.hours ?? '', m.meal ?? ''));
+    /** 吃的沒有位置，用那天其他站的 */ const at = (s?: Obj) => (typeof s?.lat === 'number' && typeof s.lng === 'number' ? { lat: s.lat, lng: s.lng } : undefined), near = d.slots?.map(at).find(Boolean);
+    d.slots?.forEach((s, k) => add(`days[${i}].slots[${k}]`, s.name, i + 1, k, d.date, s.time, [s.openingHours, s.closedDays].filter(Boolean).join('，'), '', at(s) ?? near));
+    (d.dining as Obj[] | undefined)?.forEach((m, k) => add(`days[${i}].dining[${k}]`, m.place, i + 1, -1, d.date, m.time, m.hours ?? '', m.meal ?? '', near));
   });
   return out;
 }
@@ -95,7 +98,7 @@ export const TELL = '；他點名要去的，在對話裡跟他說那時候沒�
 const TOLD = /^(days\[\d+\]\.\w+\[\d+\]).*(?:但資料寫|但營業時間是|才開|就打烊)/, toldOf = (list: string[]) => new Set(list.map(e => TOLD.exec(e)?.[1]));
 /** 檢核再加上查到的：那天沒開是 errors，早到、待太晚是 warnings。引擎照行程上寫的已經講過的站，不要再講一次；兩邊說法相反的，給模型看另一邊怎麼寫 */
 export function weighed(t: Trip, own: { errors: string[]; warnings: string[] }): { errors: string[]; warnings: string[] } {
-  const bad = toldOf(own.errors), soft = toldOf(own.warnings), errors: string[] = [], warnings: string[] = [], must = t.brief?.must ?? [];
+  const bad = toldOf(own.errors), soft = toldOf(own.warnings), errors: string[] = [], warnings: string[] = [], must = (t.brief?.must ?? []).flatMap(either);
   for (const r of rows(t)) {
     const id = r.at.slice(0, r.at.indexOf('「')), told = bad.has(id) && !r.page;
     if (r.bad) { if (!told) errors.push(r.bad + (r.page && must.some(k => r.name.includes(k) || k.includes(r.name)) ? TELL : '')); } else if (r.state === 'differ' && told) warnings.push(`${r.at} ${OTHER}：${WHERE[r.p!.from!]}寫「${r.theirs}」，照這個那時候有開`);
@@ -109,7 +112,7 @@ export function weighed(t: Trip, own: { errors: string[]; warnings: string[] }):
 export function filled(d: Day, all: Proofs | undefined): Day | null {
   let hit = false; const get = (name: unknown) => { const p = typeof name === 'string' && all && Object.hasOwn(all, name) ? all[name] : undefined; return p?.from && p.from !== 'web' && p.hours ? { w: inWords(p.hours, d.date), h: d.date ? openOn(p.hours, d.date) : null } : null; };
   const slots = d.slots.map(s => {
-    const x = get(s.name); if (!x) return s; const time = vague(s.openingHours) && !!x.w.openingHours, shut = vague(s.closedDays) && !!x.w.closedDays && (time || !s.openingHours || (!!x.h && alike(mine(String(s.openingHours), d.date!), x.h))); if (!time && !shut) return s;
+    const x = get(s.name); if (!x) return s; const time = vague(s.openingHours) && !!x.w.openingHours, shut = vague(s.closedDays) && !!x.w.closedDays && (time || !s.openingHours || (!!x.h && alike(String(s.openingHours), d.date!, x.h, x.w.openingHours ?? ''))); if (!time && !shut) return s;
     hit = true; return { ...s, ...(time && { openingHours: x.w.openingHours }), ...(shut && { closedDays: x.w.closedDays }) };
   }), dining = (d.dining as Obj[] | undefined)?.map(m => { const x = vague(m.hours) ? get(m.place) : null, hours = x && line(x.w); if (!hours) return m; hit = true; return { ...m, hours }; });
   return hit ? { ...d, slots, ...(dining && { dining }) } : null;

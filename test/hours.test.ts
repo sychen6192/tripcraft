@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { engine } from '../shared/engine.ts';
+import { holiday, taiwan } from '../shared/feasts.ts';
 import { inWords, openOn } from '../shared/hours.ts';
 import { check, tidy } from '../shared/trip.ts';
 
@@ -46,6 +47,23 @@ test('給了日期，就算得出那一天開不開、開幾點', () => {
   assert.equal(on('Mo-Su 09:00-17:00; Dec 31-Jan 3 off', '2028-01-02'), '休'); assert.equal(on('Tu-Su 10:00-18:00; 2026 Mar 01-2027 Apr 30 off', tue), '休'); assert.equal(on('Tu-Su 10:00-18:00; 2026 Mar 01-2027 Apr 30 off', '2027-05-04'), '600-1080');
   // 觀光署的資料是中文
   assert.equal(on('09:00–17:00，週一休館', mon), '休'); assert.equal(on('09:00–17:00，週一休館（遇國定假日照常開放）', mon), '可能休'); assert.equal(on('週二至週日 09:00–17:00', mon), '可能休'); assert.equal(on('週二至週日 09:00–17:00', tue), '540-1020'); assert.equal(on('請洽各店家', mon), null); assert.equal(on('Tu-Su 09:00-17:00', '不是日期'), null);
+});
+test('只寫「幾點起」「到日落」的，最早最晚的範圍外面就是沒開；學校放假、國定假日另外算', () => {
+  const wide = (raw: string) => { const r = openOn(raw, '2027-03-15')!; return [r.spans.length, String(r.wide ?? ''), !!r.dark]; };
+  assert.deepEqual(wide('Mo-Sa 17:00+'), [0, '1020,1800', false]); assert.deepEqual(wide('06:00-sunset'), [0, '360,1440', true]); assert.deepEqual(wide('sunset-02:00'), [0, '930,1560', false]); assert.deepEqual(wide('11:00-14:00, 17:00+'), [0, '660,840,1020,1800', false]); assert.deepEqual(wide('sunrise-(sunset-00:30)'), [0, '0,1440', false]); assert.deepEqual(wide('09:00-17:00'), [1, '', false]);
+  for (const [raw, want] of [['sunrise-(sunset-00:30)', '日出到日落前 30 分鐘'], ['(sunrise+01:00)-sunset', '日出後 1 小時到日落'], ['sunset-02:00', '日落到 02:00'], ['11:00-14:00, 17:00+', '11:00–14:00、17:00 起']]) assert.equal(inWords(raw).openingHours, want);
+  // 放假也休的，不能又說「無休」；那天是國定假日，說不準
+  assert.deepEqual(inWords('Mo-Su 09:00-17:00; PH off'), { openingHours: '09:00–17:00，國定假日休', closedDays: '平常無休' }); const fest = (raw: string, on: boolean) => { const r = openOn(raw, '2027-04-05', on)!; return [r.off, r.maybe]; };
+  assert.deepEqual(fest('Mo-Su 09:00-17:00; PH off', true), [true, true]); assert.deepEqual(fest('Mo-Su 09:00-17:00; PH off', false), [false, false]); assert.deepEqual(fest('Tu-Su 09:00-17:00; PH 09:00-17:00', true), [false, false]); assert.deepEqual(fest('Tu-Su 09:00-17:00; PH 09:00-17:00', false), [true, true]); assert.deepEqual(fest('Tu-Su 09:00-17:00', true), [true, false], '沒講到假日，就照星期幾');
+  // 暑假照放假的算；寒假、春假每個地方不一樣，只說說不準
+  const sh = 'Tu-Su 08:30-17:30; SH Mo-Su 08:30-17:30', at = (iso: string) => { const r = openOn(sh, iso)!; return [r.off, r.maybe]; }; assert.deepEqual(at('2027-07-05'), [false, false]); assert.deepEqual(at('2027-02-01'), [true, true]); assert.deepEqual(inWords(sh, '2027-07-05'), { openingHours: '08:30–17:30', closedDays: '無休' }); assert.deepEqual(inWords(sh, '2027-02-01'), { openingHours: '08:30–17:30', closedDays: '週一休' });
+  // 二月 29 日也在「到二月」裡面；寫到 28 日的就是 28 日
+  const leap = (raw: string) => { const r = openOn(raw, '2028-02-29'); return r && (r.off ? '休' : String(r.spans)); }; assert.equal(leap('Nov-Feb 10:00-16:00; Mar-Oct 09:00-18:00'), '600,960'); assert.equal(leap('09:00-18:00; Feb off'), '休'); assert.equal(leap('09:00-18:00; Feb 1-28 off'), '540,1080');
+  assert.deepEqual(openOn('11:00–14:00、17:00–21:00', '2027-03-15'), { off: false, spans: [[660, 840], [1020, 1260]], maybe: false }, 'AI 常用頓號，又沒寫哪幾天');
+});
+test('哪天是國定假日；哪裡算台灣', () => {
+  assert.equal(['2027-02-03', '2027-02-04', '2027-02-08', '2027-02-09', '2027-01-01', '2027-02-28', '2027-04-05', '2027-06-09', '2027-09-15', '2027-10-10', '2027-10-11', '2040-02-12'].map(holiday).join(), ',過年,過年,,元旦,228,清明連假,端午節,中秋節,國慶日,,');
+  for (const [name, lat, lng, want] of [['台北', 25.03, 121.5, true], ['馬公', 23.57, 119.58, true], ['金門', 24.43, 118.32, true], ['馬祖', 26.16, 119.95, true], ['東引', 26.37, 120.49, true], ['蘭嶼', 22.05, 121.55, true], ['廈門', 24.48, 118.09, false], ['泉州', 24.9, 118.6, false], ['福州', 26.08, 119.3, false], ['平潭', 25.5, 119.79, false], ['石垣島', 24.34, 124.16, false]] as const) assert.equal(taiwan(lat, lng), want, name);
 });
 test('換成中文之後，引擎讀到的要跟直接算的一樣', () => {
   let x = 7; const rnd = (n: number) => (x = (x * 48271) % 2147483647) % n, pick = <T>(a: T[]) => a[rnd(a.length)], D = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'], two = (n: number) => String(n).padStart(2, '0');

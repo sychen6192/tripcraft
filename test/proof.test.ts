@@ -27,6 +27,13 @@ test('時間完全對不上是衝突，早到、待太晚只是提醒；說不�
   // 吃的沒寫幾點，就看是哪一餐
   assert.match(at('', 'Mo-Su 05:00-10:00', '晚餐'), /寫晚餐，但地圖上寫「05:00–10:00，無休」，那時候沒開/); assert.equal(at('', 'Mo-Su 11:00-20:00', '午餐'), '可以'); assert.equal(at('', 'Tu-Su 11:00-20:00', '午餐'), '衝突');
 });
+test('地圖只寫「幾點起」「到日落」，也要對：範圍外面就是沒開，寫得不一樣就不能說對過', () => {
+  const go = (hours: string, slot: object, date = '2027-03-12') => { const t = trip('乙', slot, { 乙: osm(hours) }), r = rows(applyOp(t, { set: 'startDate', value: date })!.trip)[0]; return [r.state, r.bad ? '衝突' : r.soft.replace(/^.*」 /, '')]; }, paris = { lat: 48.85, lng: 2.35 };
+  assert.deepEqual(go('Mo-Sa 17:00+', { time: '12:00–13:00', openingHours: '11:00–22:00' }), ['differ', '衝突']); assert.deepEqual(go('Mo-Sa 17:00+', { time: '18:00–19:00', openingHours: '17:00–22:00' }), ['differ', '']); assert.deepEqual(go('Mo-Sa 17:00+', { time: '18:00–19:00', openingHours: '17:00 起', closedDays: '週日休' }), ['ok', '']);
+  const night = { time: '20:00–21:00', openingHours: '06:00–22:00' }; assert.deepEqual(go('06:00-sunset', night), ['differ', '排 20:00–21:00，但地圖上寫「06:00 到日落，無休」，那時候天多半黑了']); assert.deepEqual(go('06:00-sunset', { ...night, ...paris }), ['differ', ''], '歐洲夏天九點多才天黑'); assert.equal(go('06:00-sunset', { time: '04:00–05:00' })[1], '衝突');
+  // 國定假日：在台灣才知道是哪一天
+  const day = { time: '10:00–11:00', openingHours: '09:00–17:00' }; assert.deepEqual(go('Mo-Su 09:00-17:00; PH off', day, '2027-10-10'), ['differ', '排在 2027-10-10（週日，國慶日），但地圖上寫「09:00–17:00，國定假日休，平常無休」；先確認那天有沒有開']); assert.deepEqual(go('Mo-Su 09:00-17:00; PH off', { ...day, lat: 35.68, lng: 139.7 }, '2027-10-10'), ['ok', '']); assert.deepEqual(go('Tu-Su 09:00-17:00; PH 09:00-17:00', day, '2027-04-05'), ['ok', ''], '清明連假的週一，那邊寫放假照開'); assert.deepEqual(go('Tu-Su 09:00-17:00; SH Mo-Su 09:00-17:00', day, '2027-08-02'), ['ok', ''], '暑假的週一');
+});
 test('查到的跟引擎照同一份時間算的，結論要一樣', () => {
   let x = 11; const rnd = (n: number) => (x = (x * 48271) % 2147483647) % n, pick = <T>(a: T[]) => a[rnd(a.length)], D = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'], two = (n: number) => String(n).padStart(2, '0');
   const time = () => { const a = 6 + rnd(8); return `${two(a)}:${pick(['00', '30'])}-${two(a + 2 + rnd(11))}:00`; }, set = () => pick([() => `${pick(D)}-${pick(D)}`, () => pick(D), () => `${pick(D)},${pick(D)}`, () => ''])(); const n = { bad: 0, soft: 0, fine: 0 };

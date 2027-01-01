@@ -1,6 +1,6 @@
 // 整修、閉館：地圖上寫的是平常幾點開，不會寫「從 11 月整修到明年 10 月」。搜尋到的網頁講得出哪天沒開的，就拿來對要去的那天。
 // 寧可漏掉也不要冤枉：標題就在講這個地方、日子緊接著寫「閉館」才算；只講一個展廳、停車場的，展覽的檔期，都不算。講給人聽的那一句（said）照它寫的日子寫，不自己算出一個。
-import { moon } from '../shared/ask.ts';
+import { moon } from '../shared/feasts.ts';
 import { engine } from '../shared/engine.ts';
 import { shutOn } from '../shared/proof.ts';
 import { count, trad } from '../shared/words.ts';

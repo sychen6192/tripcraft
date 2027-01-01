@@ -5,7 +5,7 @@ import { CARE, either, KID, LATE, PACE, purse, RIDE_MAX, WALK, type Brief } from
 import { engine } from './engine.ts';
 import { clauses, dry, FOOD, green, handled, has as eats, instead, MEAT, only, VEG, type Food } from './food.ts';
 import { PASSING, shutOn } from './proof.ts';
-import { headOf, spotsIn } from './spots.ts';
+import { headOf, holds, spotsIn } from './spots.ts';
 import type { Day, Trip } from './trip.ts';
 import { count, same } from './words.ts';
 
@@ -248,3 +248,16 @@ const told = (l: Line) => `${day(l.n)}${l.say}`;
 export function spoken(lines: Line[]): string[] { const by = new Map<string, number[]>(); for (const { n, say } of lines) by.set(say, [...(by.get(say) ?? []), n]); return [...by].map(([say, a]) => `${a.some(Boolean) ? `第 ${uniq(a.filter(Boolean)).join('、')} 天` : ''}${say}`); }
 /** 沒做到的，一個條件一句。給模型看，也給他請 AI 改的時候用。only 有給就只留那幾句 */
 export const unmet = (t: Trip | null, only: (l: Line, of: Of) => boolean = () => true): string[] => met(t).terms.flatMap(m => { const a = m.lines.filter(l => l.miss && only(l, m.of!)); return a.length ? [`${m.ask}：${spoken(a).join('；')}`] : []; });
+
+const SWITCH = /[改換](?:成|為|去|到|排|玩|走|個|做)*/, ONE_DAY = /第\s*[\d一二兩三四五六七八九十]+\s*[天站晚]|最後一[天晚]|[那隔當]天|[早午晚]餐/, NOT_GO = /(?:不|別|沒)(?:想|要|用|打算)?再?[去排玩]|取消|放棄|跳過|不要了/, OTHER = /(?:別的?|其他|另外?一?個?|一?個)(?:地方|城市|縣市|國家|地點)/;
+/** 他要換去別的地方，哪些條件還算數。為那裡點名的、說不去的、看過說這樣就好的，到了別的地方都不算，這次又講到的才留；人、步調、吃的照舊。
+ *  還是同一個地方（「整個重排」）就原封不動。said 是他說過的話，一則一個，最後一則是現在這句；只往回看三則 */
+export function afresh(t: Trip | null, said: string[]): Brief | undefined {
+  const b = t?.brief; if (!t || !b || !(b.must || b.care || b.fine)) return b; const old = flat([t.destination, t.title, ...t.days.flatMap(d => [d.theme, ...(d.slots ?? []).map(s => s.name)])].join(' ')), was = spotsIn(old);
+  for (let i = said.length - 1; i >= 0 && i > said.length - 4; i--) {
+    const all = said[i].split(/[,，。;；!！?？\n]/).filter(c => !ONE_DAY.test(c)), go = all.flatMap(c => { const [, ...to] = c.split(SWITCH); return to.length ? [...spotsIn(to.join(' ')), ...(OTHER.test(to.join(' ')) || OTHER.test(c) ? ['?'] : [])] : NOT_GO.test(c) ? [] : spotsIn(c); }); if (!go.length) continue;
+    if (!go.includes('?') && go.some(p => old.includes(flat(p)) || was.some(q => holds(p, q)))) return b; const now = flat(said.slice(i).join(' ')), named = (k: string) => either(k).some(x => now.includes(flat(x)));
+    const { must, care, fine, ...rest } = b, m = must?.filter(named), c = care?.filter(x => { const k = flat(/^不去(.+)$/.exec(x)?.[1]); return !k || KIND.test(k) || !CORE.test(k) || named(k); }); return { ...rest, ...(m?.length && { must: m }), ...(c?.length && { care: c }) };
+  }
+  return b;
+}

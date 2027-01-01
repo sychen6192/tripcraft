@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { aboutTerms, amend, retune } from '../shared/ask.ts';
 import { bare, CARE, facts, KID, LATE, LIKE, PACE, RIDE, RIDE_MAX, terms, trimBrief, WALK, type Brief } from '../shared/brief.ts';
-import { met, okay, spoken, sumOf, unmet } from '../shared/met.ts';
+import { afresh, met, okay, spoken, sumOf, unmet } from '../shared/met.ts';
 import { buildTurn, turnFix } from '../shared/prompt.ts';
+import { holds } from '../shared/spots.ts';
 import { finish, type Left } from '../shared/text-turn.ts';
 import { applyOp, asTrip, tidy, Turn, type Trip } from '../shared/trip.ts';
 import { sample } from './mock-llm.ts';
@@ -143,3 +144,16 @@ test('缺東缺西、字很長、四十天，都算得完、不會壞；條件�
   const long = on({ must: ['甲'.repeat(24)], care: ['不去' + '乙'.repeat(20), '不吃' + '牛'.repeat(20)], budget: '一'.repeat(24), from: '台'.repeat(24) }, { ...sample(), budget: { total: '1'.repeat(200) } }), z = performance.now(); met(long); assert.ok(performance.now() - z < 100);
 });
 test('條件跟著行程走：同一個修改兩邊算出來一樣，改條件不會動到行程', () => { const t = sample() as Trip, op = { set: 'brief', value: { care: ['吃素'], must: ['林百貨'], fine: ['甲'] } } as const, a = applyOp(t, op)!.trip, b = applyOp(t, op)!.trip; assert.deepEqual(a, b); assert.deepEqual(bare(a), bare(tidy(structuredClone(t)))); assert.equal(amend(a.brief!, '我們家都不吃牛', '2027-01-02')!.care!.join(), '吃素,不吃牛'); });
+test('換去別的地方重排：為原本那裡點名的、說這樣就好的不帶過去，人、步調、吃的照舊；同一個地方重排就都留著', () => {
+  const brief: Brief = { people: 2, pace: '輕鬆', must: ['林百貨', '牛肉湯'], care: ['不去花園夜市', '不去夜市', '不吃牛', '膝蓋不好'], fine: ['要有林百貨：還沒排進去'] }, still = { people: 2, pace: '輕鬆', care: ['不去夜市', '不吃牛', '膝蓋不好'] };
+  const old = (destination: string, title: string, ...names: string[]) => on(brief, { ...trip({ slots: names.map(n => stop(n)) }), destination, title }), tainan = old('台南', '台南三天兩夜', '赤崁樓'), go = (t: Trip, ...said: string[]) => { const b = afresh(t, said); return b === t.brief ? '都留' : b; };
+  for (const said of [['台南三天，要去林百貨', '改去大阪五天'], ['不去台南了，改去大阪'], ['台南不去了換成花蓮'], ['取消台南，排九份兩天一夜'], ['台南改成日本'], ['換一個地方'], ['換個城市吧'], ['改去大阪', '五天'], ['我想去京都大阪五天']]) assert.deepEqual(go(tainan, ...said), still, said.join());
+  for (const said of [['整個重排，輕鬆一點'], ['重排台南四天'], ['全部重來'], ['不想去高雄，重排'], ['第二天改去高雄', '整個重排'], ['改去大阪', '算了', '好', '五天']]) assert.equal(go(tainan, ...said), '都留', said.join());
+  // 這次又講到的才留
+  assert.deepEqual(go(on({ ...brief, must: ['林百貨', '牛肉湯', '環球影城'] }, tainan), '改去大阪，還是要吃牛肉湯', '4/1 出發，一定要去環球影城'), { ...still, must: ['牛肉湯', '環球影城'] }); assert.deepEqual(go(tainan, '改去高雄，一樣不去花園夜市'), { ...still, care: brief.care });
+  // 講國名、一大片的：裡面就有原本去的地方，還是同一趟
+  const tokyo = old('東京', '東京五天四夜', '淺草寺'), otaru = old('札幌', '北海道五天', '小樽運河'); assert.equal(go(tokyo, '日本五天重排'), '都留'); assert.deepEqual(go(tokyo, '改去韓國'), still); assert.deepEqual(go(tokyo, '改成日本別的城市'), still); assert.equal(go(otaru, '改排北海道七天'), '都留'); assert.equal(go(otaru, '改成小樽三天'), '都留'); assert.deepEqual(go(otaru, '改成沖繩三天'), still);
+  assert.deepEqual([['日本', '東京'], ['日本', '首爾'], ['北海道', '小樽'], ['北海道', '那霸'], ['沖繩', '石垣島'], ['法國', '巴黎'], ['泰國', '普吉'], ['東京', '大阪'], ['美國', '溫哥華']].map(([a, b]) => holds(a, b)), [true, false, true, false, true, true, true, false, false]);
+  // 沒有條件、沒有點名的，不用動
+  assert.equal(afresh(null, ['改去大阪']), undefined); assert.deepEqual(afresh(on({ people: 2 }, tainan), ['改去大阪']), { people: 2 });
+});

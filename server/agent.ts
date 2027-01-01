@@ -5,7 +5,6 @@ import { history, leaked, textOf, unthink, type Msg, type Plain } from '../share
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
 import { aboutTerms } from '../shared/ask.ts';
-import { unmet } from '../shared/met.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
 import { check, defer, tidy, Turn, type Day, type Op, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
@@ -64,7 +63,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
         const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }, atlas), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
-          const content = buildTurn({ today, web: canSearch, trip: turn.trip, ...check(turn.trip), ...(t === text && { wish: unmet(turn.trip), now: turn.strict }), text: t, mode: 'tools' });
+          const content = buildTurn({ today, web: canSearch, trip: turn.trip, brief: turn.brief, ...check(turn.trip), ...(t === text && { wish: turn.wish, now: turn.strict }), text: t, mode: 'tools' });
           const r = await agent.stream({ messages: [...before, { role: 'user', content }], abortSignal: signal });
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;

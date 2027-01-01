@@ -76,6 +76,15 @@ test('換成別的旅程：清空先扣著，寫出第一天才跟著一起送�
   // 還沒有行程的時候沒有東西要留，照樣馬上看得到
   const first = await chat({ messages: [user('京都一天')], trip: null }, [over, setDay(1, d), { text: '好了。' }]); assert.equal(Object.keys(first.ops[0])[0], 'reset'); assert.equal(first.did, '完整行程（1 天、3 站）');
 });
+test('換去別的城市：為原本那裡點名的不跟模型說，也不帶到新的行程；跟著清空一起送，兩邊算的才會一樣', async () => {
+  const t = { ...sample(), brief: { people: 2, must: ['林百貨', '牛肉湯'], care: ['不吃牛'], fine: ['要有牛肉湯：還沒排進去'] } }, d = withoutDate(t.days[0]), line = (o: object) => JSON.stringify(o) + '\n', left = { people: 2, care: ['不吃牛'] };
+  const over = { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 1 天', destination: '京都', startDate: '2027-04-02', dayCount: 1 } }] }, text = { text: '換。\n<trip-ops>\n' + line({ reset: true, brief: { people: 9 } }) + line({ set: 'title', value: '京都' }) + line({ set: 'day', n: 1, value: d }) + '</trip-ops>' };
+  for (const [mode, script] of [['tools', [over, setDay(1, d), { text: '換好了。' }]], ['text', [text]]] as [string, Step[]][]) {
+    const run = async (say: string) => { llm.script = [...script, ...Array(6).fill({ text: '好了。' })]; llm.seen.length = 0; const ops: any[] = []; for await (const c of runAgent({ model: getModel('mock-qwen'), messages: [user(say) as any], trip: structuredClone(t) as any, mode: mode as 'tools' })) if (c.type === 'data-op') ops.push(c.data); return { ops, trip: applied(t, ops), told: String(llm.seen[0].messages.findLast((m: any) => m.role === 'user').content) }; };
+    const a = await run('改去京都一天'); assert.deepEqual(a.ops.find(o => 'reset' in o), { reset: true, brief: left }, mode); assert.deepEqual(a.trip.brief, left); assert.doesNotMatch(a.told, /他點名的|還沒照做|說這樣就好/); assert.match(a.told, /一定要注意：不吃牛/);
+    const b = await run('整個重排成一天'); assert.deepEqual(b.ops.find(o => 'reset' in o), { reset: true }, mode); assert.deepEqual(b.trip.brief, t.brief); assert.match(b.told, /他點名的，都要排進去：林百貨、牛肉湯/);
+  }
+});
 test('設完天數就收工：會要它把缺的天數補完，而且記得原本的要求', async () => {
   const [d1, d2] = sample().days.map(withoutDate), start = { name: 'set_trip', args: { title: '台南', startDate: '2026-11-06', dayCount: 2 } };
   const r = await chat({ messages: [user('台南兩天，想吃小吃')], trip: null }, [{ calls: [start] }, { text: '台南兩天排好：第一天古蹟。' }, setDay(1, d1), { text: '寫了第一天。' }, setDay(2, d2), { text: '補完了。' }, { text: '其他先不寫。' }]);

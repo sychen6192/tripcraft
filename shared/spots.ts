@@ -6,6 +6,10 @@ export const SPOT = new RegExp(`(?:${CITY}|環島|花東|九份|平溪|淡水|�
 const WIDE = /^(?:環島|花東|日本|北海道|沖繩|九州|四國|韓國|中國|雲南|新疆|西藏|泰國|越南|馬來西亞|印尼|菲律賓|柬埔寨|寮國|緬甸|印度|尼泊爾|不丹|斯里蘭卡|馬爾地夫|土耳其|以色列|約旦|埃及|摩洛哥|肯亞|南非|[北東南西]歐|歐洲|英國|蘇格蘭|愛爾蘭|法國|普羅旺斯|德國|奧地利|捷克|瑞士|義大利|西西里島?|西班牙|葡萄牙|荷蘭|比利時|丹麥|瑞典|挪威|芬蘭|冰島|希臘|克羅埃西亞|匈牙利|波蘭|美國|美[西東]|夏威夷|阿拉斯加|加拿大|墨西哥|秘魯|巴西|阿根廷|澳洲|紐西蘭|帛琉|斐濟)$/, HEAD = new RegExp('^' + SPOT.source, 'u');
 /** 名字開頭是哪個城市的：「高雄流行音樂中心」是高雄，「日本環球影城」看不出來 */
 export const headOf = (s: string) => { const h = HEAD.exec(s)?.[0] ?? ''; return WIDE.test(h) ? '' : h; };
+const LAND = /^(?:日本|韓國|中國|泰國|越南|新加坡|馬來西亞|印尼|菲律賓|柬埔寨|寮國|緬甸|印度|尼泊爾|不丹|斯里蘭卡|馬爾地夫|杜拜|土耳其|以色列|約旦|埃及|摩洛哥|肯亞|南非|歐洲|北歐|英國|愛爾蘭|法國|德國|奧地利|捷克|瑞士|義大利|西班牙|葡萄牙|荷蘭|比利時|丹麥|瑞典|挪威|芬蘭|冰島|希臘|克羅埃西亞|匈牙利|波蘭|美國|關島|塞班島\??|加拿大|墨西哥|秘魯|巴西|阿根廷|澳洲|紐西蘭|帛琉|斐濟|大溪地)$/;
+const LIST = SPOT.source.replace(/\(\?:|\)/g, '').split('|'), at = (s: string) => LIST.findIndex(x => new RegExp(`^${x}$`).test(s));
+/** small 在不在 big 裡面：「日本」有東京，「北海道」有小樽。上面那張表是一國一國排的，跟在後面、到下一個一樣大的為止都是它的 */
+export const holds = (big: string, small: string) => { const i = at(big), j = at(small), next = LAND.test(big) ? LAND : WIDE; return WIDE.test(big) && i >= 0 && j > i && !LIST.slice(i + 1, j + 1).some(x => next.test(x)); };
 /** 這句裡認得的地名，剛好一個才算 */
 export const known = (s: string) => { const a = spotsIn(s); return a.length === 1 ? a[0] : undefined; };
 /** 這句話講到的地方，照順序。「大阪京都五天」是兩個 */

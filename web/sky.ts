@@ -1,7 +1,7 @@
 // 出發前的預報。行程裡十六天內的那幾天，打開的時候去主機拿新的（/api/sky），之後三個小時換一次。
 // 存在這台，出國沒網路也看得到，畫面上會寫是哪天查的。不進行程，也不同步：再查就有的東西，不值得跟別人的修改搶。
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { cells, CELLS, outlooks, type Outlook, type Skies } from '../shared/sky.ts';
+import { cells, CELLS, outlooks, within, type Outlook, type Skies } from '../shared/sky.ts';
 import { todayISO, type Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
 import { ls, SKY_KEY, spare, store } from './store.ts';
@@ -28,5 +28,5 @@ export function useSky(id: string, trip: Trip | null, on: boolean): { list: Outl
     go(); const i = setInterval(go, 60_000); document.addEventListener('visibilitychange', go); addEventListener('online', go); return () => { off = true; clearInterval(i); document.removeEventListener('visibilitychange', go); removeEventListener('online', go); };
   }, [on, key, id]);
   const hour = new Date().getHours(), list = useMemo(() => outlooks(trip, have.sky, today, hour), [trip, have.sky, today, hour]);
-  return { list, did: o => now.current.did[o.date] === mark(o), done: o => put({ ...now.current, did: { [o.date]: mark(o), ...Object.fromEntries(Object.entries(now.current.did).filter(([d]) => d >= today && d !== o.date)) } }) };
+  return { list, did: o => { try { return within(o.wet, JSON.parse(now.current.did[o.date] ?? 'null')); } catch { return false; } }, done: o => put({ ...now.current, did: { [o.date]: mark(o), ...Object.fromEntries(Object.entries(now.current.did).filter(([d]) => d >= today && d !== o.date)) } }) };
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Trip } from '../shared/trip.ts';
 
-const { cellOf, cells, dodge, outlooks, readCells, skyAll, skyLine, wetOf } = await import('../shared/sky.ts'), { addDays } = await import('../shared/trip.ts');
+const { cellOf, cells, dodge, outlooks, readCells, skyAll, skyLine, wetOf, within } = await import('../shared/sky.ts'), { addDays } = await import('../shared/trip.ts');
 type Hours = Record<number, number>;
 const TODAY = '2027-03-10', TAINAN = { lat: 22.99, lng: 120.2 }, CITY = cellOf(22.99, 120.2);
 const stop = (time: string, name: string, at: object = TAINAN) => ({ time, name, ...at }), trip = (...days: object[][]): Trip => ({ title: '台南', startDate: '2027-03-12', days: days.map((slots, i) => ({ date: addDays('2027-03-12', i), slots })) }) as unknown as Trip;
@@ -36,6 +36,11 @@ test('夜市逛到半夜，看的是隔天的凌晨；風很大、還早的、�
 test('到了當天：已經過去的雨不再講，走完了只剩溫度', () => {
   const t = trip([stop('09:00–11:00', '安平老街'), stop('14:00–17:00', '四草')]), at = (hour: number) => outlooks(t, { [CITY]: sky(day('2027-03-12', { 9: 90, 10: 90, 15: 60 })) }, '2027-03-12', hour)[0];
   assert.equal(skyLine(at(8)), '18–26°C，09:00–11:00、15:00–16:00 降雨機率 90%'); const noon = at(12); assert.equal(skyLine(noon), '18–26°C，15:00–16:00 降雨機率 60%'); assert.deepEqual(noon.under, ['四草']); assert.equal(skyLine(at(20)), '18–26°C'); assert.equal(dodge(at(20)), '');
+});
+test('當天看的時候前半天過了，不說「整天」；時間過去、雨變短了，還是同一場，不再叫他避開', () => {
+  const t = trip([stop('09:00–11:00', '億載金城'), stop('11:30–13:30', '安平樹屋'), stop('14:00–18:00', '四草綠色隧道')]), have = { [CITY]: sky(day('2027-03-12', Object.fromEntries([13, 14, 15, 16, 17].map(h => [h, 80])))) }, at = (hour: number) => outlooks(t, have, '2027-03-12', hour)[0];
+  assert.deepEqual([0, 12, 14, 15].map(h => skyLine(at(h)).split('，')[1]), ['13:00–18:00 降雨機率 80%', '13:00–18:00 降雨機率 80%', '14:00–18:00 降雨機率 80%', '15:00–18:00 降雨機率 80%']); assert.ok(at(14).all === false && /14:00–18:00/.test(dodge(at(14))));
+  const did = JSON.parse(JSON.stringify(at(0).wet)); assert.ok(within(at(0).wet, did) && within(at(15).wet, did)); assert.equal(within([[12, 18]], did), false, '多下了一個小時，要再講'); assert.equal(within([[13, 14], [20, 21]], did), false); for (const x of [null, undefined, 'x', {}, [null], [1]]) assert.equal(within([[13, 14]], x), false);
 });
 test('早上在平地、下午上山：冷的那邊也要講；雨看那個小時人在哪', () => {
   const hill = cellOf(23.51, 120.8), t = trip([stop('09:00–11:00', '嘉義公園', { lat: 23.48, lng: 120.47 }), stop('14:00–17:00', '阿里山', { lat: 23.51, lng: 120.8 })]);

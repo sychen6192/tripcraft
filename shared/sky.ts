@@ -44,7 +44,7 @@ export function cells(t: Trip | null, today: string): string[] {
 type Hours = [from: number, to: number];
 export interface Outlook {
   /** 第幾天，從 1 算 */ n: number; date: string; hi: number; lo: number; /** 在外面的時候最高的降雨機率；那邊沒給就是 null */ p: number | null;
-  /** 哪幾個小時會下雨。過了半夜的接著往上加 */ wet: Hours[]; /** 在外面的時間幾乎都會下 */ all: boolean; /** 下雨的時候在哪幾站 */ under: string[];
+  /** 哪幾個小時會下雨。過了半夜的接著往上加 */ wet: Hours[]; /** 在外面的時間幾乎都會下。當天看的時候前半天已經過了，就不說整天 */ all: boolean; /** 下雨的時候在哪幾站 */ under: string[];
   gust: number | null; /** 還早，會再變 */ far: boolean; /** 什麼時候查的 */ at: number;
 }
 /** 整趟看得到預報的那幾天，照行程那天幾點在哪裡算：半夜下的雨跟他沒關係。hour 是現在幾點，今天已經過去的那幾個小時不用再講 */
@@ -55,7 +55,7 @@ function one(t: Trip, i: number, at: (string | undefined)[], have: Skies, today:
   const d = t.days[i], date = d.date; if (!date || !soon(date, today)) return null;
   const first = at.find(c => c), spots = at.map(c => c ?? first), own = [...new Set(spots)].flatMap(c => (c && have[c] ? [have[c]] : [])), on = own.flatMap(s => s.days.filter(x => x.date === date)); if (!on.length) return null;
   const times = engine.dayRanges(d.slots), stays = times.flatMap((r, j) => (r ? [{ r, j }] : [])).sort((a, b) => a.r[0] - b.r[0]);
-  const from = Math.max(stays.length ? Math.floor(stays[0].r[0] / 60) : 8, date === today ? hour : 0), to = stays.length ? Math.ceil(Math.max(...stays.map(x => x.r[1])) / 60) : 21;
+  const start = stays.length ? Math.floor(stays[0].r[0] / 60) : 8, from = Math.max(start, date === today ? hour : 0), to = stays.length ? Math.ceil(Math.max(...stays.map(x => x.r[1])) / 60) : 21;
   /** 那個小時人在哪：那時候待的那一站，路上的算前一站 */
   const spot = (h: number) => { const j = stays.findLast(x => x.r[0] < (h + 1) * 60)?.j ?? stays[0]?.j; return (j !== undefined && spots[j]) || spots.find(c => c && have[c]) || ''; };
   const rain = (h: number): number | null => { const day = addDays(date, Math.floor(h / 24)); return have[spot(h)]?.days.find(x => x.date === day)?.rain[h % 24] ?? null; };
@@ -63,7 +63,7 @@ function one(t: Trip, i: number, at: (string | undefined)[], have: Skies, today:
   for (const x of list) if (x.p !== null && x.p >= LIKELY) { const end = wet.at(-1); if (end && x.h - end[1] <= 1) end[1] = x.h + 1; else wet.push([x.h, x.h + 1]); } // 中間停一個小時的算同一陣
   const gusts = on.flatMap(x => (x.gust === null ? [] : [x.gust])), hours = wet.reduce((n, [a, b]) => n + b - a, 0), far = date > addDays(today, NEARLY);
   const under = far ? [] : stays.filter(({ r }) => wet.some(([a, b]) => Math.min(r[1], b * 60) - Math.max(r[0], a * 60) >= 20)).flatMap(({ j }) => d.slots[j].name || []);
-  return { n: i + 1, date, hi: Math.round(Math.max(...on.map(x => x.hi))), lo: Math.round(Math.min(...on.map(x => x.lo))), p, wet, all: hours >= 5 && hours >= list.length * .8, under, gust: gusts.length ? Math.round(Math.max(...gusts)) : null, far, at: Math.min(...own.map(s => s.at)) };
+  return { n: i + 1, date, hi: Math.round(Math.max(...on.map(x => x.hi))), lo: Math.round(Math.min(...on.map(x => x.lo))), p, wet, all: from === start && hours >= 5 && hours >= list.length * .8, under, gust: gusts.length ? Math.round(Math.max(...gusts)) : null, far, at: Math.min(...own.map(s => s.at)) };
 }
 
 // —— 講 ——
@@ -80,6 +80,8 @@ export function skyAll(list: Outlook[]): string {
   const rain = wet.length > 3 ? `${wet.map(o => short(o.date)).join('、')} 降雨機率超過一半` : wet.length ? wet.map(o => `${short(o.date)} ${when(o)}降雨機率 ${o.p}%`).join('；') : known.length ? `降雨機率最高 ${Math.max(...known)}%` : '';
   return [`${a === b ? short(a) : `${short(a)} 到 ${short(b)}`}，${warm(Math.min(...list.map(o => o.lo)), Math.max(...list.map(o => o.hi)))}`, rain, near.length < list.length && (near.length ? `${short(list.find(o => o.far)!.date)} 以後的還會再變` : '還早，還會再變')].filter(Boolean).join('。') + '。';
 }
+/** 這幾陣雨是不是都在 old 裡面：當天時間過去了、雨變短了，也算處理過的那一場 */
+export const within = (wet: Hours[], old: unknown) => Array.isArray(old) && wet.every(([a, b]) => old.some(x => Array.isArray(x) && x[0] <= a && b <= x[1]));
 /** 給模型看的：那天早上六點以後，哪幾個小時會下 */
 export function wetOf(d: SkyDay): string {
   const wet: Hours[] = []; let top = 0; d.rain.forEach((p, h) => { if (h < 6 || p === null || p < LIKELY) return; top = Math.max(top, p); const end = wet.at(-1); if (end && h - end[1] <= 1) end[1] = h + 1; else wet.push([h, h + 1]); });
