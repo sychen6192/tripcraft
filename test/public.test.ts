@@ -1,5 +1,6 @@
 // 給別人用之前要有的：隱私權和條款、帶走資料、刪帳號、別讓一個人把大家卡住、付費的天氣
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test, { before } from 'node:test';
 import type { Cost, Row } from '../shared/money.ts';
 import { mockLLM, sample, type Mock } from './mock-llm.ts';
@@ -118,4 +119,8 @@ test('天氣：有金鑰就走付費版的網址，自架的走自己的；查�
     ok = false; const tools = makeTools(new Turn(sample(), '2027-03-01'), { op() {}, source() {} }) as any, run = () => tools.get_weather.execute({ lat: 23, lng: 120, startDate: '2027-08-02', days: 1 }, {}), n = seen.length; assert.match(await run(), /不用再查/); assert.match(await run(), /不用再查/); assert.equal(seen.length, n + 1, '第二次不用再問');
     const was = config.weather; config.weather = undefined; assert.equal('get_weather' in makeTools(new Turn(sample(), '2027-03-01'), { op() {}, source() {} }), false); config.weather = was;
   } finally { globalThis.fetch = real; console.warn = warn; }
+});
+test('Docker 建得起來：打包會讀的檔，.dockerignore 都有放行。少一個，更新的人就停在舊版', () => {
+  const file = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), pass = file('.dockerignore').split('\n').filter(l => l.startsWith('!')).map(l => l.slice(1)), used = [...file('vite.config.ts').matchAll(/'((?:docs|skill)\/[\w./-]+|THIRD_PARTY_NOTICES\.md)'/g)].map(m => m[1]);
+  assert.ok(used.length >= 4); for (const f of used) { assert.ok(file(f).length > 100); assert.ok(pass.some(p => f === p || f.startsWith(p + '/')), f); }
 });
