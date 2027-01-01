@@ -5,16 +5,18 @@ import { join } from 'node:path';
 import test, { mock } from 'node:test';
 import { swapOf } from '../shared/chat.ts';
 import { met } from '../shared/met.ts';
-import { applyOp, Turn, type Trip } from '../shared/trip.ts';
+import { applyOp, check, Turn, type Trip } from '../shared/trip.ts';
 import { mockLLM, type Mock } from './mock-llm.ts';
-import { shopSite, TAINAN } from './shop-site.ts';
+import { OSAKA, shopSite, TAINAN } from './shop-site.ts';
 
 // 從真的店家清單挑：清單是假的資料站（見 shop-site.ts），地圖只認得三個地方
 let llm: Mock, site: Awaited<ReturnType<typeof shopSite>>, dir = '', map: string[] = [], /** 在背景查幾點開的，框很小 */ hours: string[] = []; const real = globalThis.fetch, MAP: Record<string, [number, number]> = { 台南: [22.9975, 120.2025], 赤崁樓: [22.9975, 120.2025], 安平古堡: [23.0016, 120.1608] };
+/** 連鎖店：清單上台南有七家，每一家開的時間不一樣 */
+const CHAIN = [[22.99289, 120.19885, 'Mo-Su 10:00-21:00'], [22.99471, 120.20949, '24/7'], [22.98681, 120.1978, 'Mo-Su 10:00-21:00']].map(([lat, lon, opening_hours], i) => ({ name: '麥當勞', display_name: '麥當勞', lat: String(lat), lon: String(lon), category: 'amenity', type: 'fast_food', osm_type: 'way', osm_id: 100 + i, extratags: { opening_hours } }));
 const at = (name: string, lat = TAINAN.lat, lng = TAINAN.lng) => ({ name, lat, lng }), base = (trip: Partial<Trip> = {}): Trip => ({ destination: '台南', startDate: '2027-03-12', days: [], ...trip });
 test.before(async () => {
   llm = await mockLLM([], { fallback: body => { const q = JSON.stringify(body.messages.at(-1)); return { text: /在地圖上登記的名字/.test(q) ? '1. 不知道\n2. 不知道' : /這趟行程裡有幾家/.test(q) ? '1. 留著\n2. 六千牛肉湯' : '好。' }; } }); site = await shopSite(); dir = mkdtempSync(join(tmpdir(), 'pick-')); Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_MODELS: 'mock', LLM_POLISH: 'off', OSRM_URL: 'off', WEATHER_URL: 'off', NOMINATIM_URL: 'http://map.test' }); mock.method(console, 'log', () => {});
-  mock.method(globalThis, 'fetch', async (u: string | URL | Request, init?: RequestInit) => { const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); const q = url.searchParams.get('q')!, [x0, , x1] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [0, 0, 9]; (x1 - x0 < 0.3 ? hours : map).push(q); return Response.json(Object.entries(MAP).filter(([k]) => q.endsWith(k)).map(([name, [lat, lon]]) => ({ name, display_name: name, lat: String(lat), lon: String(lon), type: 'attraction' }))); });
+  mock.method(globalThis, 'fetch', async (u: string | URL | Request, init?: RequestInit) => { const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); const q = url.searchParams.get('q')!, [x0, , x1] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [0, 0, 9]; (x1 - x0 < 0.3 ? hours : map).push(q); if (q.endsWith('麥當勞')) return Response.json(CHAIN); return Response.json(Object.entries(MAP).filter(([k]) => q.endsWith(k)).map(([name, [lat, lon]]) => ({ name, display_name: name, lat: String(lat), lon: String(lon), type: 'attraction' }))); });
   (await import('../server/shops.ts')).openShops(site.url, dir);
 });
 test.beforeEach(() => { map = []; hours = []; });
@@ -40,6 +42,29 @@ test('他吃素：換的、列的都只有素食', async () => {
   // 清單上分得出來是素食的那幾家，寫不寫菜色都知道有素的；地圖沒登記它，就不說查過幾點開
   const shop = /、?([^、\n]+?)（素食/.exec(line.split('）：')[1])![1], b = await atlas(base({ brief: { care: ['吃素'] } })); b.turn.apply({ set: 'day', n: 1, value: { slots: [at('赤崁樓')], dining: [{ meal: '午餐', place: shop }, { meal: '晚餐', place: '福泰飯桌' }] } }); assert.equal(met(b.turn.trip).terms[0].good, ''); await b.c.day(b.turn.trip!.days[0]); await b.c.settled(2000); for (const o of b.c.proven()) b.turn.apply(o);
   assert.equal(b.turn.trip!.proof![shop].veg, 'only'); assert.equal(b.turn.trip!.proof![shop].hours, undefined); assert.equal(b.turn.trip!.proof!.福泰飯桌.veg, undefined); assert.deepEqual(b.c.proven(), [], '記過的不再送'); assert.equal(met(b.turn.trip).terms[0].good, '2 餐裡有 1 餐寫得出素的');
+});
+test('大阪的民宿查不到，不會換成台南的；寫了是哪個城市、提到哪一站就看那裡，說不準的不換', async () => {
+  const both = [{ slots: [at('赤崁樓'), at('神農街', 22.9985), at('林百貨', 22.9917, 120.2024)] }, { slots: [at('道頓堀', OSAKA.lat, OSAKA.lng), at('心齋橋', OSAKA.lat + 0.001, OSAKA.lng)] }], go = async (area: string, reason: string, trip: Partial<Trip> = { destination: '台南、大阪', days: both }) => {
+    const { turn, c } = await atlas(base(trip)); turn.apply({ set: 'hotelAreas', value: [{ area, reason, options: [{ tier: '平價', name: '月光海景文旅' }] }] }); assert.deepEqual(await c.hotels(), ['月光海景文旅']); let list = ''; await c.swap(async p => { list = p.split('\n').at(-1)!; return ''; }); return [list, await c.instead('月光海景文旅')];
+  };
+  for (const [area, why] of [['大阪難波', '離道頓堀近'], ['難波', '走得到道頓堀'], ['市中心', '交通方便']]) assert.deepEqual(await go(area, why), ['', ''], area);
+  for (const [area, why] of [['台南車站', '搭車方便'], ['中西區', '離赤崁樓近']]) { const [list, say] = await go(area, why); assert.match(list, /月光海景文旅（推薦的住宿）：.*大飯店（飯店/, area); assert.match(say, /附近真的有的：.*大飯店（飯店/, area); } assert.match((await go('中西區', '走得到', { days: both.slice(0, 1) }))[0], /大飯店/, '只去一個地方，就是那幾站附近');
+});
+test('問正式名稱的時候，模型把編的店翻成附近真的一家，不能因為這樣就說有；國外的名字本來就不一樣，反過來問得出原本的名字才算', async () => {
+  const go = async (city: string, p: { lat: number; lng: number }, name: string, official: string, back = '') => { const { turn, c } = await atlas(base({ destination: city })); turn.apply({ set: 'day', n: 1, value: { slots: [{ name: '赤崁樓', lat: p.lat, lng: p.lng }], dining: [{ meal: '午餐', place: name }] } }); await c.day(turn.trip!.days[0]); assert.ok(c.lost().includes(name)); const asks: string[] = []; await c.again(async q => { asks.push(q); return q.startsWith('下面是幾家店') ? `1. ${back}` : `${/(\d+)\. /.exec(q.split('\n').find(l => l.includes(name) && /^\d/.test(l))!)![1]}. ${official}`; }); c.close(); return [!c.lost().includes(name), asks.length]; };
+  assert.deepEqual(await go('大阪', OSAKA, '月光海景小館', '美津の', '美津野大阪燒'), [false, 2], '反過來問，講出來的是別的名字'); assert.deepEqual(await go('大阪', OSAKA, '水野燒', '美津の', '水野燒'), [true, 2]); assert.deepEqual(await go('大阪', OSAKA, '美津野大阪燒', '美津の'), [true, 1], '看得出是同一家，不用再問');
+  assert.deepEqual(await go('台南', TAINAN, '阿婆牛肉湯店', '六千牛肉湯'), [false, 1], '只有「牛肉湯」一樣，不是同一家'); assert.deepEqual(await go('台南', TAINAN, '月光海景小館', '福泰飯桌'), [false, 1]);
+});
+test('連鎖店只寫了店名，不知道是哪一家，最近那家幾點開不能拿來用；寫了位置就看那一家', async () => {
+  const meal = async (hours: string) => { const { turn, c } = await atlas(base()); turn.apply({ set: 'day', n: 1, value: { slots: [at('赤崁樓', 22.9917, 120.2024)], dining: [{ meal: '宵夜', place: '麥當勞', time: '22:30–23:30', hours }] } }); const r = await c.day(turn.trip!.days[0]); assert.deepEqual(r.lost, []); await c.settled(2000); for (const o of c.proven()) turn.apply(o); return [turn.trip!.proof!.麥當勞.hours, turn.trip!.days[0].dining[0].hours, check(turn.trip).errors.filter(e => e.includes('麥當勞')).length]; };
+  assert.deepEqual(await meal('24 小時營業'), [undefined, '24 小時營業', 0]); assert.deepEqual(await meal('待確認'), [undefined, '待確認', 0]);
+  const { c } = await atlas(base({ days: [{ slots: [at('赤崁樓')] }] })), got = await c.lookup([{ name: '麥當勞', at: { lat: 22.9917, lng: 120.2024 }, meal: true }]); assert.equal(got.麥當勞.hours, undefined, '自己按「去查」也一樣');
+  const b = await atlas(base()); b.turn.apply({ set: 'day', n: 1, value: { slots: [{ ...at('麥當勞', 22.9948, 120.2094), openingHours: '待確認' }] } }); await b.c.day(b.turn.trip!.days[0]); await b.c.settled(2000); for (const o of b.c.proven()) b.turn.apply(o); assert.equal(b.turn.trip!.proof!.麥當勞.ref, 'way/101');
+});
+test('列店之前看他講的是什麼：「天氣因素」「日式元素」不是要吃素；「第三天」「最後一天」「3/14」都聽得懂；去兩個城市又沒說哪天，就不列', async () => {
+  for (const s of ['考慮天氣因素幫我排', '想找有日式元素的老屋', '想帶素描本去畫畫', '我們都不吃素']) assert.match(await (await atlas(null)).c.menu('台南兩天，' + s), /福泰飯桌/, s); for (const s of ['有一個人吃素', '想吃蔬食', '附近有沒有素食']) assert.doesNotMatch((await (await atlas(null)).c.menu('台南兩天，' + s)).split('\n')[0], /福泰飯桌/, s);
+  const days = [{ slots: [at('赤崁樓'), at('林百貨', 22.9917)] }, { slots: [at('神農街', 22.9985)] }, { slots: [at('道頓堀', OSAKA.lat, OSAKA.lng)] }], { c } = await atlas(applyOp(base({ destination: '台南、大阪', days }), { set: 'title', value: '兩個城市' })!.trip), first = async (s: string) => (await c.menu(s)).split('\n')[0];
+  for (const s of ['第三天晚餐換一家', '第 3 天晚餐換一家', '最後一天晚餐換一家', '3/14 的晚餐換一家', 'Day 3 晚餐換一家']) assert.match(await first(s), /^第 3 天附近的吃的：.*(?:鳥貴族|牛排)/, s); assert.match(await first('第一天晚餐換一家'), /^第 1 天附近的吃的：.*台灣小吃/); assert.equal(await first('晚餐換一家'), '');
 });
 test('文字模式查不了，先列給它：新的行程列市中心的，點名要吃的先列；改行程只列那一站、那一天附近的；沒講到店就不列', async () => {
   const { c } = await atlas(null), menu = await c.menu('台南三天兩夜，想吃牛肉湯'); assert.match(menu, /^牛肉湯：.*六千牛肉湯/); assert.match(menu, /\n吃的：.*福泰飯桌/); assert.match(menu, /\n咖啡甜點：/); assert.equal(await c.menu('你好'), ''); assert.equal((await atlas(null)).c.menu('幫我記帳 300') instanceof Promise, true);

@@ -59,7 +59,7 @@ export const shopish = (name: string) => SHOP.test(name) || EAT.test(name);
 export const label = (s: Shop) => `${s.name}（${s.type}${s.far === undefined ? '' : `，${s.far < 1000 ? `${s.far} 公尺` : `${(s.far / 1000).toFixed(1)} 公里`}`}）`;
 /** 講得出名字的吃法，長的先認。國外的招牌不是中文，後面是當地的寫法 */
 const DISH = ('牛肉湯 牛肉麵 羊肉爐 羊肉湯 薑母鴨 麻油雞 鴨肉 鵝肉 虱目魚 鱔魚意麵 鍋燒意麵 擔仔麵 陽春麵 意麵 涼麵 米粉 鹹粥 米糕 油飯 滷肉飯 肉燥飯 爌肉飯 火雞肉飯 雞肉飯 排骨飯 便當 碗粿 肉粽 割包 肉圓 潤餅 春捲 棺材板 蚵仔煎 蝦捲 蝦仁飯 臭豆腐 鹽酥雞 雞排 水煎包 小籠包 水餃 鍋貼 餛飩 蔥油餅 蛋餅 飯糰 豆漿 燒餅 熱炒 海鮮 ' +
-  '拉麵|ラーメン|らーめん|ramen 烏龍麵|うどん 蕎麥麵|そば|蕎麦 壽司|寿司|鮨|すし|sushi 丼飯|丼 天婦羅|天ぷら|天麩羅 咖哩|カレー|curry 豬排|とんかつ|カツ 鰻魚|うなぎ|鰻 章魚燒|たこ焼き|たこやき 大阪燒|お好み焼|文字燒|もんじゃ 串炸|串かつ|串カツ 燒鳥|焼鳥|焼き鳥|やきとり 燒肉|焼肉|烤肉|갈비|고기|bbq 居酒屋 壽喜燒|すき焼 牛舌|牛タン 和牛 懷石|懐石 炸雞|치킨|からあげ 冷麵|냉면 拌飯|비빔밥 豆腐鍋|순두부 部隊鍋|부대찌개 人蔘雞|삼계탕 辣炒年糕|떡볶이 河粉|phở|pho 法國麵包|bánh_mì 冬蔭|tom_yum 打拋 芒果糯米 飲茶|點心|dim_sum 燒臘|燒味 雲吞麵|雲吞 茶餐廳 麻辣鍋 涮涮鍋|しゃぶ 火鍋|鍋 披薩|pizza 漢堡|burger 牛排|steak ' +
+  '拉麵|ラーメン|らーめん|ramen 烏龍麵|うどん 蕎麥麵|そば|蕎麦 壽司|寿司|鮨|すし|sushi 丼飯|丼 天婦羅|天ぷら|天麩羅 咖哩|カレー|curry 豬排|とんかつ|カツ 鰻魚|うなぎ|鰻 章魚燒|たこ焼き|たこやき 大阪燒|お好み焼|文字燒|もんじゃ 串炸|串かつ|串カツ 燒鳥|焼鳥|焼き鳥|やきとり 燒肉|焼肉|烤肉|갈비|고기|bbq 居酒屋 壽喜燒|すき焼 牛舌|牛タン 和牛 懷石|懐石 炸雞|치킨|からあげ 冷麵|냉면 拌飯|비빔밥 豆腐鍋|순두부 部隊鍋|부대찌개 人蔘雞|人參雞|蔘雞湯|參雞湯|삼계탕 辣炒年糕|떡볶이 河粉|phở|pho 法國麵包|bánh_mì 冬蔭|tom_yum 打拋 芒果糯米 飲茶|點心|dim_sum 燒臘|燒味 雲吞麵|雲吞 茶餐廳 麻辣鍋 涮涮鍋|しゃぶ 火鍋|鍋 披薩|pizza 漢堡|burger 牛排|steak ' +
   '早午餐|brunch 豆花 愛玉 仙草 湯圓 芋圓 刨冰|剉冰|かき氷|빙수|冰 冰淇淋|ice_cream|gelato|アイス 甜甜圈|donut 鬆餅|pancake|パンケーキ 蛋糕|cake|ケーキ 麵包|bakery|パン|빵 和菓子 抹茶 咖啡|coffee|cafe|café|珈琲|コーヒー|カフェ|커피|카페 珍珠奶茶|奶茶 酒吧|bar|バー').split(' ').map(w => w.replaceAll('_', ' ').split('|'));
 /** 這句話講到哪幾種吃的。「牛肉湯」講過，就不再算「湯」 */
 export function dishes(s: string): string[] { const out: string[] = []; let t = s.normalize('NFKC').toLowerCase(); for (const d of [...DISH].sort((a, b) => b[0].length - a[0].length)) { const w = d.find(w => /[^ -~]/.test(w) && t.includes(w)); if (w) { out.push(d[0]); t = t.replaceAll(w, '，'); } } return out; }
@@ -94,6 +94,9 @@ export function listed(name: string, shop: Pick<Shop, 'name' | 'also' | 'kind' |
     return head || (s === a && s.length > 3 && a.slice(0, 2) === b.slice(0, 2)) ? 1 : 0;
   })) as 0 | 1 | 2;
 }
+const PLAIN = /餐廳|餐館|食堂|小館|料理店?|專賣店|[本總老名]店|咖啡[館廳]?|酒吧|飯店|旅館|民宿|酒店|文旅/g, bare = (s: string, cities: string[]) => { const a = own(s, cities), t = [...DISH.flat()].filter(wide).sort((x, y) => y.length - x.length).reduce((t, w) => t.replaceAll(flat(w), ''), a.replace(PLAIN, '')); return t.length > 1 ? t : ''; };
+/** 兩個店名講的是不是同一家，賣什麼、「餐廳」「本店」這種到處都有的字不算，剩下的要有六成一樣：「土俗村參雞湯」跟「土俗村 人蔘雞湯」是，「阿婆牛肉湯」跟「六千牛肉湯」不是。b 可以一次寫好幾個（當地文字｜英文） */
+export const akin = (a: string, b: string, cities: string[] = []): boolean => b.split(/[｜|／/（()）]/).some(x => { const en = latin(a), p = bare(a, cities), q = bare(x, cities), n = same(p, q); return (!!en && latin(x) === en) || (p && q ? n > 1 && n / Math.max(p.length, q.length) >= 0.6 : !!own(a, cities) && own(a, cities) === own(x, cities)); });
 /** 第幾館、第幾航廈 */
 const nth = (s: string) => s.replace(/[^一二三四五六七八九十\d]/g, '');
 /** 這段字有沒有提到它：開頭兩個字對得上，後面照順序有七成一樣就算。「第二航廈」不是在講「第一航廈」 */
