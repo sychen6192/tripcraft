@@ -1,7 +1,7 @@
 // AI 寫的地方是不是真的有。小模型會編店家，座標也常常差好幾公里，所以寫完一天就拿名字去對：店家先看店家清單（shops.ts，小店幾乎都有），景點先看地圖，沒有再換另一邊。
 // 對到了，位置差太多就換成查到的（同名的有好幾個、或在別的城市，就不動它）；對不到，看網路上有沒有人提過（有接搜尋才有）；都沒有就記在行程上，請使用者去之前先確認。
 // 查不到不等於沒有，所以只提醒，不替他刪。名字寫得跟地圖上不一樣也很常見（多寫地區、譯名不同），所以整份寫完還要問一次正式名稱、再查一次（again），還是沒有才提醒。
-import { either } from '../shared/brief.ts';
+import { either, PARTLY } from '../shared/brief.ts';
 import { filled, mergeProof, old as aged, rows, type Proof, type Proofs } from '../shared/proof.ts';
 import { spotsIn } from '../shared/spots.ts';
 import { green as vegan } from '../shared/food.ts';
@@ -148,7 +148,7 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
   /** 附近真的有的這一種 */
   const near = (at: Pt, kind: Kind, words = '') => nearby(at, kind, { words: words.split(/[\s、,，/]+/).filter(Boolean).flatMap(spell), within: kind === '住宿' ? 1500 : words ? 2000 : 800, n: 15 });
   /** 他吃素，吃的就只列素的。「天氣因素」「日式元素」「我們都不吃素」不是 */
-  const veg = (said = '') => { const s = said.replace(/有沒有/g, '有'); return [...(turn.trip?.brief?.care ?? []), ...(hear(said, todayISO()).care ?? [])].some(vegan) || (vegan(s) && !/[不沒別免][^，。！？、,!?\n]{0,5}素/.test(s)) ? '素食' : ''; };
+  const veg = (said = '') => { const s = said.replace(/有沒有/g, '有'); return [...(turn.trip?.brief?.care ?? []), ...(hear(said, todayISO()).care ?? [])].some(c => vegan(c) && !PARTLY.test(c)) || (vegan(s) && !PARTLY.test(s) && !/[不沒別免][^，。！？、,!?\n]{0,5}素/.test(s)) ? '素食' : ''; };
   /** 一家可以換成哪幾家：名字像的；附近賣一樣東西的、附近同一類的。行程裡已經有的不列，名字像、可是在好幾公里外的也不列 */
   async function options(name: string, day?: Day, kind: Kind = kindOf(name)): Promise<{ like: Shop[]; some: Shop[] }> {
     const slots = (day?.slots ?? []).filter(has), at = slots.find(s => s.name === name) ?? mid(slots) ?? (day ? heart() : quarter(name)), used = new Set([...placesOf(turn.trip)].map(flat)), eat = kind === '吃的' ? veg() : '', want = eat ? [] : dishes(name);

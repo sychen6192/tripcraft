@@ -94,11 +94,11 @@ function wheel(x: Look, ask: string): Term {
 
 // —— 吃的 ——
 const ofMeal = (m: Meal) => `${m.meal}「${m.name}」`;
-function veg(x: Look, ask: string): Term {
-  const meals = all(x, d => d.meals), proof = (m: Meal) => (x.t.proof && Object.hasOwn(x.t.proof, m.name) ? x.t.proof[m.name].veg : undefined), wrote = (m: Meal) => green(m.note) || (!dry(m.note) && VEG.test(text(m.name, ...m.dishes))), yes = meals.filter(m => proof(m) === 'yes' || proof(m) === 'only' || (proof(m) !== 'no' && wrote(m)));
+function veg(x: Look, ask: string, dawn = false): Term {
+  const meals = all(x, d => d.meals).filter(m => !dawn || /^早/.test(m.meal)), unit = dawn ? '頓早餐' : '餐', proof = (m: Meal) => (x.t.proof && Object.hasOwn(x.t.proof, m.name) ? x.t.proof[m.name].veg : undefined), wrote = (m: Meal) => green(m.note) || (!dry(m.note) && VEG.test(text(m.name, ...m.dishes))), yes = meals.filter(m => proof(m) === 'yes' || proof(m) === 'only' || (proof(m) !== 'no' && wrote(m)));
   const why = (m: Meal) => (proof(m) === 'no' ? (wrote(m) ? '寫了素的，地圖上寫沒有，先問' : '地圖上寫沒有素的') : dry(m.note) ? `寫了${cite(dry(m.note))}` : (m.dishes.length ? m.dishes.every(d => MEAT.test(d)) : MEAT.test(m.name)) ? '寫的都是葷的' : ''), left = meals.filter(m => !yes.includes(m)), rest = left.filter(m => !why(m));
-  if (!meals.length) return { ask, good: '', lines: [{ n: 0, say: '行程還沒寫吃什麼', miss: false }] };
-  return { ask, good: yes.length ? (yes.length === meals.length ? `${meals.length} 餐都寫得出素的` : `${meals.length} 餐裡有 ${yes.length} 餐寫得出素的`) : '', lines: [...left.filter(why).map(m => ({ n: m.n, say: `${ofMeal(m)}${why(m)}`, miss: !wrote(m) })), ...(rest.length ? [{ n: 0, say: `${few(rest.map(m => `${day(m.n)}${ofMeal(m)}`), '餐', '、')}，沒寫有沒有素的，先問`, miss: false }] : [])] };
+  if (!meals.length) return { ask, good: '', lines: [{ n: 0, say: `行程還沒寫${dawn ? '早餐' : ''}吃什麼`, miss: false }] };
+  return { ask, good: yes.length ? (yes.length === meals.length ? `${meals.length} ${unit}都寫得出素的` : `${meals.length} ${unit}裡有 ${yes.length} ${unit.slice(0, 1)}寫得出素的`) : '', lines: [...left.filter(why).map(m => ({ n: m.n, say: `${ofMeal(m)}${why(m)}`, miss: !wrote(m) })), ...(rest.length ? [{ n: 0, say: `${few(rest.map(m => `${day(m.n)}${ofMeal(m)}`), '餐', '、')}，沒寫有沒有素的，先問`, miss: false }] : [])] };
 }
 /** 會出事的：過敏、乳糖不耐、麩質 */
 const SICK = /過敏|不耐|乳糖|麩質/;
@@ -232,9 +232,9 @@ export function met(t: Trip | null): Met {
   // 長輩、膝蓋不好、懷孕都是少走路，一起講一次
   const old = b.who?.includes('長輩'), slow = care.filter(c => is('walk', c)); if (old || slow.length) put('who', walk(x, [...(old ? ['帶長輩'] : []), ...slow].join('、'), !!old));
   for (const c of care) {
-    const food = FOOD.filter(r => r.hear.test(c)), no = /^不去(.+)/.exec(c), other = food.length ? null : /^不.{0,2}吃(.{1,14})$/.exec(c), had = terms.length; if (is('veg', c) && !/不吃素/.test(c)) put('care', veg(x, c)); else if (food.length && /不|別|忌|怕|少|過敏|乳糖|麩質/.test(c)) put('care', avoid(x, c, food)); else if (other && !is('veg', c)) { const m = avoid(x, c, [only(other[1])]); /** 蔥蒜菜名多半不寫，沒看到不能說沒有 */ if (!/[蔥蒜薑韭]/.test(c)) put('care', m); else if (m.lines.some(l => l.n)) put('care', { ...m, good: '' }); } else if (no) put('care', shun(x, c, no[1]));
+    const food = FOOD.filter(r => r.hear.test(c)), no = /^不去(.+)/.exec(c), other = food.length ? null : /^不.{0,2}吃(.{1,14})$/.exec(c), had = terms.length; if ((is('veg', c) || is('dawn', c)) && !/不吃素/.test(c)) put('care', veg(x, c, is('dawn', c))); else if (is('moon', c)) blind.push(c); else if (food.length && /不|別|忌|怕|少|過敏|乳糖|麩質/.test(c)) put('care', avoid(x, c, food)); else if (other && !is('veg', c)) { const m = avoid(x, c, [only(other[1])]); /** 蔥蒜菜名多半不寫，沒看到不能說沒有 */ if (!/[蔥蒜薑韭]/.test(c)) put('care', m); else if (m.lines.some(l => l.n)) put('care', { ...m, good: '' }); } else if (no) put('care', shun(x, c, no[1]));
     if (is('wheel', c)) put('care', wheel(x, c)); if (is('ride', c)) put('care', carsick(x, c)); if (is('boat', c)) put('care', seasick(x, c)); if (is('high', c)) put('care', spot(x, c, HIGH, '在高的地方，先想一下要不要去', '沒有要上高處的')); if (is('baby', c)) { const s = spot(x, c, HARD, '懷孕能不能去，先問過', ''); if (s.lines.length) put('care', s); }
-    if (terms.length === had && !is('walk', c)) blind.push(c);
+    if (terms.length === had && !is('walk', c) && !blind.includes(c)) blind.push(c);
   }
   for (const k of b.like ?? []) if (!put('like', like(x, k))) blind.push(k); if (b.ride && !put('ride', ride(x, b.ride)) && rides(x).length) blind.push(b.ride); if (b.from) put('from', from(x, b.from, /開車|機車|包車/.test(b.ride ?? '')));
   if (b.budget && !put('budget', budget(x, b)) && b.budget !== '一般') blind.push(purse(b.budget));

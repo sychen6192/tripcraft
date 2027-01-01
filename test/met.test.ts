@@ -138,7 +138,9 @@ test('每一輪都跟模型說哪幾項還沒照做：平常不叫他動，要�
 test('在面板上改條件，替他說的那一句只講改了什麼；那一句自己不會再改到條件', () => {
   const was: Brief = { people: 2, who: ['另一半'], pace: '輕鬆', care: ['吃素'] }; assert.equal(retune(was, was), ''); assert.equal(retune(was, { ...was, fine: ['甲'], days: 3 }), ''); assert.equal(retune(was, { ...was, pace: '緊湊' }), '條件改成步調緊湊，整趟照這樣調一下'); assert.equal(retune(was, { ...was, people: 4, must: ['林百貨'] }), '條件改成 4 個人，要有林百貨，整趟照這樣調一下'); assert.equal(retune(was, { ...was, care: undefined }), '條件改過了，整趟照這樣調一下'); assert.equal(aboutTerms(retune(was, { ...was, care: undefined }), '2027-01-02'), true);
   // 每一種條件都要：說得出來、檢查得到或老實說看不出來
-  for (const b of [...Object.keys(PACE).map(pace => ({ pace })), ...RIDE.map(ride => ({ ride })), ...LIKE.map(x => ({ like: [x] })), ...['吃素', '膝蓋不好', '推車', '暈車', '暈船', '懼高', '懷孕', '花生過敏'].map(x => ({ care: [x] }))] as Brief[]) { const m = met(on(b)); assert.ok(m.terms.length + m.blind.length > 0, JSON.stringify(b)); } assert.equal(Object.keys(CARE).length, 8);
+  for (const b of [...Object.keys(PACE).map(pace => ({ pace })), ...RIDE.map(ride => ({ ride })), ...LIKE.map(x => ({ like: [x] })), ...['吃素', '膝蓋不好', '推車', '暈車', '暈船', '懼高', '懷孕', '花生過敏', '吃早素', '初一、十五吃素'].map(x => ({ care: [x] }))] as Brief[]) { const m = met(on(b)); assert.ok(m.terms.length + m.blind.length > 0, JSON.stringify(b)); } assert.equal(Object.keys(CARE).length, 10);
+  // 吃早素的只看早餐；初一、十五是哪天看不出來，不猜
+  const early = on({ care: ['吃早素'] }), [term] = met(early).terms; assert.ok(term.lines.length); assert.ok(term.lines.every(l => /早餐/.test(l.say)), spoken(term.lines).join()); assert.deepEqual(met(on({ care: ['初一、十五吃素'] })), { terms: [], blind: ['初一、十五吃素'] }); assert.match(terms({ care: ['吃早素'] }).join(), /午餐、晚餐照常/); assert.doesNotMatch(terms({ care: ['吃早素', '初一、十五吃素'] }).join(), /每一餐都要有素的可以吃/);
 });
 test('缺東缺西、字很長、四十天，都算得完、不會壞；條件再多也很快', () => {
   const b: Brief = { pace: '輕鬆', who: ['小孩', '長輩'], care: ['吃素', '膝蓋不好', '推車', '暈車', '暈船', '懼高', '不吃牛', '花生過敏', '懷孕', '不去夜市'], like: LIKE.slice(0, 10), ride: '大眾運輸', from: '台北', budget: '一個人一萬', must: ['林百貨', '牛肉湯', '奇美博物館', '夜市', '花園夜市', '古堡', '老街', '美術館', '安平', '海邊'], people: 3 };
