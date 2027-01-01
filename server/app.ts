@@ -13,6 +13,7 @@ import { aboutMoney, readScene } from '../shared/money-talk.ts';
 import { bare } from '../shared/brief.ts';
 import { bald, readOops } from '../shared/oops.ts';
 import { readAsks } from '../shared/proof.ts';
+import { readCells } from '../shared/sky.ts';
 import { DAY, isObj, todayISO, Turn, validISO, type Day, type Trip } from '../shared/trip.ts';
 import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
@@ -29,6 +30,7 @@ import { timed } from './route.ts';
 import { makeRuns, type Run } from './runs.ts';
 import { makeTrips } from './trips.ts';
 import { checker } from './verify.ts';
+import { forecast, fresh } from './weather.ts';
 
 /** 使用者在瀏覽器上看到的網址。經過 Tailscale、Cloudflare 時要看它們轉達的，不是自己聽的那個埠 */
 const seenAt = (c: Context) => `${c.req.header('x-forwarded-proto')?.split(',')[0] ?? new URL(c.req.url).protocol.slice(0, -1)}://${c.req.header('x-forwarded-host') ?? c.req.header('host') ?? new URL(c.req.url).host}`;
@@ -43,6 +45,8 @@ const ipOf = (c: Context) => { const peer: string = c.env?.incoming?.socket?.rem
 const OWN = ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", `img-src 'self' https: data: blob:${config.tiles ? ' ' + new URL(config.tiles.url.replace(/\{\w+\}/g, 'x')).origin : ''}`, "font-src 'self' data:", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 /** 一句話最多幾個字、行程最多多大。沒有上限的話，塞一份超長的進來，一次就能燒掉好幾百次的錢。貼一整份排好的行程、排滿四十天都還夠 */
 const LONG = 20_000, BIG = 250_000;
+/** 公用的天氣站一天只給一萬次，留一半給 AI 排行程的時候用。付費的、自己架的不用管 */
+const SKY = 5000, shared = !config.weather?.url && !config.weather?.key;
 /** 分享頁會用到的檔案。公開的網址只開 /t，所以也要從這裡拿得到 */
 const FILES = new Set(['sw.js', 'cover.png', 'icon-192.png', 'apple-touch-icon.png']);
 
@@ -95,7 +99,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const from = c.req.header('origin'); if (!['GET', 'HEAD'].includes(c.req.method) && from && from !== originOf(c) && from !== seenAt(c)) return c.json({ error: '不接受別的網站送來的要求' }, 403);
     await next();
   });
-  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }), ...(config.nominatim && { hours: true }) }));
+  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }), ...(config.nominatim && { hours: true }), ...(config.weather && { sky: true }) }));
   // 客人的畫面出錯了（web/oops.ts）。沒登入也會出錯，所以誰都能送；一天記三百行就夠了，不讓人拿來塞滿紀錄
   app.post('/api/oops', bodyLimit({ maxSize: 4096 }), async c => {
     const x = readOops(await c.req.json().catch(() => null)); if (!x || often('oops:' + ipOf(c), 10, 3600) || often('oops', 300, 86400)) return c.body(null, 204);
@@ -177,6 +181,12 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const ok = await allowed(c); if (!ok) return login(c); const b = (await c.req.json().catch(() => null)) as { city?: unknown; list?: unknown } | null, list = readAsks(b?.list); if (!list) return c.json({ error: '格式不對' }, 400);
     if (often('proof:' + tag(ok.me, c), 120, 600, list.length)) return c.json({ error: '查太多了，等十分鐘再查' }, 429);
     const atlas = checker(new Turn({ destination: word(b!.city).slice(0, 60), days: [] })); try { return c.json({ proof: await atlas.lookup(list.map(({ lat, lng, ...x }) => ({ ...x, ...(lat !== undefined && { at: { lat, lng: lng! } }) })), c.req.raw.signal) }); } finally { atlas.close(); }
+  });
+  // 出發前十六天，打開行程就拿新的預報。送來的是哪幾格（五公里一格），去同一帶的人共用一份；次數只算真的要打出去的。拿不到的就不寫，他手上那份還留著
+  app.post('/api/sky', bodyLimit({ maxSize: 1024 }), async c => {
+    const ok = await allowed(c); if (!ok) return login(c); if (!config.weather) return c.json({ sky: {} }); const list = readCells(((await c.req.json().catch(() => null)) as { at?: unknown } | null)?.at); if (!list) return c.json({ error: '格式不對' }, 400);
+    const miss = list.filter(x => !fresh(x)).length; if (miss && often('sky:' + tag(ok.me, c), 120, 600, miss)) return c.json({ error: '查太多了，等十分鐘再查' }, 429);
+    const full = shared && miss > 0 && often('sky', SKY, 86400, miss) > 0, got = await Promise.all(list.filter(x => !full || fresh(x)).map(x => forecast(x).then(s => [[x, s]], () => []))); return c.json({ now: Date.now(), sky: Object.fromEntries(got.flat()) });
   });
 
   app.post('/api/chat', bodyLimit({ maxSize: 1024 * 1024, onError: c => c.json({ error: '太長了，AI 讀不完。分幾次送。' }, 413) }), async c => {

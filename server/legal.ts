@@ -19,7 +19,7 @@ const sheet = (title: string, body: string) => plain(`${title}・TripCraft`, `<p
 
 function sentTo() {
   const llm = host(config.baseURL), asks = ([
-    [config.nominatim, '地點名稱', '對照地圖'], [config.shops, '要去哪一帶', '抓那裡的店家清單'], [config.osrm, '每一站的座標', '查走路、開車要多久'], [config.weather && (config.weather.url ?? 'https://open-meteo.com'), '座標和日期', '查天氣'], [config.rates, '幣別', '查匯率'],
+    [config.nominatim, '地點名稱', '對照地圖'], [config.shops, '要去哪一帶', '抓那裡的店家清單'], [config.osrm, '每一站的座標', '查走路、開車要多久'], [config.weather && (config.weather.url ?? 'https://open-meteo.com'), '大概在哪一帶、哪幾天', '查天氣'], [config.rates, '幣別', '查匯率'],
   ] as const).flatMap(([u, what, why]) => (u && !near(host(u)) ? [`${what}送到 ${host(u)}，${why}`] : [])).concat(canSearch ? `AI 想查的關鍵字送到${config.searxng ? '搜尋引擎' : ' Tavily'}，核對營業時間` : []);
   return list(
     `你打的字、目前的行程、這趟的條件（例如誰吃素、誰不能走太久），會交給 AI 模型。${on ? '用講的記帳時，還有帳上的名字和最近 12 筆。' : ''}${near(llm) ? '模型是自己架的，沒有交給別的公司。' : `模型在 ${llm}。`}`,

@@ -3,6 +3,7 @@ import runPage from '../skill/assets/page.js?page';
 import { engine, type Layer, type Point, type TravelMap } from '../shared/engine.ts';
 import { bigger, withFallback } from '../shared/look.ts';
 import { credit, rows } from '../shared/proof.ts';
+import { dodge, skyAll, skyLine, type Outlook } from '../shared/sky.ts';
 import { clockOf } from '../shared/today.ts';
 import { due, todayISO, wants, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
@@ -10,7 +11,7 @@ import { keeper, LINE } from './keep.ts';
 import { ls, PAGE_KEY, stow } from './store.ts';
 import { center, whole } from './ui.tsx';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; /** 這一處的營業時間還沒確認：打開檢查的面板，先看它 */ onCheck(at: string): void; /** 沒排完，可以接著排。按了接著排；不排了，就這幾天 */ rest: boolean; onRest(): void; onEnough(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; /** 這一處的營業時間還沒確認：打開檢查的面板，先看它 */ onCheck(at: string): void; /** 看得到預報的那幾天；那天的雨，還沒請 AI 避開過的才有得按 */ sky: Outlook[]; canDodge(o: Outlook): boolean; onDodge(o: Outlook): void; /** 沒排完，可以接著排。按了接著排；不排了，就這幾天 */ rest: boolean; onRest(): void; onEnough(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 /** 打的勾是一整份一起存的。旁邊的分頁也勾過的話，照這一頁的存就把它的蓋掉了：只把這次動的那幾格改進去。had 是這一頁原本知道的 */
@@ -46,6 +47,7 @@ button.stop__no{padding:0;cursor:pointer;line-height:1}button.stop__no::after{co
 .flash{border-radius:var(--radius);animation:flash 1.8s ease-out}
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
+.sky{margin-top:8px}.sky>p{display:flex;gap:8px}.sky>p .ico{margin-top:5px;color:var(--text-dim)}.sky .one{white-space:nowrap}.sky .in{padding-left:28px;color:var(--text-dim);font-size:15px}.sky .ed{margin:8px 0 0 28px}.info .sky{margin:0}.info .was{margin-top:10px;color:var(--text-dim);font-size:14px}
 .unsure{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}.unsure .badge{margin:0}.unsure .ed{background:none;padding-inline:0;color:var(--accent)}
 /* 營業時間是哪裡查來的。對過的接在後面，兩邊寫的不一樣就另起一行 */
 .gap{word-spacing:5px}.src{position:relative;padding:0;color:var(--text-dim);font-size:14px;white-space:nowrap;text-decoration:none}.src::after{content:"";position:absolute;inset:-12px -6px}:is(a,button).src:active{opacity:.55}@media (hover:hover){:is(a,button).src:hover{text-decoration:underline;text-underline-offset:3px}}
@@ -107,7 +109,7 @@ export const pinOf = (m: TravelMap, all: Point[]): Point | undefined => { let at
 const make = (tag: string, cls: string, text = '', click?: () => void) => { const n = document.createElement(tag); n.className = cls; n.textContent = text; if (tag === 'button') (n as HTMLButtonElement).type = 'button'; if (click) n.addEventListener('click', click); return n; };
 
 export class TripView {
-  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null; private map: TravelMap | null = null; private trip: Trip | null = null; private hold: () => void; private see = 0; private was = 0; /** 他自己按過地圖上面那排，看的是他要的那一天 */ private chose = false; /** 上次寫完時標著「查不到」的 */ private lost: string[] = [];
+  private root: ShadowRoot; private host: HTMLElement; private stop: () => void = () => {}; private onIcs: ViewOpts['onIcs'] = null; private map: TravelMap | null = null; private trip: Trip | null = null; private hold: (fresh?: boolean) => void; private see = 0; private was = 0; /** 他自己按過地圖上面那排，看的是他要的那一天 */ private chose = false; /** 上次寫完時標著「查不到」的 */ private lost: string[] = [];
   constructor(host: HTMLElement) {
     this.host = host; this.root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     this.root.innerHTML = `<style>${dressed()}</style><div class="cq"><div class="body"></div></div>`; this.hold = keeper(host.parentElement!, () => this.q('.body')!, '.map-box');
@@ -165,6 +167,16 @@ export class TripView {
       const li = make('li', ''), box = card.querySelector('.facts') ?? make('ul', 'facts'); li.innerHTML = svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>') + '<span></span>'; if (r.state === 'none') n.textContent = '幾點開還沒確認'; li.lastElementChild!.append(n); box.prepend(li); if (!box.isConnected) card.insertBefore(box, card.querySelector('.links'));
     }
   }
+  /** 新的預報：每天標題下面一行，行前須知的天氣換成新的。晚一點才到的話只畫這幾行，不用整頁重來 */
+  skies(o: Pick<ViewOpts, 'busy' | 'sky' | 'canDodge' | 'onDodge'>) {
+    this.qa('.sky').forEach(n => n.remove()); const at = (x: Outlook) => { const a = make('a', 'src', `${todayISO(new Date(x.at)).replace(/^\d+-0?(\d+)-0?(\d+)$/, '$1/$2')} 更新`) as HTMLAnchorElement; Object.assign(a, { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }); a.setAttribute('aria-label', a.textContent + '，資料來自 Open-Meteo'); return a; };
+    for (const x of o.sky) {
+      const head = this.q(`#day-${x.n} .day__head`), box = make('div', 'sky'), line = make('p', ''), say = make('span', ''), some = x.under.slice(0, 3).join('、'), rain = !x.far && x.wet.length > 0; if (!head) continue;
+      for (const s of skyLine(x).split(/(降雨機率 \d+%)/)) say.append(make('span', s.startsWith('降') ? 'one' : '', s)); say.append(make('span', 'gap', ' '), at(x)); line.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${rain ? '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>' : '<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.95 12.65a4 4 0 0 0-5.93-4.13"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6"/>'}</svg>`; line.append(say); box.append(line);
+      if (some) box.append(make('p', 'in', `那時候在${some}${x.under.length > 3 ? `等 ${x.under.length} 站` : ''}`)); if (!o.busy && dodge(x) && o.canDodge(x)) box.append(make('button', 'ed', '請 AI 避開下雨', () => o.onDodge(x))); head.after(box);
+    }
+    const all = skyAll(o.sky), card = this.qa('#pretrip .info').find(n => n.querySelector('h3')?.textContent === '天氣'); if (all && card) { const p = make('p', 'sky', all); p.append(make('span', 'gap', ' '), at(o.sky[0])); card.querySelector('h3')!.after(p, make('p', 'sky was', '排行程的時候寫的')); } this.hold(true);
+  }
   /** 頁面上有哪些區塊可以跳，照頁內導覽的順序 */
   sections(): Section[] {
     const today = todayISO(this.trip ? clockOf(this.trip) : undefined), all: Section[] = [{ label: '頁首', sel: '.hero' }, ...this.qa('.nav a').map(a => { const sel = a.getAttribute('href')!, on = this.q(sel)?.dataset.date === today; return { label: a.textContent!, sel, ...(on && { today: true }) }; })], day = all.findIndex(s => s.sel === '#day-1');
@@ -215,7 +227,7 @@ export class TripView {
       const it = h.textContent!, inn = h.closest('.hotel'); if (!lost.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', inn ? '查不到這間，訂之前先確認' : '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
       if (inn) inn.append(box); else { const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links')); }
     });
-    if (!__ARTIFACT__ && !o.busy && !o.example) this.proofs(t, o);
+    if (!__ARTIFACT__ && !o.busy && !o.example) this.proofs(t, o); this.skies(o);
     if (!__ARTIFACT__ && !o.busy) {
       this.pins(engine.collectPoints(t), o); const full = make('button', 'full', '', () => o.onMap(this.day)); full.setAttribute('aria-label', '打開大張地圖'); full.setAttribute('aria-haspopup', 'dialog'); full.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"/></svg>';
       this.q('.map-wrap')?.prepend(full); this.q('.map-sketch')?.addEventListener('click', () => { if (touch()) o.onMap(this.day); }); // 圖磚還沒載到、載不到的，點示意圖也一樣

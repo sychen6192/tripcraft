@@ -132,6 +132,14 @@ test('去地圖上查幾點開：照幾處算，一個人查太多就請他等�
   const a = await signUp('小明'), b = await signUp('小美'), list = Array.from({ length: 8 }, (_, i) => ({ name: `店${i}`, lat: 23, lng: 120.2 })), ask = (me: Me | null, x: unknown = list) => call(me, 'POST', '/api/proof', { city: '台南', list: x }); assert.equal((await ask(null)).status, 401); assert.equal((await ask(a, [...list, ...list])).status, 400, '一次最多八處');
   for (let i = 0; i < 15; i++) assert.equal((await ask(a)).status, 200, String(i)); const no = await ask(a, list.slice(0, 1)); assert.equal(no.status, 429); assert.match(no.json.error, /等十分鐘/); assert.equal((await ask(b)).status, 200, '別人照樣查得到');
 });
+test('查天氣：同一帶的人共用一份，不會一直打出去；一個人亂要很多地方就請他等，已經有的照樣給', async t => {
+  const a = await signUp('天明'), b = await signUp('天美'), real = globalThis.fetch; let asked = 0; t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = (async (u: string | URL, o?: RequestInit) => { if (!/open-meteo/.test(String(u))) return real(u, o); asked++; return Response.json({ daily: { time: ['2027-01-01'], temperature_2m_max: [26], temperature_2m_min: [18], precipitation_sum: [0], wind_gusts_10m_max: [20] }, hourly: { time: [], precipitation_probability: [] } }); }) as typeof fetch;
+  const spot = (i: number) => `${(i * 0.05).toFixed(2)},120.00`, ask = (me: Me | null, from: number, n = 12) => call(me, 'POST', '/api/sky', { at: Array.from({ length: n }, (_, i) => spot(from + i)) });
+  assert.equal((await ask(null, 0)).status, 401); assert.equal((await ask(a, 0, 13)).status, 400, '一次最多十二個地方'); const one = await ask(a, 0); assert.equal(one.status, 200); assert.equal(Object.keys(one.json.sky).length, 12); assert.ok(Math.abs(one.json.now - one.json.sky[spot(0)].at) < 5000); assert.equal(asked, 12);
+  for (let i = 0; i < 30; i++) assert.equal((await ask(b, 0)).status, 200); assert.equal(asked, 12, '別人問過的不用再打出去，也不算次數');
+  for (let i = 1; i < 10; i++) assert.equal((await ask(a, i * 12)).status, 200, String(i)); const no = await ask(a, 120); assert.equal(no.status, 429); assert.match(no.json.error, /等十分鐘/); assert.equal((await ask(a, 0)).status, 200); assert.equal((await ask(b, 120)).status, 200, '別人照樣查得到'); assert.equal(asked, 132);
+});
 test('很多人共用一個位址（手機網路、活動現場）：一個接一個登入都進得來；一直要信又不登入的才擋', async () => {
   const at2 = '10.5.5.5', join = async (i: number) => { const email = `cafe${i}@example.com`; if ((await call(null, 'POST', '/api/login', { email }, at2)).status !== 200) return false; return (await raw(null, 'POST', '/api/auth/mail-in', { email, code: box.last(email)!.code }, at2)).status === 200; };
   for (let i = 0; i < 38; i++) assert.ok(await join(i), '第 ' + i + ' 個'); let sent = 0; for (let i = 0; i < 60; i++) if ((await call(null, 'POST', '/api/login', { email: `fake${i}@example.com` }, at2)).status === 200) sent++; assert.equal(sent, 40); assert.equal((await call(null, 'POST', '/api/login', { email: 'else@example.com' }, '10.5.5.6')).status, 200);

@@ -21,6 +21,8 @@ const KEY = 'tpw:trip:', CHAT = 'tpw:chat:', RUN = 'tpw:run:';
 export const PAGE_KEY = 'tpw:page:';
 /** 帳本，一趟一本，見 money.ts */
 export const MONEY_KEY = 'tpw:money:', MONEY_DOC = 'money-';
+/** 出發前的預報，一趟一份，見 sky.ts */
+export const SKY_KEY = 'tpw:sky:';
 /** 換人登入時，前一個人還沒存上雲端的。後面接他的代號。九十天沒再登入就清掉 */
 const LEFT = 'tpw:left:', LONG = 90 * 86400_000;
 /** 一個修改的代號 */
@@ -67,6 +69,8 @@ export function stow(k: string, v: string) {
   if (stale(idOf(k))) { hooks.moved?.(); return true; } const ok = ls.set(k, v); if (ok) { unsaved.delete(k); last.set(k, v); } else unsaved.set(k, v); if (ok) for (const [a, b] of unsaved) if (ls.set(a, b)) { unsaved.delete(a); last.set(a, b); }
   const why = !unsaved.size || cloud ? '' : ls.set('tpw:try', '1') ? '這台裝置存不下了，新的東西離開就會不見。先匯出，或刪掉用不到的行程。' : '這台裝置不讓網頁存檔，離開前先匯出。'; if (why !== stuck) { stuck = why; changed(); } return ok;
 }
+/** 再查就有的：存不下就算了，不用留著再試，也不用講 */
+export const spare = (k: string, v: string) => { if (!stale(idOf(k))) ls.set(k, v); };
 /** 跟這個分頁上次看到的一樣就不寫：多寫這一次，只會蓋掉旁邊的分頁剛存、這邊還沒聽到的 */
 export const jot = (k: string, v: string) => (last.get(k) === v && !unsaved.has(k) && ls.get(k) !== null) || stow(k, v);
 /** 從這台拿掉 */
@@ -152,7 +156,7 @@ export const store = {
   },
   /** 有東西存不進這台，只在這一頁裡，重新載入就沒了 */
   get stuck() { return !!unsaved.size; },
-  drop(id: string) { all.delete(id); told.delete(id); for (const k of [KEY, CHAT, RUN, PAGE_KEY, MONEY_KEY]) unstow(k + id); if (stuck) for (const [k, v] of [...unsaved]) stow(k, v); if (!unsaved.size) stuck = ''; hooks.shut?.(id); changed(); },
+  drop(id: string) { all.delete(id); told.delete(id); for (const k of [KEY, CHAT, RUN, PAGE_KEY, MONEY_KEY, SKY_KEY]) unstow(k + id); if (stuck) for (const [k, v] of [...unsaved]) stow(k, v); if (!unsaved.size) stuck = ''; hooks.shut?.(id); changed(); },
   /** 登出：都從這台拿掉。還在寫的叫主機停，寫完也沒有人收 */
   forget() { for (const t of bin.values()) clearTimeout(t); bin.clear(); for (const r of [...all.values()]) { if (r.run) hooks.halt?.(r.run.id); this.drop(r.id); } },
   /** 登入過期，換別人登入：這台的都是前一個人的，收走。還沒存上去的（owed）原封不動放在一邊，回傳有沒有 */

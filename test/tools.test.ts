@@ -14,9 +14,9 @@ test('查座標：字串轉數字、帶 User-Agent、同樣的查詢只問一次
   await searchPlace('赤崁樓 台南 '); await searchPlace('赤崁樓 台南 營業時間'); assert.equal(seen.length, 1, '多打的「營業時間」不能送去查地點'); assert.match((seen[0].init!.headers as any)['user-agent'], /tripcraft/);
 });
 test('天氣：近的用預報，遠的用去年同期', async () => {
-  const daily = { temperature_2m_max: [27.4, 28.1], temperature_2m_min: [20.6, 21], precipitation_sum: [0, 3.2] };
-  let seen = reply({ daily }); const a = await getWeather(23, 120, '2026-11-06', 2, '2026-11-01'); assert.equal(a.kind, '天氣預報'); assert.equal(seen[0].url.hostname, 'api.open-meteo.com'); assert.match(a.summary, /28°C.*21°C.*1 天有雨/);
-  seen = reply({ daily }); const b = await getWeather(23, 120, '2027-03-06', 2, '2026-11-01'); assert.match(b.kind, /去年同期/); assert.equal(seen[0].url.searchParams.get('start_date'), '2026-03-07'); assert.equal(b.daily[0].date, '2027-03-06');
+  const daily = { time: ['2026-11-06', '2026-11-07'], temperature_2m_max: [27.4, 28.1], temperature_2m_min: [20.6, 21], precipitation_sum: [0, 3.2] }, hourly = { time: ['2026-11-07T14:00', '2026-11-07T15:00', '2026-11-07T16:00'], precipitation_probability: [20, 80, 60] };
+  let seen = reply({ daily, hourly }); const a = await getWeather(23, 120, '2026-11-06', 2, '2026-11-01'); assert.equal(a.kind, '天氣預報'); assert.equal(seen[0].url.hostname, 'api.open-meteo.com'); assert.match(a.summary, /28°C.*21°C.*2 天裡 1 天有雨/); assert.deepEqual(a.daily, [{ date: '2026-11-06', high: 27, low: 21, rainMm: 0 }, { date: '2026-11-07', high: 28, low: 21, rainMm: 3.2, rain: '14:00–16:00 降雨機率 80%' }], '那邊寫 15:00 的，講的是兩點到三點');
+  seen = reply({ daily: { ...daily, time: ['2026-03-07', '2026-03-08'] } }); const b = await getWeather(23, 120, '2027-03-06', 2, '2026-11-01'); assert.match(b.kind, /去年同期/); assert.equal(seen[0].url.searchParams.get('start_date'), '2026-03-07'); assert.equal(b.daily[0].date, '2027-03-06');
 });
 test('搜尋：SearXNG 沒開 JSON 時講清楚', async () => {
   reply({ results: [{ title: 'A', url: 'https://a.tw', content: '每週二 公休' }] }); assert.deepEqual(await webSearch('x'), [{ title: 'A', url: 'https://a.tw', snippet: '每週二 公休' }]);
