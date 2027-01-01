@@ -20,6 +20,10 @@
 
 `shared/words.ts` 的簡繁對照表，從 [OpenCC](https://github.com/BYVoid/OpenCC) 的 `STCharacters.txt` 挑出常用、一對一的八百多個字，部分改成台灣慣用的寫法。Apache License 2.0，全文在 [docs/apache-2.0.txt](docs/apache-2.0.txt)，Copyright 2010-2024 Carbo Kuo and contributors。
 
+## OpenStreetMap
+
+`exam/places.json` 記著考題寫到的地方在哪、幾點開，來自 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，照 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 授權，這個檔也照同樣的授權。店家的位置有一部分來自下面的 Overture Maps。
+
 ## Overture Maps Foundation（店家清單）
 
 主機會去抓 [Overture Maps](https://overturemaps.org) 的 places 資料，拿來核對店家、列出附近真的有的店。`test/fixtures/places.parquet` 是從裡面挑出來的六十幾筆。

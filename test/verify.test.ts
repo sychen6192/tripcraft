@@ -12,6 +12,7 @@ const MAP: Record<string, { at: [number, number]; box?: number[]; also?: Record<
   // 真的地圖就是這樣回的：「花蓮 七星潭」找不到；圖書館和博物館在隔壁，名字有六成像；沒有「赤崁蔬食」就拿別家蔬食來回
   七星潭: { at: [24.0258, 121.6323], near: true }, 北投溫泉博物館: { at: [25.1366, 121.5072] }, 臺北市立圖書館北投分館: { at: [25.1364, 121.5063], also: { alt_name: '北投圖書館' } }, 芳珍蔬食: { at: [22.9981, 120.2051], hears: '蔬食' }, 春木蔬食館: { at: [22.9962, 120.2044], hears: '蔬食' },
   沖繩美麗海水族館: { at: [26.6944, 127.878] }, 首里城跡の石材: { at: [26.6921, 127.9283] }, 首里城: { at: [26.217, 127.7195], also: { pref: '沖繩' } },
+  景福宮: { at: [37.5798, 126.9767], type: 'castle' }, '景福宮#站': { at: [37.5758, 126.9735], type: 'station' }, '景福宮#餐廳': { at: [37.5206, 126.9909], type: 'restaurant' }, 南山公園: { at: [37.5512, 126.9909] },
   '南庄#中國': { at: [30.2, 115.1], area: true }, 南庄鄉: { at: [24.597, 120.999], area: true }, 高山站: { at: [36.1412, 137.2516], also: { country: '日本' } }, 高山市: { at: [36.1461, 137.2522], also: { country: '日本' }, area: true }, 高山村: { at: [24.9, 121.2], area: true },
 };
 const WEB: Record<string, string> = { 阿堂鹹粥: '台南早餐吃阿堂鹹粥，西門路上，早上五點開。', 謝宅: '謝宅是台南的老屋民宿，在西市場旁邊。' };
@@ -68,6 +69,8 @@ test('名字有一半像的，要它自己查到的才算；店家要一樣才�
   assert.deepEqual((await look([at('赤崁樓', 22.9975, 120.2025)], { dining: [{ place: '赤崁蔬食' }] })).lost, ['赤崁蔬食'], '地圖回的是別家蔬食'); assert.deepEqual((await look([at('赤崁樓', 22.9975, 120.2025)], { dining: [{ place: '春木蔬食' }] })).lost, []);
   // 那一帶只有一塊叫「首里城跡の石材」的牌子，真的首里城在五十公里外。到處都有的名字，說不準是哪一個
   r = await look([at('沖繩美麗海水族館'), at('首里城')], { trip: base({ destination: '沖繩' }) }); assert.deepEqual(r.slots.map(s => [s.lat, s.lng]), [[26.6944, 127.878], [26.217, 127.7195]]); assert.deepEqual(r.c.got('首里城').at && [r.c.got('首里城').at!.lat, r.c.got('首里城').ok], [26.217, true]); r = await look([at('天后宮')], { trip: base({ destination: '彰化' }) }); assert.deepEqual([r.c.got('天后宮').ok, r.c.got('天后宮').at], [true, undefined]);
+  // 景福宮有三個：宮、車站、離南山比較近的餐廳。寫的是景點就是那座宮；寫「景福宮站」才是車站
+  r = await look([at('南山公園'), at('景福宮')], { trip: base({ destination: '首爾' }) }); assert.deepEqual([r.slots[1].lat, r.c.got('景福宮').at?.lat], [37.5798, 37.5798]); r = await look([at('景福宮', 37.5206, 126.9909)], { trip: base({ destination: '首爾' }) }); assert.equal(r.slots[0].lat, 37.5798);
   r = await look([at('七星潭')], { trip: base({ destination: '花蓮縣' }) }); assert.deepEqual([r.slots[0].lat, r.slots[0].lng, r.lost.length], [24.0258, 121.6323, 0]); assert.deepEqual(asked.map.map(u => [u.searchParams.get('q'), !!u.searchParams.get('viewbox')]), [['花蓮 七星潭', false], ['七星潭', true]], '花蓮在哪查表，不用問');
 });
 test('城市在哪：常去的查表，地圖會把澎湖找到寮國、台東找到青島；沒列到的先看台灣的，講了國家就看那個國家的；整個國家沒有', async () => {

@@ -11,7 +11,7 @@ type Obj = Record<string, any>;
 /** 一句看到的事。n 是第幾天，0 是整趟。miss 是沒做到；不是的話就是說不準，要他自己看一下 */
 export interface Line { n: number; say: string; miss: boolean }
 /** 一個條件。good 是照做了的根據，有沒做到的就不講；lines 是沒做到、說不準的 */
-export interface Term { ask: string; good: string; lines: Line[]; /** 是哪一種條件 */ of?: Of }
+export interface Term { ask: string; good: string; lines: Line[]; /** 是哪一種條件 */ of?: Of; /** 寫出來的都照做了，可是還不能說做到：會過敏的，湯頭、醬料看不出來 */ seems?: string }
 export type Of = 'pace' | 'must' | 'who' | 'care' | 'like' | 'ride' | 'from' | 'budget';
 export interface Met { terms: Term[]; /** 程式看不出來的那幾個條件 */ blind: string[] }
 
@@ -93,9 +93,10 @@ function avoid(x: Look, ask: string, rows: typeof FOOD): Term {
     // 還有別的可以點，就講別點哪一道；會過敏的整家都要避開
     return [dish.length && dish.length < m.dishes.length && !sick ? { n: m.n, say: `${ofMeal(m)}別點${dish.join('、')}`, miss: false } : { n: m.n, say: `${ofMeal(m)}有${rows.filter(r => r[2].test(text(m.name, ...m.dishes))).map(r => r[1]).join('、')}${dish[0] ? `：${dish[0]}` : ''}`, miss: true }];
   });
-  if (!meals.length) return { ask, good: '', lines: [{ n: 0, say: '行程還沒寫吃什麼', miss: false }] }; const good = lines.some(l => l.miss) ? '' : lines.length ? '其他的菜都可以' : `寫出來的菜裡沒有${what}`;
+  if (!meals.length) return { ask, good: '', lines: [{ n: 0, say: '行程還沒寫吃什麼', miss: false }] }; const none = !lines.length && !meals.some(m => m.dishes.length), good = none || lines.some(l => l.miss) ? '' : lines.length ? '其他的菜都可以' : `寫出來的菜裡沒有${what}`;
+  if (none) lines.push({ n: 0, say: `只寫了去哪裡吃，沒寫點什麼，看不出有沒有${what}`, miss: false });
   // 湯頭、醬料、同一鍋油看不出來。過敏會出事，不能說做到了
-  return sick ? { ask, good: '', lines: [...lines, { n: 0, say: `${good ? `${good}，` : ''}點餐前還是要問店家`, miss: false }] } : { ask, good, lines };
+  return sick ? { ask, good: '', lines: [...lines, { n: 0, say: `${good ? `${good}，` : ''}點餐前還是要問店家`, miss: false }], ...(good && { seems: good }) } : { ask, good, lines };
 }
 
 // —— 坐車、坐船、高的地方 ——
@@ -146,7 +147,7 @@ const shun = (x: Look, ask: string, k: string): Term => { const a = [...all(x, d
 const AREAS = ['台北|新北|板橋|基隆|桃園|中壢|松山', '新竹|竹北', '苗栗', '台中|清泉崗', '彰化', '南投', '雲林|斗六', '嘉義', '台南', '高雄|左營|小港', '屏東', '宜蘭|羅東|礁溪', '花蓮', '台東', '澎湖|馬公', '金門', '馬祖'].map(x => new RegExp(x)), area = (s: string) => AREAS.findIndex(r => r.test(s));
 function from(x: Look, k: string, own: boolean): Term | null {
   const t = [...(x.t.transport?.booked ?? []), ...(x.t.transport?.candidates ?? [])] as Obj[], ask = `從${k}出發`, both = t.some(r => /來回/.test(text(r.label, r.note))), first = x.t.startDate, last = x.t.days.at(-1)?.date; if (!t.length) return own ? null : { ask, good: '', lines: [{ n: 0, say: '還沒寫怎麼去、怎麼回', miss: true }] };
-  const me = area(flat(k)), side = (r: Obj) => { const [a = '', b = ''] = String(r.label ?? '').split(/→|➔|->|⇒|[–—~～-]|到|至|往/).map(flat), near = (s: string) => s.includes(flat(k)) || (me >= 0 && area(s) === me); if (near(a)) return 'go'; if (near(b)) return 'back'; if (r.kind !== 'flight' && me >= 0 && area(a) >= 0 && area(b) >= 0) return ''; return r.date && r.date === last && first !== last ? 'back' : r.date === first ? 'go' : ''; }, go = both || t.some(r => side(r) === 'go'), back = both || t.some(r => side(r) === 'back');
+  const me = area(flat(k)), side = (r: Obj) => { const [a = '', b = ''] = String(r.label ?? '').split(/→|➔|->|⇒|[–—~～-]|到|至|往|飛(?!機|往|到)|回(?!程|到)/).map(flat), near = (s: string) => s.includes(flat(k)) || (me >= 0 && area(s) === me); if (near(a)) return 'go'; if (near(b)) return 'back'; if (r.kind !== 'flight' && me >= 0 && area(a) >= 0 && area(b) >= 0) return ''; return r.date && r.date === last && first !== last ? 'back' : r.date === first ? 'go' : ''; }, go = both || t.some(r => side(r) === 'go'), back = both || t.some(r => side(r) === 'back');
   return { ask, good: go && back ? '去程、回程都寫了' : '', lines: go && back ? [] : [{ n: 0, say: go ? '還沒寫怎麼回來' : back ? '還沒寫怎麼去' : '還沒寫怎麼去、怎麼回', miss: true }] };
 }
 /** 「一個人五千」「2 萬以內」是多少台幣；看不出來是 null。each 是一個人的還是全部的，沒說就沒有 */
@@ -157,7 +158,7 @@ export function sumOf(s: string): { most: number; each?: boolean } | null {
   return hit && n > 0 ? { most: n, ...(each !== undefined && { each }) } : null;
 }
 /** 行程自己寫的總額。最小、最大，和是不是一個人的 */
-function total(t: Trip): { lo: number; hi: number; each: boolean; say: string } | null { const say = String(t.budget?.total ?? ''), a = [...say.replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)\s*(萬)?/g)].map(m => +m[1] * (m[2] ? 10_000 : 1)).filter(n => n >= 100); return a.length && !/[¥￥€£]|日圓|円/.test(say) ? { lo: Math.min(...a), hi: Math.max(...a), each: /人/.test(say), say: say.replace(/^約\s*/, '') } : null; }
+function total(t: Trip): { lo: number; hi: number; each: boolean; say: string } | null { const say = String(t.budget?.total ?? ''), a = [...say.replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)\s*(萬)?/g)].map(m => +m[1] * (m[2] ? 10_000 : 1)).filter(n => n >= 100); return a.length && !/[¥￥€£]|日圓|円/.test(say) ? { lo: Math.min(...a), hi: Math.max(...a), each: /每個?人|一個?人|人均|[/／]\s*人/.test(say) || (/人/.test(say) && !/[二兩三四五六七八九十\d]\s*個?人/.test(say)), say: say.replace(/^約\s*/, '') } : null; }
 function budget(x: Look, b: Brief): Term | null {
   const want = sumOf(b.budget!), got = total(x.t), ask = purse(b.budget!), look = (say: string, miss = false): Term => ({ ask, good: '', lines: [{ n: 0, say, miss }] }); if (!want) return null; if (!got) return look('行程沒寫總共要多少');
   // 一個說每人、一個說全部，知道幾個人才換得過來。他沒說是哪一種，兩種都算算看：都夠才算夠，照一個人算都不夠才算超過

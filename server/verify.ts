@@ -21,6 +21,8 @@ const has = (s: Slot): s is Slot & Pt => typeof s.lat === 'number' && typeof s.l
 const apart = (list: (Pt | undefined)[]) => list.reduce<Pt[]>((a, p) => (p && a.length < 4 && !a.some(x => Math.abs(x.lat - p.lat) < 0.08 && Math.abs(x.lng - p.lng) < 0.08) ? [...a, p] : a), []);
 /** 同一帶。跟 places.ts 找附近的範圍一樣大 */
 const close = (a: Pt, b: Pt) => Math.abs(a.lat - b.lat) < 0.35 && Math.abs(a.lng - b.lng) < 0.35;
+/** 地圖上的這幾種，多半是借用旁邊那個地方的名字 */
+const SIDE = /^(?:restaurant|cafe|fast_food|food_court|bar|pub|bus_stop|bus_station|station|stop|halt|stop_position|platform|subway_entrance|parking|parking_entrance|toilets|bank|pharmacy|hotel|hostel|guest_house|motel|convenience|supermarket)$/;
 /** 在台灣。這裡的中文名就是本名，問來的正式名稱要跟原本的像，不能換成另一家 */
 const home = (p?: Pt) => !!p && p.lat > 21.8 && p.lat < 26.5 && p.lng > 118.1 && p.lng < 122.2;
 const LAND = '(日本|南?韓國?|泰國|越南|[台臺]灣|中國|新加坡|馬來西亞|印尼|菲律賓|柬埔寨|土耳其|法國|英國|德國|義大利|西班牙|葡萄牙|瑞士|奧地利|捷克|匈牙利|荷蘭|希臘|美國|加拿大|澳洲|紐西蘭)', LED = new RegExp(`^${LAND}(?=.{2})`);
@@ -62,9 +64,11 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30 }) {
   const find: typeof locate = (...a) => locate(...a).catch(async e => { if (/openstreetmap/.test(config.nominatim ?? '')) await new Promise(r => setTimeout(r, 4000)); if (a[1]?.aborted) throw e; return locate(...a); });
   const note = (list: Spot[]) => void spots.push(...list), learn = (hits: Hit[]) => { pages.push(...hits); pages.splice(0, pages.length - 80); read = (read + '\n' + hits.map(h => flat(h.title + ' ' + h.snippet)).join('\n')).slice(-60_000); };
 
+  /** 景點的名字常常也是旁邊的車站、餐廳的名字：首爾的「景福宮」有宮、有站、還有一家餐廳。寫的不是店、不是站，就先看別種的 */
+  const main = <T extends Spot>(name: string, h: { s: T; how: number }[]) => { const a = /站$/.test(name) || shopish(name) ? [] : h.filter(x => !SIDE.test(x.s.type)); return a.some(x => x.how === 2) ? a : h; };
   /** 對上的裡面挑一個來改位置。就在寫的位置上、同名的有好幾個、寫了哪家分店卻對不上的，都不動它 */
-  const pick = <T extends Spot>(name: string, h: { s: T; how: number }[], p?: Pt): { at?: T } => {
-    const exact = h.filter(x => x.how === 2); if (exact.length) only.set(name, exact.every(x => off(x.s, exact[0].s) < 0.012) ? exact[0].s : undefined); if (!p) return { at: exact[0]?.s }; const shop = /[（(\s]([^（(）)\s]{2,8}[店館])[）)]?$/.exec(name)?.[1], same = h.filter(x => x.how === 2 && (!shop || [x.s.name, x.s.address, ...x.s.also].some(y => flat(y).includes(flat(shop).slice(0, 2)))));
+  const pick = <T extends Spot>(name: string, all: { s: T; how: number }[], p?: Pt): { at?: T } => {
+    const h = main(name, all), exact = h.filter(x => x.how === 2); if (exact.length) only.set(name, exact.every(x => off(x.s, exact[0].s) < 0.012) ? exact[0].s : undefined); if (!p) return { at: exact[0]?.s }; const shop = /[（(\s]([^（(）)\s]{2,8}[店館])[）)]?$/.exec(name)?.[1], same = h.filter(x => x.how === 2 && (!shop || [x.s.name, x.s.address, ...x.s.also].some(y => flat(y).includes(flat(shop).slice(0, 2)))));
     return !same.length || h.some(x => inside(p, x.s)) || same.some(x => off(x.s, same[0].s) > 0.01) ? {} : { at: same[0].s };
   };
   /** 地圖上有沒有。p 是他寫的位置，rest 是同一天其他站在哪。at 是該改到哪，沒有就是不用改；far 是附近沒有、別的地方有一個。null 是找過了沒有；undefined 是沒得找（不是地名、服務沒回應），不能算查不到。least 是要多像才算，見 match。shop 是店：地圖會拿「芳珍蔬食」來回「赤崁蔬食」，只有一半像的不算 */

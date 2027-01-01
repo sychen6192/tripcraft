@@ -108,6 +108,10 @@ context 不夠時，伺服器常常默默砍掉開頭，模型就忘了格式，
 - 讀 prompt 很慢的大模型：半小時完全沒動靜才放棄（`LLM_TIMEOUT`），按停止會真的切斷推論。
 - 停不下來、一直重複：每一步有輸出上限（`LLM_MAX_OUTPUT_TOKENS`），切掉後會接著寫；同樣的東西也不會一查再查。
 
+## 排得準不準
+
+[exam/](exam/README.md) 有 20 題公開的考題。同樣一句話，TripCraft 和別的 AI 各排一次，由程式來數：地方查不查得到、那時候有沒有開、時間夠不夠過去、講的條件有沒有照做。題目、原始回答、查到的根據都在裡面，不相信可以自己重跑。
+
 ## 記帳
 
 對話、行程旁邊的第三個分頁。
@@ -292,7 +296,8 @@ SITE_CONTACT=聯絡信箱或網址
 | 目錄 | 內容 |
 | :-- | :-- |
 | `shared/` | 行程狀態、檢核、記帳的算法、給模型的規則、文字協定。純函式，前後端共用。工具參數的格式從 skill 的欄位表產生，不另外列 |
-| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），寄登入信，還有 `doctor`、`ready`、`try`、`hear`、`user` |
+| `server/` | Hono 後端、agent、工具、帳號和行程（Node 內建的 SQLite），寄登入信，還有 `doctor`、`ready`、`try`、`hear`、`exam`、`user` |
+| `exam/` | 公開的考題：題目、每一家的回答、查到的根據、結果 |
 | `web/` | React 前端。兩種部署的差別在 `transport.ts`、`platform.ts`，還有只給自架版的 `follow.ts`、`cloud.ts` |
 | `skill/` | [travel-plan-tw](https://github.com/sychen6192/travel-plan-tw) 的原檔：版面、頁面腳本、檢核、行事曆、資料契約。用 `npm run sync:skill` 更新，不要手改 |
 
