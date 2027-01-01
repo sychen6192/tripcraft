@@ -102,7 +102,7 @@ export function grade(q: Ask, t: Trip, places: Places, known: Known = {}): Mark 
     if (gap < -SLACK) bad.push(`第 ${i + 1} 天「${from.name}」還沒結束，「${s.name}」就開始了`); else if (gap + SLACK < need) bad.push(`第 ${i + 1} 天「${from.name}」到「${s.name}」${real !== null && real >= (says ?? 0) ? `最快也要 ${sec(real)}` : `自己寫要 ${sec(says!)}`}，只留了 ${sec(Math.max(gap, 0))}`); else reach[0]++;
   }); });
   // 講的條件。帶小孩、帶長輩我們自己的分寸（一站待多久、幾點以前回去）考卷上沒講，不拿來算
-  const { who, ...brief } = q.brief; for (const m of met({ ...walked, proof, brief }).terms) { const miss = m.lines.filter(l => l.miss), ok = m.good || m.seems; if (miss.length) bad.push(`${m.ask}：${spoken(miss).join('；')}`); else if (!ok) continue; kept[1]++; if (!miss.length) kept[0]++; }
+  const { who, ...brief } = q.brief; for (const m of met({ ...walked, proof, brief }).terms) { const miss = m.lines.filter(l => l.miss && !l.guess), ok = !m.lines.some(l => l.guess) && (m.good || m.seems); if (miss.length) bad.push(`${m.ask}：${spoken(miss).join('；')}`); else if (!ok) continue; kept[1]++; if (!miss.length) kept[0]++; }
   return { n: q.n, bad, found: [names.filter(n => at(n).ok).length, names.length], open, reach, kept, unseen: names.filter(n => at(n).asked && at(n).ok === null), shut, todo: [...new Set(spots.map(s => s.name))].filter(n => !at(n).asked), spots: spots.filter(s => !s.pass).length, days, loose: t.days.flatMap(d => (d.dining ?? []) as Obj[]).filter(m => m.place && LOOSE.test(m.place)).length };
 }
 

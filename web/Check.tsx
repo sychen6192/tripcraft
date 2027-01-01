@@ -1,7 +1,7 @@
 // 檢查的面板：行程自己有沒有互相衝突、還缺什麼、哪些地方查不到，他講的條件有沒有照做，還有每一處的營業時間有沒有根據。
 // 對過幾處就說幾處，不說「都對過了」；只有 AI 說的一處一處列出來，他可以去查、說確認過了，或照查到的改。條件也一樣：數到什麼就寫什麼，看不出來的就說看不出來。
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { met, spoken, unmet, type Term } from '../shared/met.ts';
+import { met, okay, spoken, unmet, type Term } from '../shared/met.ts';
 import { asks, credit, OTHER, todo, type Row, type Todo } from '../shared/proof.ts';
 import { clockOf } from '../shared/today.ts';
 import { check, lacking, plain, todayISO, type Trip } from '../shared/trip.ts';
@@ -45,7 +45,7 @@ export function Check(p: { trip: Trip; busy: boolean; example: boolean; /** 這�
 /** 他講的條件：沒照做的放前面，其他的寫數到什麼。children 是「請 AI 照條件改」 */
 function Terms(p: { terms: Term[]; blind: string[]; busy: boolean; onFine(says: string[], e: MouseEvent<HTMLElement>): void; onTerms(): void; children: ReactNode }) {
   const bad = p.terms.filter(m => m.lines.some(l => l.miss)), rest = p.terms.filter(m => !bad.includes(m)), says = (m: Term) => [...spoken(m.lines.filter(l => l.miss)), ...spoken(m.lines.filter(l => !l.miss))].map(s => <p key={s}>{s}</p>); if (!p.terms.length && !p.blind.length) return null;
-  return <>{bad.length > 0 && <><h3>沒照你說的做</h3><ul className="rows says">{bad.map(m => <li key={m.ask}><Dot n="lack" /><div><b>{m.ask}</b>{says(m)}<span className="picks"><button type="button" disabled={p.busy} onClick={e => p.onFine(m.lines.flatMap(l => (l.miss ? l.say : [])), e)}>這樣就好</button></span></div></li>)}</ul></>}{p.children}
+  return <>{bad.length > 0 && <><h3>沒照你說的做</h3><ul className="rows says">{bad.map(m => <li key={m.ask}><Dot n="lack" /><div><b>{m.ask}</b>{says(m)}<span className="picks"><button type="button" disabled={p.busy} onClick={e => p.onFine(m.lines.flatMap(l => (l.miss ? okay(m, l) : [])), e)}>這樣就好</button></span></div></li>)}</ul></>}{p.children}
     <h3>你說的條件</h3><ul className="rows says">{rest.map(m => <li key={m.ask}>{m.lines.length ? <Icon n="info" /> : <Dot n="ok" />}<div><b>{m.ask}</b>{m.good && <p>{m.good}</p>}{says(m)}{m.href && <span className="picks"><a href={m.href} target="_blank" rel="noopener">看那一頁</a></span>}</div></li>)}{p.blind.length > 0 && <li><Icon n="info" /><div><b>{p.blind.join('、')}</b><p>程式看不出來，自己看一下</p></div></li>}<li><button type="button" className="open do" disabled={p.busy} onClick={p.onTerms}><span className="t">改條件</span><Icon n="next" /></button></li></ul></>;
 }
 /** 一處的營業時間聽誰的。沒開的、沒根據的先讓他去查；兩邊寫的不一樣就選一邊 */

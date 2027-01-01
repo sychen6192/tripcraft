@@ -52,13 +52,13 @@ test('抓得到：那天沒開、時間不對、來不及、自己寫的時間�
   assert.deepEqual(bad({}, plan([stop('赤崁樓', '09:00–10:00'), stop('沒查過的地方', '10:10–11:00', '公車', '40 分鐘')])), ['第 1 天「赤崁樓」到「沒查過的地方」自己寫要 40 分鐘，只留了 10 分鐘']);
   assert.deepEqual(bad({}, plan([stop('赤崁樓', '09:00–11:30'), stop('林百貨', '11:00–12:00', '步行', '10 分鐘')])), ['第 1 天「赤崁樓」還沒結束，「林百貨」就開始了']);
   assert.deepEqual(bad({ days: 3 }, plan([stop('赤崁樓')])), ['要 3 天，排了 1 天']);
-  assert.deepEqual(bad({ brief: { must: ['奇美博物館'], care: ['膝蓋不好'] } }, plan([stop('赤崁樓', '09:00–10:00'), stop('安平古堡', '11:30–12:30', '步行', '12 分鐘')])), ['要有奇美博物館：還沒排進去', '膝蓋不好：第 1 天走到「安平古堡」要 62 分鐘']);
+  assert.deepEqual(bad({ brief: { must: ['奇美博物館'], care: ['膝蓋不好'] } }, plan([stop('赤崁樓', '09:00–10:00'), stop('安平古堡', '11:30–12:30', '步行', '12 分鐘')])), ['要有奇美博物館：還沒排進去', '膝蓋不好：第 1 天走到「安平古堡」要 1 小時 2 分']);
 });
 test('不冤枉：沒有根據的不算、飛機有時差不算、我們自己的分寸沒寫在考卷上的不算、會過敏的沒排到就算照做', () => {
   assert.deepEqual(say({}, plan([stop('安平古堡', '03:00–04:00')])).open, [0, 0], '沒查到幾點開'); assert.deepEqual(say({}, plan([stop('赤崁樓'), stop('林百貨')])).reach, [0, 0], '沒寫時間');
   const far = say({}, plan([stop('桃園機場', '07:00–09:00'), stop('成田機場', '12:30–13:30', '飛機', '4 小時 30 分')])); assert.deepEqual([far.bad, far.reach], [[], [0, 0]]);
   assert.deepEqual(say({ brief: { who: ['小孩', '長輩'] } }, plan([stop('赤崁樓', '09:00–12:00'), stop('林百貨', '20:00–21:30', '步行', '10 分鐘')])).kept, [0, 0], '帶小孩一站最多待多久，是我們自己訂的');
-  assert.deepEqual(say({ brief: { care: ['海鮮過敏'] } }, plan([stop('赤崁樓')], [meal('老店', '碗粿')])).kept, [1, 1]); assert.deepEqual(say({ brief: { care: ['海鮮過敏'] } }, plan([stop('赤崁樓')], [meal('老店', '蝦捲')])).kept, [0, 1]); assert.deepEqual(say({ brief: { care: ['不吃牛'] } }, plan([stop('赤崁樓')], [meal('老店')])).kept, [0, 0], '沒寫點什麼，看不出來');
+  assert.deepEqual(say({ brief: { care: ['海鮮過敏'] } }, plan([stop('赤崁樓')], [meal('老店', '牛肉湯')])).kept, [1, 1]); assert.deepEqual(say({ brief: { care: ['海鮮過敏'] } }, plan([stop('赤崁樓')], [meal('老店', '碗粿')])).kept, [0, 0], '碗粿多半有蝦米，可是沒寫，不能算'); assert.deepEqual(say({ brief: { care: ['海鮮過敏'] } }, plan([stop('赤崁樓')], [meal('老店', '蝦捲')])).kept, [0, 1]); assert.deepEqual(say({ brief: { care: ['不吃牛'] } }, plan([stop('赤崁樓')], [meal('老店')])).kept, [0, 0], '沒寫點什麼，看不出來');
   // 走路的時間寫得比真的短，照真的算；寫得比較長就照他寫的
   assert.deepEqual(say({ brief: { care: ['腳不好'] } }, plan([stop('赤崁樓', '09:00–10:00'), stop('林百貨', '11:00–12:00', '步行', '5 分鐘')])).kept, [1, 1]);
 });

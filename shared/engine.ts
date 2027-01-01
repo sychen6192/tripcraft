@@ -49,7 +49,7 @@ export const engine = {
   mealWindow: parse.mealWindow as (meal: unknown) => [number, number] | null,
   /** 一天裡每一站的起訖。過了半夜的接著往上加，凌晨一點是 1500 */
   dayRanges: parse.dayRanges as (slots: { time?: string }[]) => ([number, number] | null)[],
-  parseDurationMinutes: parse.parseDurationMinutes as (s: unknown) => number | null,
+  parseDurationMinutes: parse.parseDurationMinutes as (s: unknown, /** 「1–2 小時」看比較久的那一頭 */ longest?: boolean) => number | null,
   /** 星期幾，週日是 0 */
   weekdayIndex: parse.weekdayIndex as (iso: string) => number | null,
   /** 「週一休」這種字裡，哪幾天休、只開哪幾天、只提到哪幾天；看不出來是 null */

@@ -1,11 +1,13 @@
 // 先問再排。從他說過的話聽出已經講了什麼，沒講的才問；還沒挑日子的，先幫他抓一天。
 // 不經過模型：送出去馬上就有題目，模型再小、再慢都一樣。聽漏了也不會少資料，原話照樣給模型看。
-import { facts, trimBrief, WHO, type Brief } from './brief.ts';
+import { either, facts, trimBrief, WHO, type Brief } from './brief.ts';
 import { engine } from './engine.ts';
 import { aboutMoney } from './money-talk.ts';
+import { CITY, known, SPOT, spotsIn } from './spots.ts';
 import type { Op } from './trip.ts';
 import { COUNT, count, titled } from './words.ts';
 
+export { known, spotsIn };
 /** 還沒排的時候多了去哪、哪天走。start 是挑好的那天；when 是只說了大概（3 月、過年）。where 是空字串代表講了，但認不出地名 */
 export interface Heard extends Brief { where?: string; start?: string; when?: string }
 
@@ -76,7 +78,7 @@ const BACK = `\\s*${NOON}\\s*(?:再|才|就|要|會)?\\s*(?:回來|回程|回家
 const FULL = re('(20\\d\\d)\\s*[年/.-]\\s*(\\d{1,2})\\s*[月/.-]\\s*(\\d{1,2})\\s*(?:日(?!本)|號)?'), MD = re(`(?<![\\d/.])${MON}\\s*[月/]\\s*${DAY}\\s*(?:日(?!本)|號|(?![\\d天個月]))`);
 const TILL = re(`^\\s*(?:\\(?${WK}?[一二三四五六日]\\))?\\s*(?:-|–|—|~|到|至)\\s*(?:(?:20\\d\\d\\s*[年/.-]\\s*)?${MON}\\s*[月/.-]\\s*)?${DAY}\\s*(?:日(?!本)|號|(?![\\d天個點:人月]))`);
 /** 3.12、0312，後面接著要去才算日子 */
-const DOT = re(`(?<![\\d.])(?:(0?[1-9]|1[0-2])\\.(0?[1-9]|[12]\\d|3[01])|(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01]))(?![\\d.])(?=\\s*(?:去|出發|到|~|-|\\())`, 'gu');
+const DOT = re(`(?<![\\d.])(?:(0?[1-9]|1[0-2])\\.(0?[1-9]|[12]\\d|3[01])|(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01]))(?![\\d.])(?=\\s*(?:去|出發|到|~|-|\\())(?!\\s*(?:到|至|~|-)\\s*\\d[\\d.]*\\s*(?:萬|千|k|元|塊|個?小時|公[里尺]|km))`, 'gu');
 /** 除夕、大年初三、初二到初五 */
 const EVE = re('(?:大年)?(除夕|初[一二三四五六])(?:\\s*(?:到|至|-|~)\\s*(?:大年)?初([一二三四五六]))?');
 const HOME = re(`(?:(?:20\\d\\d\\s*[年/]\\s*)?${MON}\\s*[月/]\\s*${DAY}\\s*(?:日|號)?|${DAY}\\s*號|(下)?個?${WK}([一二三四五六日天]))${BACK}`);
@@ -86,13 +88,6 @@ const NOT = /(?:除了|避開|跳過|扣掉|不要|不是|不想|不能|別)\s*[
 const LATER = /^\s*(?:連假|假期|[那當]天)?\s*(?:[之以過]?後(?![天面來])|[^,]{0,4}?(?:[考忙開辦交比做]完(?:試|會|事|報告|作業)?|結束)|才(?=有空|放假|可以|能))/, EARLIER = /^\s*(?:連假|假期)?\s*(?:[之以]?前(?![往面進])|(?:早上|上午|中午|下午|傍晚|晚上)?[再才就要會得]{0,2}回(?=[來家國程台臺到]))/;
 /** 前面有這些字的「一天」是整趟裡的一天 */
 const INSIDE = /(?:其中|中間|中途|途中|裡面|剩下?的?|留|抽|挪|空|安?排|有|另外?|最多|至少|大概|大約)\s*[出個的]?\s*$/;
-const CITY = '(?:台北|臺北|新北|板橋|基隆|桃園|中壢|新竹|竹北|苗栗|台中|臺中|彰化|南投|雲林|嘉義|台南|臺南|高雄|屏東|宜蘭|花蓮|台東|臺東|澎湖|金門|馬祖|香港|澳門)';
-/** 常去的地方。只打兩個字「台南」是要去台南，「哈哈」不是。不用列全：沒列到的看前後文，再不行就交給模型。跟別的詞長得一樣的（會安、日光、高山）不列 */
-const SPOT = re(`(?:${CITY}|環島|花東|九份|平溪|淡水|烏來|陽明山|礁溪|羅東|太魯閣|清境|合歡山|日月潭|溪頭|阿里山|鹿港|墾丁|恆春|小琉球|綠島|蘭嶼|池上|知本|旗津|美濃|武陵農場|司馬庫斯|內灣|三義|谷關|日本|東京|大阪|京都|奈良|神戶|名古屋|北海道|札幌|函館|小樽|富良野|沖繩|那霸|石垣島|宮古島|福岡|九州|熊本|鹿兒島|長崎|由布院|廣島|岡山|四國|仙台|青森|金澤|合掌村|輕井澤|箱根|富士山|河口湖|鎌倉|橫濱|和歌山|韓國|首爾|釜山|濟州島?|中國|上海|北京|廣州|深圳|杭州|蘇州|成都|重慶|西安|桂林|張家界|廈門|雲南|麗江|新疆|西藏|哈爾濱|九寨溝|泰國|曼谷|清邁|普吉島?|芭達雅|蘇美島|越南|峴港|河內|胡志明市?|富國島|下龍灣|芽莊|新加坡|馬來西亞|吉隆坡|檳城|沙巴|蘭卡威|印尼|[峇巴]里島|菲律賓|長灘島|宿霧|薄荷島|巴拉望|柬埔寨|吳哥窟|寮國|緬甸|印度|尼泊爾|不丹|斯里蘭卡|馬爾地夫|杜拜|土耳其|伊斯坦堡|以色列|約旦|埃及|摩洛哥|肯亞|南非|歐洲|北歐|東歐|南歐|西歐|英國|倫敦|愛丁堡|蘇格蘭|愛爾蘭|法國|巴黎|普羅旺斯|德國|柏林|慕尼黑|奧地利|維也納|哈修塔特|捷克|布拉格|瑞士|蘇黎世|義大利|羅馬|佛羅倫斯|威尼斯|米蘭|西西里島?|西班牙|巴塞隆納|馬德里|葡萄牙|里斯本|荷蘭|阿姆斯特丹|比利時|丹麥|哥本哈根|瑞典|挪威|芬蘭|冰島|希臘|雅典|聖托里尼|克羅埃西亞|匈牙利|布達佩斯|波蘭|美國|美[西東]|紐約|洛杉磯|舊金山|拉斯維加斯|西雅圖|波士頓|芝加哥|夏威夷|關島|塞班島?|阿拉斯加|黃石公園|加拿大|溫哥華|多倫多|墨西哥|秘魯|巴西|阿根廷|澳洲|雪梨|墨爾本|黃金海岸|紐西蘭|皇后鎮|帛琉|斐濟|大溪地)`, 'gu');
-/** 這句裡認得的地名，剛好一個才算 */
-export const known = (s: string) => { const a = spotsIn(s); return a.length === 1 ? a[0] : undefined; };
-/** 這句話講到的地方，照順序。「大阪京都五天」是兩個 */
-export const spotsIn = (s: string) => uniq(s.normalize('NFKC').match(SPOT) ?? []);
 /** 地點也交給我們挑：「地點你推薦」「去哪都可以」 */
 const ANY = /(?:地[點方]|目的地|去?哪[裡兒邊]?)\s*(?:都|就|讓|由|請|給)?\s*(?:你|妳|隨便|隨意|可以|行|不限|不拘|沒差|OK)|你?推薦(?:地[點方]|目的地)/i;
 /** 開頭的招呼 */
@@ -104,11 +99,38 @@ const LIKES: [string, RegExp][] = [
   ['小吃美食', /美食|小吃|夜市|吃貨|吃吃喝喝|好吃的|甜點|想吃/], ['自然風景', /自然|風景|爬山|登山|健行|步道|瀑布|森林|國家公園|賞[櫻楓花雪]|櫻花|楓葉|看雪|滑雪/], ['老街古蹟', /老街|古蹟|歷史|寺廟|神社|城堡/], ['逛街', /逛街|購物|血[拚拼]|outlet|藥妝/i], ['咖啡廳', /咖啡/],
   ['看展', /看展|博物館|美術館|展覽/], ['夜景', /夜景/], ['海邊', /海邊|看海|沙灘|浮潛|潛水|衝浪|玩水|跳島/], ['泡湯', /溫泉|泡湯/], ['樂園', /樂園|迪士尼|環球影城|動物園|水族館/],
 ];
-const CARE = /吃(?:全|蛋奶|鍋邊|五辛|早|方便)?素(?!人)|(?:蛋奶|鍋邊|五辛)素|素食|不太?[敢能會]?吃(?:牛|豬|羊|辣|海鮮|生食|生魚片|生的|香菜)肉?|(?:海鮮|蝦蟹?|堅果|花生|牛奶|乳糖|麩質|蛋|花粉)會?過敏|輪椅|推車|嬰兒車|娃娃車|暈[車船機]|懼高|怕高|(?:膝蓋|腳|腰)(?:不好|不方便|不舒服|受傷|開過?刀|會?痛|無力)|行動不便|走路不方便|不(?:太)?能(?:走太(?:多路?|久|遠)|久走|爬樓梯)|走不(?:遠|久|動)|爬不動|懷孕|孕婦/g, /** 同一件事只用一種寫法，檢查的時候才認得 */ CALL: [RegExp, string][] = [[/^不.?吃生的$/, '不吃生食'], [/^娃娃車$/, '嬰兒車'], [/會過敏$/, '過敏']];
+// 要注意的。「不吃牛跟豬」「對花生、蝦子過敏」一口氣講好幾樣的，整串認下來，再一樣一樣拆開（spell）
+const EAT = '(?:[牛豬羊]{1,3}|雞|鴨|鵝|魚|蝦蟹|蝦子?|螃?蟹|海鮮|生食|生魚片|生的|辣的?|香菜|內臟|起司|芋頭|皮蛋|雞?蛋(?![糕餅塔捲])|花生|堅果|芝麻|芒果|蔥蒜?|蒜|韭菜|洋蔥)肉?', ALLERGEN = '(?:海鮮|蝦蟹|蝦子?|螃?蟹|甲殼類?|貝類|魚類?|堅果類?|杏仁|核桃|腰果|花生|牛奶|鮮奶|奶類|乳製品|乳糖|麩質|小麥|麵粉|雞?蛋|黃豆|大豆|芝麻|蕎麥|芒果|奇異果|鳳梨|香菇|花粉|酒精)', PLUS = '\\s*(?:、|和|跟|及|與|還有|或|加)\\s*(?:對)?', VERB = '不太?[敢能會想要]?(?:再)?吃';
+const CARE = re(`吃(?:全|蛋奶|鍋邊|五辛|早|方便)?素(?!人)|(?:蛋奶|鍋邊|五辛)素|素食|${VERB}${EAT}(?:${PLUS}(?:${VERB})?${EAT})*|${EAT}(?:都|也)?不太?[敢能會]?吃(?![到完飽虧])|對?${ALLERGEN}(?:${PLUS}${ALLERGEN})*(?:也|都|會|很|有點|嚴重|非常)*過敏|過敏(?:原|的)?(?:是|有|:)+\\s*${ALLERGEN}(?:${PLUS}${ALLERGEN})*|(?:乳糖|麩質)不耐症?|蠶豆症|輪椅|推車|嬰兒車|娃娃車|暈[車船機]|懼高|怕高|(?:膝蓋|腳|腰)(?:不好|不方便|不舒服|受傷|開過?刀|會?痛|無力)|行動不便|走路不方便|不(?:太)?能(?:走太(?:多路?|久|遠)|久走|爬樓梯)|走不(?:遠|久|動)|爬不動|懷孕|孕婦`, 'gu');
+/** 同一件事只用一種寫法，檢查的時候才認得 */
+const CALL: [RegExp, string][] = [[/^不.?吃生的$/, '不吃生食'], [/^娃娃車$/, '嬰兒車'], [/^不[想要]?(?:再)?吃/, '不吃'], [/(?<=吃[牛豬羊雞鴨鵝魚])肉$/, ''], [/(?<=吃辣)的$/, ''], [/^蝦子(?=過敏)/, '蝦'], [/(?<=吃蝦)子$/, ''], [/^雞蛋(?=過敏)/, '蛋'], [/不耐症$/, '不耐']], call = (x: string) => CALL.reduce((a, [r, b]) => a.replace(r, b), x);
+const spell = (m: string): string[] => {
+  if (/過敏/.test(m)) return m.replace(/^過敏(?:原|的)?(?:是|有|:)+\s*|^對|(?:也|都|會|很|有點|嚴重|非常)*過敏$/g, '').split(re(PLUS)).filter(Boolean).map(x => call(x + '過敏'));
+  const verb = re(`^${VERB}`).exec(m)?.[0] ?? (/吃$/.test(m) ? '不吃' : ''); if (!verb) return [call(m)];
+  return m.replace(re(VERB, 'gu'), '').replace(/(?:都|也)?不太?[敢能會]?吃$/, '').split(re(PLUS)).flatMap(x => (/^[牛豬羊]{2,3}肉?$/.test(x) ? [...x.replace('肉', '')] : [x])).filter(Boolean).map(x => call(verb + x));
+};
+/** 前面說了沒有：「我們都不」吃素、「沒有人會」暈船、「小孩不用」推車。後面說不用了的也是 */
+const NAY = /(?:不(?:會|用|能|需要?|必|是|再|太會)?|沒有?(?:人|誰)?|沒人|免)\s*(?:再|會|在|要|有|是|得)?\s*(?:帶|推|坐|用)?\s*$/, NAH = /^\s*(?:[就也都先]\s*)?(?:不用|不需要?|不必|不帶|不推|免)(?:帶|推|了|吧)*\s*$|^\s*(?:已經|都)?好了\s*$/;
+/** 他說的吃、走、坐車那些。yes 是要注意，no 是說了沒有 */
+function needs(s: string): { yes: string[]; no: string[] } {
+  const yes: string[] = [], no: string[] = []; for (const m of s.matchAll(CARE)) {
+    const pre = s.slice(0, m.index).split(CUT).at(-1)!, post = s.slice(m.index + m[0].length).split(CUT)[0]; if (/(?:會不會|有沒有|是不是|要不要)\s*(?:人|誰)?(?:會|在|要)?\s*$/.test(pre)) continue;
+    (NAY.test(pre) || NAH.test(post) || (/素|推車|輪椅|嬰兒車|娃娃車/.test(m[0]) && /不[想要]\s*(?:再)?(?:帶|推|坐|用)?\s*$/.test(pre)) ? no : yes).push(...spell(m[0]));
+  } return { yes: uniq(yes), no: uniq(no) };
+}
+/** 後來說沒有、說可以吃了，前面記的就拿掉：「其實我們不吃素」「現在可以吃牛了」 */
+const SAME = [/素/, /暈車/, /暈船/, /暈機/, /推車|嬰兒車/, /輪椅/, /[懼怕]高/, /懷孕|孕婦/, /膝蓋|腳|腰|行動|走|爬/], ABLE = re(`(?<!不)(?:可以|能|敢|會|開始|又|有在)\\s*吃\\s*(${EAT})`, 'gu'), WELL = /(?:膝蓋|腳|腰)(?:已經|都)?好(?:多)?了/, CLEAR = re(`(${ALLERGEN})\\s*(?:已經|也|都)?\\s*(?:不會?|沒有?)(?:再)?過敏`, 'gu');
+function heal(care: string[], c: string): string[] {
+  const no = [...needs(c).no, ...[...c.matchAll(CLEAR)].map(m => call(m[1] + '過敏'))], able = [...c.matchAll(ABLE)].map(m => m[1].replace(/[肉子的]$/, '')), bare_ = (x: string) => x.replace(/^不.{0,2}吃|過敏$|不耐$/g, '');
+  return care.filter(y => !no.some(n => n === y || bare_(n) === bare_(y) || SAME.some(r => r.test(n) && r.test(y))) && !able.some(f => /^不/.test(y) && y.includes(f)) && !(WELL.test(c) && SAME.at(-1)!.test(y)));
+}
 const KIN: [string, RegExp][] = [
-  ['另一半', /另一半|老公|老婆(?!餅)|太太|先生|[男女]朋?友|未婚[夫妻]|夫妻|情侶|[兩倆]口子?|蜜月|結婚紀念|[週周]年紀念/g], ['小孩', /小孩|孩子|小朋友|兒子|女兒|寶寶|幼兒|嬰兒|親子|(?<!\d)(?:\d|1[0-2]|[一二兩三四五六七八九十])歲/g], ['長輩', /爸爸?媽媽?|父母親?|爸爸|媽媽|(?<=[帶跟和陪]我?)[爸媽]|我[爸媽](?![爸媽]|推薦|介紹|說|家|覺得|叫|問)|老[爸媽](?!推薦|說)|長輩|阿[公嬤]|爺爺|奶奶|外[公婆]|公婆|公公|婆婆(?!媽媽)|岳父母?|岳母|丈人|丈母娘|老人家|長者/g],
+  ['另一半', /另一半|老公|老婆(?!餅)|太太|先生|[男女]朋?友|未婚[夫妻]|夫妻|情侶|[兩倆]口子?|蜜月|結婚紀念|[週周]年紀念/g], ['小孩', /小孩|孩子|小朋友|兒子|女兒|寶寶|幼兒|嬰兒|親子|(?<![\d一二兩三四五六七八九十])(?:\d|1[0-2]|十[一二]?|[一二兩三四五六七八九])歲/g], ['長輩', /爸爸?媽媽?|父母親?|爸爸|媽媽|(?<=[帶跟和陪]我?)[爸媽]|我[爸媽](?![爸媽]|推薦|介紹|說|家|覺得|叫|問)|老[爸媽](?!推薦|說)|長輩|阿[公嬤]|爺爺|奶奶|外[公婆]|公婆|公公|婆婆(?!媽媽)|岳父母?|岳母|丈人|丈母娘|老人家|長者|(?<!\d)(?:[6-9]\d|1[01]\d)多?歲|[六七八九]十[一二三四五六七八九幾多]?歲/g],
   ['朋友', /(?<![小女男])朋友們?(?!結婚|推薦|介紹|說|家|的)|好友|同學|閨[蜜密]|[姊姐]妹|兄弟|死黨|室友/g], ['同事', /同事|(?<!百貨|航空|租車|客運|貿易)公司|員工旅遊|員旅|部門/g], ['家人', /家人|全家(?!便利|超商)|家族|家庭|(?<=[我咱]們)一家(?!店)|一家(?=[子老大])|親戚|哥哥|[姊姐]{2}|弟弟|妹妹/g],
 ];
+
+/** 誰不去：「不帶小孩」「爸媽不來了」。「小孩不用推車」「小孩不去博物館」不是。whole 是第一次說：「不帶小孩去台南」講的是整趟 */
+const stay = (c: string, whole = false) => KIN.filter(([, r]) => re(`(?:(?<![要會想能])不(?:用|會|要|想)?|沒有?要?)\\s*(?:再)?(?:帶|跟|和|找|約|陪)?\\s*(?:我們?)?\\s*(?:${r.source})${whole ? '' : '們?\\s*(?:一起|同行|出門|去|來|玩|了|吧|啦)*\\s*(?=$|[,。;!?、的])'}|(?:${r.source})\\s*(?:們|他們?|她們?)?\\s*(?:都|也|就|先|這次|可能|臨時|突然|後來|說|決定)*\\s*(?:不|沒(?:有|辦法|空)?要?)(?:能|會|想|要|用)?\\s*(?:(?:跟|和)?(?:我們?)?\\s*(?:一起)?\\s*(?:去|來|參加|出門|同行)|跟|一起)(?:玩|了|吧|啦|喔)*\\s*(?=$|[,。;!?、])`).test(c)).map(x => x[0]);
 
 /** 前面的先看：「不要太趕也不要太鬆」是剛好，「不要太緊湊」是輕鬆，剩下的才是緊湊 */
 const PACES: [string, RegExp][] = [
@@ -118,31 +140,36 @@ const PACES: [string, RegExp][] = [
   ['緊湊', /緊湊(?:一?點)?|緊一點|充實|排好?排?滿|[塞排]?滿一點|塞滿|特種兵|多跑幾[個站]|跑好跑滿|越多越好/],
 ];
 
-/** 「一天兩三站就好」「每天最多 4 個景點」講的是步調，不是一天的旅程。兩個數字就是幾到幾 */
-const A = '(\\d{1,2}|[一二兩三四五六七八九十])', PER = re(`([一每])\\s*[天日]\\s*(?:大概|大約|差不多|最多|至多|頂多|至少|最少|不要?超過|只要?|就|想|排|安排|跑|走|逛|玩|去|看|吃|\\s)*${A}\\s*(?:(?:-|~|到|、|或)?\\s*${A})?\\s*(?:個\\s*點(?![鐘心])|[個處]?\\s*(?:景點|地方|行程|點(?!\\d|半|鐘|[就去出到])|站))`);
+/** 「一天兩三站就好」「每天最多 4 個景點」講的是步調，不是一天的旅程。兩個數字就是幾到幾。「每天 10 點多才出門」講的是幾點，所以點的前面一定要有「個」 */
+const A = '(\\d{1,2}|[一二兩三四五六七八九十])', PER = re(`([一每])\\s*[天日]\\s*(?:大概|大約|差不多|最多|至多|頂多|至少|最少|不要?超過|只要?|就|想|排|安排|跑|走|逛|玩|去|看|吃|\\s)*${A}\\s*(?:(?:-|~|到|、|或)?\\s*${A})?\\s*(?:個\\s*點(?![鐘心])|[個處]?\\s*(?:景點|地方|行程|站))`), /** 「不要一天排 5 個點」「一天排 6 站太趕」：那個數字是他不要的 */ TOO = [/(?:不要|不想|不用|別|不能|避免)\s*$/, /^\s*(?:[就會都也]|真的|感覺|好像|有點|是不是)*\s*(?:太|好|很)\s*(?:趕|多|累|滿|緊|操)/];
 /** 點名要去、要吃的：「一定要去林百貨」「想去迪士尼跟晴空塔」「想吃牛肉湯」。要像地名、菜名才算，「想去安靜一點的地方」不是；聽錯的話會一直說「還沒排進去」，所以寧可漏掉。跟聽得出來的排在一起講的也算：「駁二跟旗津」。「一定要」講得很重，後面只要不是形容詞、不是在講做什麼就算：「一定要去黃大仙」 */
-const GOTO = '(?:去|吃|喝|逛|看|爬|搭|坐|玩|拜|到){1,3}\\s*(?:過|一下|一趟)?\\s*(?=[\\p{L}\\d])([^,。;!?]{2,60})', WISH = re(`(?<![不沒別勿])(?:((?:一定|務必|必須|必)\\s*(?:要|想|得)?\\s*要?)|(?:最|超|很|真的|特別)\\s*(?:要|想|得)?\\s*要?|[也還]?想要?|[也還]要)\\s*再?\\s*${GOTO}`, 'gu'), SHUN = re(`(?:不想|不要|別|不用|避開|跳過)\\s*(?:再)?\\s*${GOTO}`, 'gu'), AND = /、|跟|和(?!歌山|平|菓|服|牛(?:$|[燒壽丼蓋]))|還有|以及|與|及|加上|或者?|&|\+/;
-const NAMED = /(?:館|樓|堡|寺|廟|宮|城|塔|園|街|巷|町|市場|市集|夜市|山|湖|海|潭|池|澤|島|嶼|橋|村|谷|溪|瀑布|濕地|溼地|草原|花海|[步古大車]道|神社|大社|[府堂苑亭碑]|百貨|車站|纜車|小輪|渡輪|港|灣|灘|岬|岸|崖|(?<![熱冷專出開進])門|影城|迪士尼|閣|台|通|堀|101|院|莊|窯|洞|坑|田|林|墓|祠|農場|牧場|商圈|[湯粥麵飯冰餅粿捲鍋茶魚蝦燒丼鴨鵝串糕糖蟹蠔羹丸]|牛肉|豆花|布丁|[麵米]線|壽司|牛排|小籠包|[肉菜]包|河粉|咖哩|披薩|生魚片|海鮮|冰淇淋|豆腐|滷味|鹽水雞|蚵仔煎|羊肉爐)$/, VAGUE = /好[吃玩看喝]|便宜|推薦|地方|景點|餐廳|東西|什麼|哪|多一?點|一點|休息|放鬆|飯店|民宿|自己|我們|大家|當地|在地|附近|人多/;
-const TAIL = /(?:看看?|吃|喝|玩|逛逛?|拍|走走|走一走|晃晃|打卡|泡|坐|搭|住|(?<!孟)買|騎|的(?![里士])|那(?=[種邊裡個間])|(?<![京成首故])都(?=[可要想行好])|[就也](?=[可要想行好])|再(?=[去來到])|但是?|可是|不過|因為|所以|一下|好了|嗎|吧|啦|喔|耶|時候?$|當[天晚]|附近|旁邊|[\d一二兩三四五六七八九十]+\s*[天日晚夜個次趟]).*$/u;
+const GOTO = '(?:去|吃|喝|逛|看|爬|搭|坐|玩|拜|到|安?排(?!隊)[進到]?){1,3}\\s*(?:過|一下|一趟)?\\s*(?=[\\p{L}\\d])([^,。;!?]{2,60})', /** 前面有這些就不是想去：不太想、不是很想、沒有一定要 */ UN = '(?<!(?:不(?:太|大|是|怎麼|用|必)?|沒(?:有|那麼|什麼)?|(?<![特分個區])別|勿)\\s*(?:很|那麼|特別|真的|一定|非)?\\s*)', WISH = re(`${UN}(?:((?:一定|務必|必須|必)\\s*(?:要|想|得)?\\s*要?)|(?:最|超|很|真的|特別)\\s*(?:要|想|得)?\\s*要?|[也還]?想要?|[也還]要)\\s*再?\\s*${GOTO}`, 'gu'), SHUN = re(`(?:(?<!想)不(?:太|大|是很|是那麼|怎麼|特別)?想要?|沒(?:有|那麼)?(?:很|特別|那麼)?想要?|(?<!要)不要|(?<![特分個區])別|不用|不必|不准|避開|跳過|(?<![去要想會能])不(?=\\s*[去逛]))\\s*(?:再)?\\s*${GOTO}`, 'gu'), AND = /、|跟|和(?!歌山|平|菓|服|牛(?:$|[燒壽丼蓋]))|還有|以及|與|及|加上|&|\+|(?<=\p{Script=Han})\s+(?=\p{Script=Han})/u;
+const NAMED = /(?:館|樓|堡|寺|廟|宮|城|塔|園|街|巷|町|市場|市集|夜市|山|湖|海|潭|池|澤|島|嶼|橋|村|谷|溪|瀑布|濕地|溼地|草原|花海|[步古大車]道|神社|大社|[府堂苑亭碑]|百貨|車站|纜車|小輪|渡輪|港|灣|灘|岬|岸|崖|(?<![熱冷專出開進])門|影城|迪士尼|閣|台|通|堀|101|院|莊|窯|洞|坑|田|林|墓|祠|農場|牧場|商圈|[湯粥麵飯冰餅粿捲鍋茶魚蝦燒丼鴨鵝串糕糖蟹蠔羹丸]|牛肉|豆花|布丁|[麵米]線|壽司|牛排|小籠包|[肉菜]包|河粉|咖哩|披薩|生魚片|海鮮|冰淇淋|豆腐|滷味|鹽水雞|蚵仔煎|羊肉爐)$/, VAGUE = /到[飽撐爽夠瘋累]|^飽|一起|[太那這]麼?多|[那這]麼|好[吃玩看喝]|便宜|推薦|地方|景點|餐廳|東西|什麼|哪|多一?點|一點|休息|放鬆|飯店|民宿|自己|我們|大家|當地|在地|附近|人多/;
+const TAIL = /(?:了(?=$)|看看?|吃|喝|玩|逛逛?|拍|走走|走一走|晃晃|打卡|泡|坐|搭|住|(?<!孟)買|騎|的(?![里士])|那(?=[種邊裡個間])|(?<![京成首故])都(?=[可要想行好])|[就也](?=[可要想行好])|再(?=[去來到])|但是?|可是|不過|因為|所以|一下|好了|嗎|吧|啦|喔|耶|時候?$|當[天晚]|附近|旁邊|[\d一二兩三四五六七八九十]+\s*[天日晚夜個次趟]).*$/u;
 /** 「一定要⋯⋯」後面的不是名字，是在說要怎樣、做什麼、搭什麼 */
 const MANNER = /的(?![里士])|山上|戶外|室內|市區|郊[區外]|鄉下|外面|[那這][裡邊]|拜拜|不[用要會能想太必]|[很超得]|沒有?|喜歡|適合|漂亮|安靜|熱鬧|比較|一點|開心|盡興|過癮|人少|[早午晚三]餐|[宵消]夜|下午茶|素食|蔬食|展覽|表演|清單|參加|體驗|感受|欣賞|享受|嘗試|約會|朋友|小孩|醫[生院]|國[內外]|海外|哪|誰|起床|睡|回|高鐵|火車|飛機|捷運|公車|[台臺]鐵|巴士|客運|計程車|[頭商][等務]艙|靠窗|[\d一二兩三四五六七八九十]+\s*[點:]/;
 /** 只講了哪一種地方，沒說是哪一個。「想去看博物館」是愛看展，「一定要去動物園」才算點名 */
 const KIND = /^(?:博物館|美術館|(?:遊|主題)?樂園|動物園|水族館|夜市|老街|神社|寺廟?|廟|教堂|市場|市集|百貨|海鮮|海灘|沙灘|公園|步道|瀑布|城堡|古道|草原|花海|港|島)$/;
 /** 從「去⋯⋯」後面那一截挑出名字。where 是這趟要去的地方，不算點名。sure 是他說「一定要」；any 是只講了哪一種也算：「不想去夜市」每一個夜市都不去 */
 function names(rest: string, where: string, sure = false, any = sure): string[] {
-  const all = rest.split(AND).map(raw => { let x = raw.trim().replace(/^(?:再|去|到|逛|爬|搭|坐|喝|拜|吃(?!茶)|看(?!守|見)|玩(?!具|偶)){1,3}\s*(?=\S{2})/, '').replace(TAIL, '').trim(); const t = x.search(new RegExp(THEME.source)); if (t > 1 && !NAMED.test(x)) x = x.slice(0, t).trim(); return { x, raw }; }), ok = all.filter(({ x }) => x.length > 1 && x.length < 15 && x.replace(/[市縣府都島]$/, '') !== where && !re(`^${CITY}[市縣]?$`).test(x) && !VAGUE.test(x) && !!x.replace(THEME, '').trim());
-  return ok.some(({ x }) => (NAMED.test(x) && (any || !KIND.test(x))) || known(x) === x || /^[A-Za-z][\w .&'’-]{2,}$/.test(x)) || (sure && ok.every(({ raw }) => !MANNER.test(raw))) ? ok.map(o => o.x) : [];
+  const cut = (raw: string) => { let x = raw.trim().replace(/^(?:再|去|得[到見]|到|逛|爬|搭|坐|喝|拜|吃(?!茶)|看(?!守|見)|玩(?!具|偶)){1,3}\s*(?=\S{2})/, '').replace(TAIL, '').trim(); const t = x.search(new RegExp(THEME.source)); if (t > 1 && !NAMED.test(x)) x = x.slice(0, t).trim(); return x; };
+  const good = (x: string) => x.length > 1 && x.length < 15 && x.replace(/[市縣府都島]$/, '') !== where && !re(`^${CITY}[市縣]?$`).test(x) && !VAGUE.test(x) && !!x.replace(THEME, '').trim() && (NAMED.test(x) || !KIN.some(([, r]) => new RegExp(r.source).test(x)));
+  // 「清水寺或金閣寺」有一個就好，記成一個；「大阪或京都」是還沒決定去哪，分開記
+  const ok = rest.split(AND).flatMap(raw => { const a = raw.split(/或(?:是|者)?/).map(cut).filter(good), b = a.join('或'); return !a.length ? [] : a.length > 1 && b.length <= 24 && !a.every(x => known(x) === x) ? [{ x: b, raw }] : a.map(x => ({ x, raw })); });
+  return ok.some(({ x }) => either(x).some(y => (NAMED.test(y) && (any || !KIND.test(y))) || known(y) === y || /^[A-Za-z][\w .&'’-]{2,}$/.test(y))) || (sure && ok.every(({ raw }) => !MANNER.test(raw))) ? ok.map(o => o.x) : [];
 }
-const wishes = (s: string, where = '') => uniq([...s.matchAll(WISH)].flatMap(m => names(m[2], where, !!m[1]))).slice(0, 10), /** 點了名的那幾個拿掉：「一定要去科博館」不是愛看展，「去綠島潛水」還是愛潛水 */ unwish = (s: string) => s.replace(WISH, (all, sure, rest) => { const a = names(rest, '', !!sure); return a.length ? a.reduce((t, x) => t.replace(x, ','), rest) : all; }), shuns = (s: string) => uniq([...s.matchAll(SHUN)].flatMap(m => names(m[1], '', false, true)));
-/** 「不想逛街」「不喜歡爬山」也不是愛的那幾種 */
-const DULL = re(`(?:不(?:太|是很|怎麼)?(?:想|要|用|喜歡|愛)|沒興趣|討厭|別|避開)\\s*(?:再|去|吃|逛|看|泡|玩|排|安排)*\\s*(?:${THEME.source}|夜市|樂園|博物館|美術館|寺廟|神社)`, 'gu');
+const wishes = (s: string, where = '') => uniq([...s.matchAll(WISH)].flatMap(m => names(m[2], where, !!m[1]))).slice(0, 10), /** 點了名的那幾個拿掉：「一定要去科博館」不是愛看展，「去綠島潛水」還是愛潛水 */ unwish = (s: string) => s.replace(WISH, (all, sure, rest) => { const a = names(rest, '', !!sure); return a.length ? a.flatMap(either).reduce((t, x) => t.replace(x, ','), rest) : all; }), /** 「不去夜市也可以」不是不准排；「不想吃海鮮」是不吃，不是不去。「夜市不去」倒過來講的也算 */ shuns = (s: string) => uniq([...[...s.matchAll(SHUN)].map(m => [m[1], /[吃喝]\s*(?:過|一下|一趟)?\s*$/.test(m[0].slice(0, -m[1].length)) ? '不吃' : '不去']), ...[...s.matchAll(OFF)].map(m => [m[1], '不去']), ...[...s.matchAll(BARE)].map(m => [m[1] ?? m[2], '不去'])].flatMap(([x, no]) => (/[也都](?:可以|行|沒關係|沒差|ok)|的話/i.test(x) ? [] : names(x, '', false, true).flatMap(either).filter(y => !re(`^${EAT}$`).test(y) && !(x.length < 12 && known(y) === y && re(`^${CITY}`).test(y))).map(y => no + y)))), OFF = re('(?:^|[,。;!、\\s])([^,。;!?、\\s]{2,12}?)\\s*(?:就|都|也|先)?\\s*不(?:想|要|用)?(?:去|逛)(?:了|吧|啦)*\\s*(?=$|[,。;!])', 'gu'), ONLY = `(?:${KIND.source.slice(1, -1)}|[^,。;!?、\\s]{0,4}(?:迪士尼(?:樂園|海洋)?|環球影城))`, BARE = re(`(?:^|[,。;!、\\s])(?:(?<!要)不要(${ONLY})|(${ONLY})(?:就|都|也|先)?不要)(?:了|吧|啦)*\\s*(?=$|[,。;!、])`, 'gu');
+/** 「不想逛街」「不用排那麼多老街」「咖啡廳太多了」「夜市沒興趣」都不是愛那幾種；「不一定要去迪士尼」「夜市不去也可以」是都可以 */
+const SORT = `(?:${THEME.source}|夜市|甜點|${LIKES.slice(1).map(x => x[1].source).join('|')}|寺廟|百貨)`, DULL = re(`(?:(?<![要想會])不(?:太|是很|是那麼|怎麼)?(?:想要?|要|用|喜歡|愛|需要|必|准|去|逛)|沒(?:有|那麼|什麼)?(?:很|特別|那麼)?(?:想要?|興趣)|討厭|(?<![特分個區])別|避開|(?<!多)[少減](?:一?[點些])?)\\s*(?:再|去|吃|逛|看|泡|玩|排|安排|跑|到)*\\s*(?:[太那這]麼?多(?:一?點)?(?:個|間|家)?)?的?\\s*${SORT}|${SORT}\\s*(?:[就都也先]|真的|有點|好像|可以|排|安排)*\\s*(?:不(?:想|要|用|必)?\\s*(?:去|逛|看|排|泡|玩)?\\s*(?=了|吧|啦|也|$|[,。;!?、]|太多|那麼多|這麼多)|沒(?:有|什麼)?興趣|不喜歡|不愛|太多|[少減]一?[點些]|少排|免了)|[^,。;!?、]*(?:不|沒有?)一定[^,。;!?、]*`, 'gu');
+/** 不想去的地方、不想吃的東西。「不吃牛」不算：說想吃牛肉湯的可能是別人 */
+const avoids = (c: string) => c.startsWith('不去') || (c.startsWith('不吃') && !re(`^不吃${EAT}$`).test(c));
 /** 後來說的算數：說要去就不用再避開，說不去就不算點名的 */
-const settled = <T extends Brief>(x: T, want: string[] = [], no: string[] = []): T => { if (x.care) { x.care = x.care.filter(c => !c.startsWith('不去') || !want.some(m => m.includes(c.slice(2)))); if (!x.care.length) delete x.care; } if (x.must) { x.must = x.must.filter(m => !no.some(n => n.includes(m))); if (!x.must.length) delete x.must; } return x; };
+const settled = <T extends Brief>(x: T, want: string[] = [], no: string[] = []): T => { if (x.care) { x.care = x.care.filter(c => !avoids(c) || !want.some(m => m.includes(c.slice(2)))); if (!x.care.length) delete x.care; } if (x.must) { x.must = x.must.filter(m => !no.some(n => n.includes(m))); if (!x.must.length) delete x.must; } return x; };
 
 /** 從一句話（或好幾句接起來）裡聽出已經講了什麼 */
 export function hear(text: string, today: string): Heard {
   // 貼上來的東西可能很長、中間一大段空白，不收短的話比對起來會卡住
-  let s = text.slice(0, 3000).normalize('NFKC').replace(/\s+/g, ' ').replace(HI, '').replace(DOT, (_, a, b, c, d) => `${+(a ?? c)}/${+(b ?? d)}`); const h: Heard = {}, y = +today.slice(0, 4), whole = s;
+  let s = text.slice(0, 3000).normalize('NFKC').trim().replace(/\s*\n\s*/g, ',').replace(/(?<=[去到吃玩逛看])的?(?:景點|地方|店家?|餐廳|東西|清單)?\s*:\s*/g, '').replace(/\s+/g, ' ').replace(HI, '').replace(DOT, (_, a, b, c, d) => `${+(a ?? c)}/${+(b ?? d)}`); const h: Heard = {}, y = +today.slice(0, 4), /** 「不想去夜市 想去林百貨」用空白隔開的，也是兩句 */ whole = s.replace(/(?<=\p{Script=Han})\s+(?=(?:[也還]?[想要]|不[想要用去]|別|一定|務必|我|帶|預算|步調|然後))/gu, ',');
   /** 認得的拿掉，剩下的最後看是不是地名。補一個逗號，前後兩個詞才不會黏在一起 */
   const take = (r: RegExp) => { const m = r.exec(s); if (m) s = `${s.slice(0, m.index)},${s.slice(m.index + m[0].length)}`; return m; };
   const iso = (m: string, d: string, at?: number) => { const x = `-${two(num(m))}-${two(num(d))}`, a = `${at ?? y}${x}`; return engine.isISODate(a) && (at || a >= today) ? a : !at && engine.isISODate(`${y + 1}${x}`) ? `${y + 1}${x}` : ''; };
@@ -201,15 +228,15 @@ export function hear(text: string, today: string): Heard {
   } else FEASTS.forEach(e => take(e[1]));
 
   // 預算要在人數前面：「一個人一萬」說的不是只有一個人去
-  const cash = '(?:\\d[\\d,.]*\\s*(?:萬|千|k)?|[一二兩三四五六七八九十]+[百千萬][一二三四五六七八九百千萬]*)\\s*(?:元|塊|台幣)?\\s*(?:以內|以下|左右|內)?';
-  const b = take(re(`預算\\s*((?:大概|大約|約|抓|是|一個人|一人|每個?人|總共|全部|\\s)*${cash})`, 'iu')) ?? take(re(`((?:一個人|一人|每個?人)\\s*(?:大概|大約|約|抓)?\\s*(?:\\d[\\d,.]*\\s*(?:萬|千|k)|\\d{4,}|[一二兩三四五六七八九十]+[百千萬]+)\\s*(?:元|塊|台幣)?\\s*(?:以內|以下|左右|內)?)`, 'iu'));
+  const sum = '(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:萬(?:\\s*\\d(?!\\d))?|千|k)?|[一二兩三四五六七八九十]+[百千萬][一二三四五六七八九百千萬]*)\\s*(?:元|塊|台幣)?', /** 「3-5 萬」「一萬五到兩萬」整段都要 */ span_ = `(?:(?:${sum}|[一二兩三四五六七八九])\\s*(?:-|–|—|~|到|至)\\s*)?${sum}`, cash = `${span_}\\s*(?:以內|以下|左右|上下|內)?`;
+  const b = take(re(`預算\\s*((?:大概|大約|約|抓|是|一個人|一人|每個?人|總共|全部|\\s)*${cash})`, 'iu')) ?? take(re(`((?:一個人|一人|每個?人|總共|一共|總計)\\s*(?:大概|大約|約|抓)?\\s*(?=[^,。]{0,12}?(?:\\d{4}|[萬千百k]))${cash})`, 'iu'));
   const c = b ? null : re(`預算([^,。]{1,8}?)(${cash})`, 'iu').exec(s); if (c) s = s.replace(c[0], `,${c[1]},`);
   if (b ?? c) h.budget = (b?.[1] ?? c![2]).replace(/\s+/g, ' ').trim(); else if (take(/省錢|省一點|小資|窮遊|便宜一?點|平價|背包客|預算(?:不多|有限|不高)/)) h.budget = '省一點'; else if (take(/不計預算|預算(?:不是問題|無上限|充足)|奢華|豪華|五星級?|住好一?點|吃好住好/)) h.budget = '吃好住好';
 
-  const spot = re(`${SPOT.source}\\s*$`), per = PER.exec(s), most = per ? num(per[3] ?? per[2]) : 0, /** 「台北一天走三個點」是去一天 */ one = per?.[1] === '一' && spot.test(s.slice(0, per.index)); take(PER);
+  const spot = re(`${SPOT.source}\\s*$`), per = PER.exec(s), most = per && !TOO[0].test(s.slice(0, per.index)) && !TOO[1].test(s.slice(per.index + per[0].length)) ? num(per[3] ?? per[2]) : 0, /** 「台北一天走三個點」是去一天 */ one = per?.[1] === '一' && spot.test(s.slice(0, per.index)); take(PER);
   // 幾天。第三天、前兩天、三到四天都不是
-  s = s.replace(re(`(?:第|前|後|每|提前)\\s*${N}\\s*(?:天|日|晚)|${N}\\s*(?:-|~|到|或|、)\\s*${N}\\s*(?:天|日)`, 'gu'), ' ');
-  const nights = take(re(`${N}\\s*[天日]\\s*${N}\\s*[夜晚泊]`)), week = nights ? null : take(re(`(?<![下上這本第每])${N}\\s*個?${WK}(?![一二三四五六日天末年])`)); let long = nights ? num(nights[1]) : week ? num(week[1]) * 7 : 0;
+  s = s.replace(re(`(懷孕|孕期|孕婦|有孕|寶寶|孩子?|兒子|女兒)([^,。;!?\\d一二兩三四五六七八九十]{0,3})${N}\\s*個?(?:多)?(?:週|周|月)大?`, 'gu'), '$1$2 ').replace(re(`(?:第|前|後|每|提前)\\s*${N}\\s*(?:天|日|晚)|${N}\\s*(?:-|~|到|或|、)\\s*${N}\\s*(?:天|日)`, 'gu'), ' ');
+  const nights = take(re(`${N}\\s*[天日]\\s*${N}\\s*[夜晚泊]`)), week = nights ? null : take(re(`(?<![下上這第每]|(?<!日)本)${N}\\s*個?${WK}(?![一二三四五六日天末年])`)); let long = nights ? num(nights[1]) : week && num(week[1]) < 6 ? num(week[1]) * 7 : 0;
   if (!long) {
     const all = [...s.matchAll(LONG)].map(m => ({ n: num(m[1]), pre: s.slice(0, m.index).split(CUT).at(-1)!, list: !/,\s*$/.test(s.slice(0, m.index).replace(/[^,、]*$/, '')) })), [first, ...more] = all, sum = more.reduce((a, x) => a + x.n, 0);
     // 「大阪三天、京都兩天」是五天；「其中一天去高雄」「一天三個景點」「五天，大阪三天、京都兩天」都包在前面那個裡面。「東京五天，迪士尼一天」分不出來，就再問他
@@ -229,7 +256,7 @@ export function hear(text: string, today: string): Heard {
   else if (take(/(?:我?自己|我)?一個人(?!\s*[\d一二兩三四五六七八九十])|獨自|獨旅|(?:我|就)自己(?:去|玩)?|(?<![他她]們?|爸媽?|媽媽?|父母|長輩|小孩|孩子|朋友)自己(?:去|玩)|\bsolo\b/i)) { n = 1; who.add('自己'); }
   else { const p = take(re(`(?<!第)${N}\\s*(?:個|位|名)?\\s*(?:大人|人|[女男]生)(?![房座床份分間出平])|[我咱]們\\s*${N}\\s*[個位](?!\\s*[天月禮人])|(?<!第)${N}\\s*位`)); if (p) n = num(p[1] ?? p[2] ?? p[3]); }
   const kids = n === undefined ? re(`${N}\\s*(?:個|位)\\s*(?:小孩|孩子|小朋友|兒子|女兒|寶寶)`).exec(s) : null;
-  for (const [k, r] of KIN) if (r.test(s)) { who.add(k); s = s.replace(r, ' '); } else r.lastIndex = 0;
+  const away = stay(s, true); for (const [k, r] of KIN) if (r.test(s)) { if (!away.includes(k)) who.add(k); s = s.replace(r, ' '); } else r.lastIndex = 0;
   if (n === undefined && who.has('另一半') && (who.size === 1 || (kids && who.size === 2))) n = 2 + (kids ? num(kids[1]) : 0); if (n! > 0 && n! < 100) h.people = n; if (who.size) h.who = h.people === 1 ? ['自己'] : WHO.filter(w => who.has(w));
 
   const pace = PACES.find(p => p[1].test(s)); if (most) h.pace = most > 4 ? '緊湊' : most > 3 ? '剛好' : '輕鬆'; else if (pace) h.pace = pace[0]; for (const p of PACES) s = s.replace(new RegExp(p[1], 'g'), ','); take(/步調/);
@@ -240,7 +267,7 @@ export function hear(text: string, today: string): Heard {
   for (const [k, r] of rides) if (!h.ride && take(r)) h.ride = k;
 
   // 「不想去夜市」是要避開，不是愛吃小吃
-  const shun = shuns(whole), glad = unwish(whole.replace(SHUN, ',').replace(DULL, ',')), care = uniq([...(whole.match(CARE) ?? []).map(x => CALL.reduce((a, [r, b]) => a.replace(r, b), x)), ...shun.map(x => `不去${x}`)]), like = LIKES.filter(([, r]) => r.test(glad)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' '); for (const x of shun) s = s.replace(x, ',');
+  const shun = shuns(whole), glad = unwish(whole.replace(SHUN, ',').replace(DULL, ',')), care = uniq([...needs(whole).yes, ...shun]), like = LIKES.filter(([, r]) => r.test(glad)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' '); for (const x of shun) s = s.replace(x.slice(2), ',');
 
   // 去哪：先看「去…玩」，再看每一句開頭那個詞；都不像地名，但還有認不得的字，就當他講過了
   const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走[走春]|散[散步心]|放[鬆空]|逛|[度渡]假|騎|泡|賞|看|吃|喝|拍照|過[年夜節]|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕|嗎|吧|呢|可以|好嗎|好不好|行嗎|安?排|規[劃畫]|大概|大約)', name = `((?!去|不(?!丹)|別|沒|你|您|能(?!登)|謝|行程|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;
@@ -250,7 +277,7 @@ export function hear(text: string, today: string): Heard {
   if (h.where === '') h.where = known(s) ?? ''; else if (ANY.test(whole)) h.where ??= '';
   // 「嘉義兩天，想去阿里山看日出」講了兩個地方，點名的那個不是這趟的名字。兩個都是點名的（想去大阪跟京都）就分不出來，再問他
   const named = wishes(whole, h.where), rest = h.where === '' ? spotsIn(whole).filter(x => !named.some(n => n.includes(x))) : []; if (rest.length === 1) h.where = rest[0];
-  const must = named.filter(x => x !== h.where && (h.where || !spotsIn(x).includes(x))); if (must.length) h.must = must; return h;
+  const must = named.filter(x => x !== h.where && ((h.where && !h.where.includes(x)) || !spotsIn(x).includes(x))); if (must.length) h.must = must; return h;
 }
 
 // —— 問 ——
@@ -290,9 +317,13 @@ export function merge(a: Heard, b: Heard): Heard {
 }
 
 /** 只動到某一天、某一站、某一餐的話，不是整趟的條件變了 */
-const PART = new RegExp(`第\\s*${N}\\s*[天站晚]|day\\s*\\d|[這那哪][天站晚家間]|當天|早上|上午|中午|下午|傍晚|晚上|[早午晚]餐|「|針對`, 'iu');
-/** 這一句是不是說 m 不去了：「林百貨不去了」「把林百貨拿掉」「不要去林百貨」。「林百貨不要排太早」不是 */
-const gone = (c: string, m: string) => { const i = c.indexOf(m), a = c.slice(0, i), z = c.slice(i + m.length); return i >= 0 && (/拿掉|刪|取消|跳過|換掉/.test(a + z) || /(?:不想?|不要|不用|別|避開)\s*再?\s*(?:去|吃|喝|逛|看|玩|排|安排)*\s*$/.test(a) || /^\s*[就也都先]?\s*(?:不|不想|不要|不用)(?:去|吃|喝|逛|看|玩|排)?\s*(?:了|吧|啦|好了)*\s*$/.test(z)); };
+const PART = new RegExp(`第\\s*${N}\\s*[天站晚]|day\\s*\\d|[這那哪][天站晚家間]|當天|[今明後昨]天|[今明]晚|早上|上午|中午|下午|傍晚|晚上|[早午晚]餐|「|針對`, 'iu');
+// 這一句是不是說 m 不去了：「林百貨不去了」「把林百貨拿掉」「不要去林百貨」「把 A 跟 B 都拿掉」。「林百貨不要拿掉」「林百貨不要排太早」「刪掉林百貨旁邊那站」不是
+const DROP = '(?:拿掉|刪掉?|刪除|取消|跳過|換掉|去掉|移除)', DONT = '(?:不要|不用|不必|不能|不可以|(?<![特分個區])別)', TOGETHER = '(?:\\s*(?:跟|和|、|與|或|還有)\\s*[^,]{1,20}?)?', DONE = '(?:了|吧|啦|喔|好了|掉)*\\s*(?:$|(?=換|改|然後|就好|[也都](?:可以|行|沒關係|沒差|ok)))';
+const after = re(`^${TOGETHER}\\s*(?:[這那](?:個|站|家|間|邊)?)?\\s*(?:[就也都先]|可以|請|幫我)*\\s*(?:${DROP}${DONE}|算了${DONE}|(?:(?<![要想])不(?:想|要|用|必)?|沒(?:有|什麼)?)\\s*(?:去|吃|喝|逛|看|玩|排|興趣)?${DONE}|(?:換成|改成|改去|改排)\\s*(?!早上|上午|中午|下午|傍晚|晚上|第|最[早後晚]|[前後]面|先|\\d|[週周禮]|[一二三四五六七八九十]+\\s*[點天個小]))`), before = re(`(?:${DROP}|避開|(?:(?<![要想])不(?:太|是很)?想?|(?<!要)不要|不用|不必|(?<![特分個區])別)\\s*再?\\s*(?:去|吃|喝|逛|看|玩|排|安排)+|(?<!要)不要)\\s*(?:[^,]{1,20}(?:跟|和|、|與|還有)\\s*)?$`), last = re(`^(?:的(?:行程|部分|那站|那段))?${TOGETHER}\\s*(?:[這那][個站家])?(?:了|吧|啦|喔|好了)*\\s*$`), kept = [re(`${DONT}\\s*(?:再)?(?:把|將)?\\s*(?:[^,]{1,20}(?:跟|和|、|與|還有)\\s*)?$`), re(`^${TOGETHER}\\s*(?:[就也都先千萬記得]|拜託)*\\s*${DONT}\\s*(?:再)?${DROP}`), re(`${DONT}\\s*(?:再)?${DROP}\\s*(?:[^,]{1,20}(?:跟|和|、|與|還有)\\s*)?$`)];
+/** 下一句說改到哪天、幾點：只是搬走 */
+const MOVE = re(`^\\s*(?:[就再先]|把它?|幫我)*\\s*(?:改|換|移|挪|排|放)[到成在去]?\\s*(?:第|[一二兩三四五六七八九十\\d]+\\s*[天點:]|早上|上午|中午|下午|傍晚|晚上|[前後隔明最])`);
+const gone = (c: string, m: string) => { const i = c.indexOf(m), a = c.slice(0, i), z = c.slice(i + m.length); return i >= 0 && !kept[1].test(z) && !kept[2].test(a) && !(kept[0].test(a) && re(`^${TOGETHER}\\s*(?:都|也)?\\s*${DROP}`).test(z)) && (after.test(z) || (before.test(a) && last.test(z))); };
 const MORE = re(`([多加增少減])\\s*[了帶]?\\s*${N}\\s*[個位]\\s*人?`), CHANGE = /整趟|全程|全部|總共|一共|人數|現在|後來|最後|決定|還是|剩下?|只有|[改換變]\s*[成為]?/g;
 const TUNE = '整趟照這樣調一下', /** 從面板改的條件有哪些：天數、出發日另外算 */ only = ({ days, guess, when, fine, ...b }: Brief): Brief => b;
 /** 在面板上把條件從 was 改成 now，替他說的那一句。沒改就是空的。剩下的條件每一輪都會給模型看，只講改了什麼 */
@@ -302,14 +333,16 @@ export const aboutTerms = (text: string, today: string) => text.includes(TUNE) |
 /** 排好之後又說「改成四個人」「有人吃素」：條件跟著更新，不然過幾輪模型就忘了。沒變就回 null。一句一句看，整句都在講條件才算：「晚餐改成吃素的」「訂四個人的位子」不是整趟都變了，記錯比漏記麻煩 */
 export function amend(b: Brief, text: string, today: string): Brief | null {
   if ((asking(text) && !/[改換變]成|改為/.test(text)) || long(text)) return null; const x: Brief = { ...b };
-  for (const c of text.split(/[,，。;；!！\n]/)) {
-    if (x.must) { x.must = x.must.filter(m => !gone(c, m)); if (!x.must.length) delete x.must; } if (PART.test(c)) continue; const want = wishes(c); if (want.length) { x.must = uniq([...(x.must ?? []), ...want]); settled(x, want); continue; } const more = MORE.exec(c), { where, people, who, pace, from, ride, care, like, budget } = hear(c.replace(MORE, ' ').replace(CHANGE, ' '), today), all = /預算|整趟|全程/.test(c);
-    if (budget && all) { x.budget = budget; continue; } if (like && /多/.test(c)) { x.like = uniq([...(x.like ?? []), ...like]); continue; } if (care?.length && care.every(y => y.startsWith('不去'))) { x.care = uniq([...(x.care ?? []), ...care]); continue; } if (where !== undefined) continue;
+  const said = text.split(/[,，。;；!！\n]/); for (const [i, c] of said.entries()) {
+    if (x.must && !MOVE.test(said[i + 1] ?? '')) { x.must = x.must.flatMap(m => { const a = either(m).filter(o => !gone(c, o)); return a.length ? [a.join('或')] : []; }); if (!x.must.length) delete x.must; } if (PART.test(c)) continue;
+    if (x.care) { x.care = heal(x.care, c); if (!x.care.length) delete x.care; } if (x.like) { const bored = (c.match(DULL) ?? []).join(), no = LIKES.filter(([k, r]) => r.test(bored) && (k !== '小吃美食' || /美食|小吃/.test(bored))).map(l => l[0]); x.like = x.like.filter(k => !no.includes(k)); if (!x.like.length) delete x.like; }
+    const away = stay(c); if (away.length) { if (x.who?.some(w => away.includes(w))) { x.who = x.who.filter(w => !away.includes(w)); delete x.people; } continue; }
+    const want = wishes(c); if (want.length) { x.must = uniq([...(x.must ?? []), ...want]); settled(x, want); continue; } const more = MORE.exec(c), { where, people, who, pace, from, ride, care, like, budget } = hear(c.replace(MORE, ' ').replace(CHANGE, ' '), today), all = /預算|整趟|全程/.test(c);
+    if (budget && all) { x.budget = budget; continue; } if (like && /(?<![太那這好很]|麼)多(?![少人久遠貴了])/.test(c)) { x.like = uniq([...(x.like ?? []), ...like]); continue; } if (care?.length && care.every(avoids)) { x.care = uniq([...(x.care ?? []), ...care]); continue; } if (where !== undefined) continue;
     if (pace) x.pace = pace; if (from) x.from = from; if (ride) x.ride = ride; if (care) { x.care = uniq([...(x.care ?? []), ...care]); continue; } // 「有一個人吃素」不是只有一個人去
     // 「我朋友說台南好玩」不是朋友要去。「爸媽也要去」是多了誰，「改成跟朋友去」是換人，「小孩不去了」是少了誰
     if (who?.includes('自己')) { if (/[改換變剩只就]|自己/.test(c)) Object.assign(x, { who, people: 1 }); continue; }
-    if (who && /[不沒別]/.test(c)) { x.who = x.who?.filter(w => !who.includes(w)); delete x.people; }
-    else if (who && (more || /跟|和|與|帶|陪|一起|同行|也|[改換變]|有/.test(c))) { const keep = /[改換變]成?\s*(?:跟|和|與|帶)/.test(c); if (!keep && !more && who.some(w => !x.who?.includes(w))) { if (x.people && /爸爸?媽|父母|公婆|兩老/.test(c)) x.people += 2; else delete x.people; } x.who = WHO.filter(w => w !== '自己' && (who.includes(w) || (!keep && x.who?.includes(w)))); }
+    if (who && (more || /跟|和|與|帶|陪|一起|同行|也|[改換變]|有/.test(c))) { const keep = /[改換變]成?\s*(?:跟|和|與|帶)/.test(c); if (!keep && !more && who.some(w => !x.who?.includes(w))) { if (x.people && /爸爸?媽|父母|公婆|兩老/.test(c)) x.people += 2; else delete x.people; } x.who = WHO.filter(w => w !== '自己' && (who.includes(w) || (!keep && x.who?.includes(w)))); }
     if (people) x.people = people; else if (more && x.people) x.people = Math.max(1, x.people + num(more[2]) * (/[少減]/.test(more[1]) ? -1 : 1));
     if (x.people !== 1 && x.who?.includes('自己')) x.who = x.who.filter(w => w !== '自己');
   }

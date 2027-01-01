@@ -24,15 +24,19 @@ export const CARE = {
   boat: [/暈船/, '不要排遊船、賞鯨，非搭船不可就寫出要坐多久'],
   high: [/[懼怕]高/, '不要排天空步道、吊橋、摩天輪'],
   baby: [/懷孕|孕婦/, '不要排泡湯、浮潛和刺激的遊樂設施'],
+  sick: [/過敏|不耐|乳糖|麩質/, '菜裡寫明有的、通常會有的（潤餅的花生粉、天婦羅的蝦、鍋貼的麵粉）都換掉；店家可以不加的，在 note 寫清楚要怎麼跟他說'],
 } as const satisfies Record<string, [RegExp, string]>;
 export const WHO = ['自己', '另一半', '朋友', '家人', '小孩', '長輩', '同事'], RIDE = ['大眾運輸', '開車', '租車', '機車', '包車'], BUDGET = ['省一點', '一般', '吃好住好'], LIKE = ['小吃美食', '自然風景', '老街古蹟', '逛街', '咖啡廳', '看展', '夜景', '海邊', '泡湯', '樂園'];
+
+/** 「清水寺或金閣寺」有一個就好 */
+export const either = (k: string): string[] => { const a = k.split(/\s*或(?:是|者)?\s*/).filter(Boolean); return a.length ? a : [k]; };
 
 /** 收成乾淨的樣子。會跟著行程同步，別人送來的也要過這一關 */
 export function trimBrief(x: unknown): Brief | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return; const b = x as Record<string, unknown>;
   const s = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 24) : undefined), n = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) > 0 && (v as number) <= max ? (v as number) : undefined);
   const l = (v: unknown, only?: string[]) => { const a = Array.isArray(v) ? [...new Set(v.map(s))].filter((y): y is string => !!y && (!only || only.includes(y))).slice(0, 10) : []; return a.length ? a : undefined; };
-  const o: Brief = { days: n(b.days, 40), guess: b.guess === true || undefined, when: b.guess === true ? s(b.when) : undefined, people: n(b.people, 99), who: l(b.who, WHO), pace: typeof b.pace === 'string' && Object.hasOwn(PACE, b.pace) ? b.pace : undefined, from: s(b.from), ride: s(b.ride), budget: s(b.budget), like: l(b.like), must: l(b.must), care: l(b.care), fine: Array.isArray(b.fine) ? [...new Set(b.fine)].filter((x): x is string => typeof x === 'string' && !!x && x.length <= 120).slice(-60) : undefined };
+  const o: Brief = { days: n(b.days, 40), guess: b.guess === true || undefined, when: b.guess === true ? s(b.when) : undefined, people: n(b.people, 99), who: l(b.who, WHO), pace: typeof b.pace === 'string' && Object.hasOwn(PACE, b.pace) ? b.pace : undefined, from: s(b.from), ride: s(b.ride), budget: s(b.budget), like: l(b.like), must: l(b.must), care: l(b.care), fine: Array.isArray(b.fine) ? [...new Set(b.fine)].filter((x): x is string => typeof x === 'string' && !!x && x.length <= 200).slice(-60) : undefined };
   if (!o.fine?.length) delete o.fine;
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
