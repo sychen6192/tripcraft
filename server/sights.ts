@@ -56,7 +56,7 @@ function since(all: string[], on: string, today: string): string {
 /** 現在寫著沒有開放，照它的字：狀態欄（3 暫停、0 停止），或名字、幾點開那一格、說明裡寫的 */
 export function holdOf(name: string, hours: string, status: unknown, all: string[], on: string, today: string): string {
   const tag = [...name.matchAll(/[（(]([^（()）]+)[）)]/g)].map(m => m[1]).find(x => HAS.test(x) && !IF.test(x)) ?? '', bits = hours.split(/[。;；]/).filter(s => !IF.test(s)).flatMap(s => s.split(/[，,()（）]/)).map(neat).filter(x => x.length < 25 && HAS.test(x) && !MINOR.test(x.replace(/^.*?起+/, '')));
-  const flag = +String(status) === 3 ? '暫停開放' : +String(status) === 0 ? '停止開放' : ''; return neat(tag) || (flag && bits[0]) || (NEVER.test(neat(hours)) ? bits[0] : bits.find(x => NOW.test(x))) || since(all, on, today) || flag;
+  const flag = { 3: '暫停開放', 0: '停止開放' }[String(status ?? '').trim()] ?? ''; return neat(tag) || (flag && bits[0]) || (NEVER.test(neat(hours)) ? bits[0] : bits.find(x => NOW.test(x))) || since(all, on, today) || flag;
 }
 /** 講哪天起、到哪天沒開的那幾句 */
 const noticesOf = (all: string[]) => [...new Set(all.flatMap(s => s.split(/[。！!※;；■▪*]/)).map(x => x.trim()).filter(x => x.length < 200 && /\d{1,2}\s*月|\d{3,4}[./]\d{1,2}[./]\d{1,2}/.test(x) && new RegExp(CLOSE).test(x)))];

@@ -5,7 +5,8 @@ import { engine, type Spec } from '../shared/engine.ts';
 import { fit, toSchema } from '../shared/fit.ts';
 import { find, isDay, merge, seen as marks } from '../shared/merge.ts';
 import { salvageDay, where } from '../shared/salvage.ts';
-import { check, DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
+import { part } from '../shared/proof.ts';
+import { DAY, isObj, SECTIONS, UNSEEN, validISO, type Day, type Op, type Turn } from '../shared/trip.ts';
 import { canSearch, config } from './config.ts';
 import { KINDS } from './kinds.ts';
 import { label } from './names.ts';
@@ -105,7 +106,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   };
   const settle = (sorted: boolean, ops: Op[]) => {
     const stamp = turn.stamp(); if (stamp) emit.op(stamp);
-    const { errors, warnings: all } = check(turn.trip);
+    const { errors, warnings: all } = turn.review;
     // 還沒輪到的先不提醒，免得小模型寫到一半跑去補別的
     const early = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set)) || turn.expect > (turn.trip?.days.length ?? 0);
     // 同一句提醒只講一次，不然小模型會一直回頭重寫同一天。錯誤每次都講
@@ -144,7 +145,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
           const shop = await atlas.shop(q, abortSignal); if (shop) { ok++; turn.facts.set(q, `${shop.name} ${shop.lat},${shop.lng}`); out[q] = [{ name: shop.name, address: shop.address, lat: shop.lat, lng: shop.lng, type: shop.type }]; continue; }
-          let why = ''; const all = atlas.tell(q, await locate(q, abortSignal).then(r => { ok++; return r; }, (e): Spot[] => { why = (e as Error).message; return []; })); if (all.length) { turn.facts.set(q, `${all[0].name} ${all[0].lat},${all[0].lng}`); out[q] = all.map(({ proof, ...x }) => ({ ...x, ...(proof?.hold && { NOTE: `觀光署的資料寫「${proof.hold[1]}」，他沒點名就別排` }) })); }
+          let why = ''; const all = atlas.tell(q, await locate(q, abortSignal).then(r => { ok++; return r; }, (e): Spot[] => { why = (e as Error).message; return []; })); if (all.length) { turn.facts.set(q, `${all[0].name} ${all[0].lat},${all[0].lng}`); out[q] = all.map(({ proof, ...x }) => ({ ...x, ...(proof?.hold && { NOTE: `觀光署的資料寫「${proof.hold[1]}」${part(proof.hold[1]) ? '' : '，他沒點名就別排'}` }) })); }
           else if (why) { asked.delete(k); out[q] = '查詢失敗：' + why; } else out[q] = '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標';
         }
         // 小模型看到失敗會一查再查，慢的機器一次要好幾分鐘。整批失敗兩次就叫它往下寫

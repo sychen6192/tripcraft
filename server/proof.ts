@@ -2,7 +2,7 @@
 // 同名的別家、別的分店不能算，寧可說沒查到。查到的跟行程上寫的怎麼比、怎麼講，在 shared/proof.ts。
 import { engine } from '../shared/engine.ts';
 import type { Proof, Row } from '../shared/proof.ts';
-import { flat, listed, match, mentions, toFind } from './names.ts';
+import { flat, listed, match, mentions, toFind, trust } from './names.ts';
 import { BORROWED, inside, meters, proofOf, type Pt, type Spot } from './places.ts';
 import type { Hit } from './search.ts';
 
@@ -12,7 +12,7 @@ const INDOOR = /^(?:museum|gallery|arts_centre|theatre|library|aquarium|zoo|them
 export function proofIn(name: string, spots: Spot[], at: Pt | undefined, sure: boolean, cities: string[] = []): Proof | undefined {
   const [x, two] = toFind(name); if (!x || two || !at) return;
   const all = spots.filter(s => s.ref && !BORROWED.test(s.type) && (match(x, s, cities) === 2 || listed(x, { ...s, kind: '' }, cities) === 2)).sort((a, b) => meters(at, a) - meters(at, b)), by = all.filter(s => inside(at, s) || meters(at, s) < 300);
-  if (!by.length && !sure) { const near = all.filter(s => meters(at, s) < 6000); if (near.every(s => meters(s, near[0]) < 300)) by.push(...near); }
+  if (!by.length && !sure) { const near = all.filter(s => meters(at, s) < (trust(x, s, cities) > 1 ? 6000 : 1000)); if (near.every(s => meters(s, near[0]) < 300)) by.push(...near); }
   const real = by.filter(s => INDOOR.test(s.type)), list = (real.length ? real : by).map(s => proofOf(s)!); return list.find(p => p.hours) ?? list.find(p => p.free) ?? list[0];
 }
 

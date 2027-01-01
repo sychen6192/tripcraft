@@ -55,7 +55,9 @@ const OFF = /^[:,]?(?:均|皆|為|是|固定|定期|例行|不含|全[天日])*(
 /** 中午休息的那一段：前面寫、後面寫都有 */
 const NOON = /^\(?(?:為|是)?(?:中?午休息?|中午休館|休息|休館|清場)(?:時[間段])?\)?/, NOONS = /^(?:中午休[息館]|中?午休息?|中午)(?:時間)?[:~]?/;
 /** 「遇國定假日照常開放」 */
-const EVEN = /^(?:但|唯|惟)?(?:如|若|倘|適)?[遇逢]?到?(?:國定|連續|例)*(?:假日|假期|連假)(?:[及或、][^,;()。]{0,8})?(?:等|則|仍然?|皆|均|亦|都)*(?:為|是)?(?:照常|正常|不休|無休|開放|開館)(?:對外)?(?:開放|營業|營運|開館|開園|服務|參觀)?/;
+const EVEN = /^(?:但|唯|惟)?(?:如|若|倘|適)?[遇逢]?到?(?:國定|連續|例)*(?:假日|假期|連假)(?:[及或、](?:(?![寒暑])[^,;()。]){0,8})?(?:等|則|仍然?|皆|均|亦|都)*(?:為|是)?(?:照常|正常|不休|無休|開放|開館)(?:對外)?(?:開放|營業|營運|開館|開園|服務|參觀)?/;
+/** 「寒暑假不休館」「國定連假、春節及寒暑假期間無休館日」：平常休的那幾天，學校放假也開 */
+const TERM = /^(?:但|唯|惟)?(?:如|若|倘|適)?[遇逢]?(?:[^,;。()\d週休]{0,16}[及或、])?寒\/?暑假(?:期間)?,?(?:則|皆|均|仍|都|亦|也)*(?:為|是)?(?:除外|不休[館園]?|無休[館園]?日?|(?:照常|正常)(?:營業|營運|開放|開館|開園)?)/;
 /** 順延的不知道延到哪一天，不定期休的不知道是哪一天，「其他時間請預約」的別天也進得去，那天要去就說不準：整句不用 */
 const SHIFT = /順延|延後|延至|補休|彈性|隔日休|翌日休|次日休|不定[期時]|其[他它餘](?:時間|時段|日期|日子)[^,;。()]{0,6}(?:預約|電洽|洽)/;
 /** 什麼都沒說：「營業時間：」「開放」 */
@@ -78,11 +80,11 @@ export interface Said { hours: string; some?: true }
 /** 看得懂才有；看不懂、沒寫幾點的都是 undefined。today 是今天：過年、三節休哪幾天，照今年、明年的算 */
 export function hoursOf(raw: unknown, today: string): Said | undefined {
   if (typeof raw !== 'string' || raw.length > 400) return; const s = tidy(raw); if (!/\d|全[天日]|整天|無時間限制/.test(s) || SHIFT.test(s)) return;
-  const open: Open[] = [], shut: When[] = [], noon: Span[] = []; let /** 正在講哪幾天，沒講就是 null */ on: When | null = null, /** 講了哪幾天，還沒講幾點 */ wait = false, /** 剛講完的那一段時間 */ now = null as Open | null, /** 國定假日照開 */ even = false, /** 講了天天都開 */ daily = false, /** 括號從哪裡開始 */ paren = -1, /** 提到店家、其中一塊 */ part = false, i = 0;
+  const open: Open[] = [], shut: When[] = [], noon: Span[] = []; let /** 正在講哪幾天，沒講就是 null */ on: When | null = null, /** 講了哪幾天，還沒講幾點 */ wait = false, /** 剛講完的那一段時間 */ now = null as Open | null, /** 國定假日照開 */ even = false, /** 寒暑假照開 */ term = false, /** 講了天天都開 */ daily = false, /** 括號從哪裡開始 */ paren = -1, /** 提到店家、其中一塊 */ part = false, i = 0;
   const skip = (m: RegExpExecArray | null) => !!m && m[0].length > 0 && !!(i += m[0].length), add = (x: Span) => { if (now && !wait) now.spans.push(x); else open.push((now = { on, spans: [x] })); wait = false; }, /** 講了某幾天，可是沒講那幾天幾點 */ loose = () => wait && !every(on!);
   while (i < s.length) {
     const rest = s.slice(i), c = rest[0]; if (c === '(') paren = i; if (/[,;。()[\]【】、/:!*※◆．.+&|•☆_]/.test(c)) { if (/[;。]/.test(c) && loose()) return; i++; continue; }
-    if (skip(LAST.exec(rest)) || skip(WORDY.exec(rest))) continue; if (!wait && EVEN.test(rest)) { even = true; skip(EVEN.exec(rest)); continue; } if (skip(ASIDE.exec(rest))) continue;
+    if (skip(LAST.exec(rest)) || skip(WORDY.exec(rest))) continue; const school = !wait && TERM.exec(rest); if (school) { term = true; even ||= /國定|連假|假日/.test(school[0]); skip(school); continue; } if (!wait && EVEN.test(rest)) { even = true; skip(EVEN.exec(rest)); continue; } if (skip(ASIDE.exec(rest))) continue;
     if (skip(FULL.exec(rest))) { add([0, 1440]); continue; }
     if (NOONS.test(rest)) { skip(NOONS.exec(rest)); const x = hours(s, i); if (!x || x === 'odd') return; noon.push(x[0]); i = x[1]; skip(NOON.exec(s.slice(i))); continue; }
     const t = hours(s, i); if (t === 'odd') return; if (t) { i = t[1]; if (!wait && now?.spans.some(([f, x]) => f < t[0][0] && x > t[0][1]) && NOON.test(s.slice(i))) { noon.push(t[0]); skip(NOON.exec(s.slice(i))); } else add(t[0]); continue; }
@@ -100,7 +102,7 @@ export function hoursOf(raw: unknown, today: string): Said | undefined {
     if (skip(LABEL.exec(rest))) continue; const free = /^[^,;。()]+/.exec(rest)![0]; if (TIMED.test(free) || loose()) return; if (PART.test(free) && !/預約|免費/.test(free)) { if (!/公告|為主|為準/.test(free)) return; part = true; } i += free.length;
   }
   // 只講了平日幾點，沒講假日：不是假日沒開
-  const days = [...open.flatMap(o => o.on?.days ?? []), ...shut.flatMap(x => x.days)]; if (!open.length || loose() || (open.some(o => o.on?.work) && !days.includes(6) && !days.includes(0))) return; const full = open.some(o => o.spans.some(([f, t]) => t - f > 1439)), out = part && full ? undefined : write(open, shut, noon, even, today);
+  const days = [...open.flatMap(o => o.on?.days ?? []), ...shut.flatMap(x => x.days)]; if (!open.length || loose() || (open.some(o => o.on?.work) && !days.includes(6) && !days.includes(0))) return; const full = open.some(o => o.spans.some(([f, t]) => t - f > 1439)), out = part && full ? undefined : write(open, shut, noon, even, term, today);
   return out ? { hours: out, ...(!full && !daily && !shut.length && open.every(o => !o.on) && { some: true as const }) } : undefined;
 }
 
@@ -127,7 +129,7 @@ function dates(x: When, today: string): string[] {
   const y = +today.slice(0, 4), say = (d: string) => `${d.slice(0, 4)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(8)}`;
   return [y, y + 1].flatMap(n => (MOON[n] ? x.feast.map(([k, a, b]): [string, string] => { const s = n % 100, md = k === '過年' ? MOON[n][0] : k === '端午' ? MOON[n][1] : k === '中秋' ? MOON[n][2] : k === '元旦' ? '01-01' : `04-0${Math.floor(s * 0.2422 + 4.81) - Math.floor(s / 4)}`; return [engine.addDays(`${n}-${md}`, a), engine.addDays(`${n}-${md}`, b)]; }) : [])).filter(([, b]) => b >= today).map(([a, b]) => (a === b ? say(a) : `${say(a)}-${say(b)}`));
 }
-function write(open: Open[], shut: When[], noon: Span[], even: boolean, today: string): string | undefined {
+function write(open: Open[], shut: When[], noon: Span[], even: boolean, term: boolean, today: string): string | undefined {
   const cut = (a: Span[]) => noon.reduce<Span[]>((l, [x, y]) => l.flatMap(([f, t]): Span[] => (x > f && y < t ? [[f, x], [y, t]] : [[f, t]])), a), times = (a: Span[]) => cut([...a].sort((x, y) => x[0] - y[0])).map(([f, t]) => `${clock(f)}-${clock(t)}`).join(','), only = (x: When | null) => !!x?.feast.length && !x.days.length && !x.ph && !x.nth.length && !x.from;
   // 同一段裡兩個時間疊在一起、天天都是的又寫了兩種：多半是分開講兩個地方
   if (open.some(o => o.spans.some(([f, t], k) => o.spans.some(([g, u], j) => j !== k && f < u && g < t))) || open.filter(o => !only(o.on) && (!o.on || every(o.on))).length > 1) return;
@@ -137,6 +139,8 @@ function write(open: Open[], shut: When[], noon: Span[], even: boolean, today: s
     if (x.days.length || x.nth.length || !x.ph) by.set(key, { say, on: { ...x, ph: undefined, days: [...new Set([...(had?.on.days ?? []), ...(x.days.length || x.nth.length ? x.days : ALL)])], nth: [...(had?.on.nth ?? []), ...x.nth] } });
   }
   const rows = [...by.values()].sort((a, b) => +!every(a.on) - +!every(b.on)), off = [...new Set(shut.flatMap(x => x.days))], nth = shut.flatMap(x => x.nth), phOff = shut.some(x => x.ph), plain = rows.length === 1 && every(rows[0].on) && !off.length && !nth.length; if (!rows.length && !fest.length) return;
-  const out = [...rows.map(r => `${which(r.on)} ${r.say}`.trim()), ...(off.length || nth.length ? [`${which({ days: off, nth, feast: [] })} off`] : []), ...(phOff ? ['PH off'] : plain ? [] : fest.length ? fest : even ? [`PH ${rows[0].say}`] : []), ...open.filter(o => only(o.on)).flatMap(o => dates(o.on!, today).map(d => `${d} ${times(o.spans)}`)), ...shut.flatMap(x => dates(x, today).map(d => `${d} off`))].join('; ');
+  // 寒暑假照開的那幾天，要知道平常是幾點
+  const school = term && off.length ? rows.flatMap(r => { const d = off.filter(x => r.on.days.includes(x)); return d.length ? [`SH ${list(d)} ${r.say}`] : []; }) : []; if (term && (nth.length || rows.some(r => r.on.from) || ALL.some(d => !rows.some(r => r.on.days.includes(d))))) return;
+  const out = [...rows.map(r => `${which(r.on)} ${r.say}`.trim()), ...(off.length || nth.length ? [`${which({ days: off, nth, feast: [] })} off`] : []), ...school, ...(phOff ? ['PH off'] : plain ? [] : fest.length ? fest : even ? [`PH ${rows[0].say}`] : []), ...open.filter(o => only(o.on)).flatMap(o => dates(o.on!, today).map(d => `${d} ${times(o.spans)}`)), ...shut.flatMap(x => dates(x, today).map(d => `${d} off`))].join('; ');
   return out === '00:00-24:00' ? '24/7' : out.length > 300 ? undefined : out;
 }

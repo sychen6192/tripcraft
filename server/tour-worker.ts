@@ -20,7 +20,8 @@ function pull(zip: Buffer, want: string): any {
 const rows = (x: unknown): Record<string, any>[] => (Array.isArray(x) ? x : Object.values((x ?? {}) as object).find(Array.isArray) ?? []);
 function read(zip: Buffer): Sight[] {
   const all = rows(pull(zip, 'AttractionList.json')), times = new Map(rows(pull(zip, 'AttractionServiceTimeList.json')).map(x => [x?.AttractionID, x?.ServiceTimes])), list = all.flatMap(x => sightOf(x, times.get(x?.AttractionID), today) ?? []);
-  if (list.length < least || list.length < all.length / 2) throw new Error(`只讀得懂 ${list.length} 個景點（總共 ${all.length} 個），可能換了格式`); return list;
+  if (list.length < least || list.length < all.length / 2) throw new Error(`只讀得懂 ${list.length} 個景點（總共 ${all.length} 個），可能換了格式`);
+  const shut = list.filter(s => s.hold).length; if (shut > 20 + list.length / 5) throw new Error(`${list.length} 個景點裡有 ${shut} 個寫著沒有開放，不太可能，可能換了格式`); return list; // 平常一百個出頭
 }
 async function grab(since: number): Promise<{ zip: Buffer; when: number } | null> {
   const r = await fetch(url, { headers: since ? { 'if-modified-since': new Date(since).toUTCString() } : {}, signal: AbortSignal.timeout(180_000) }); if (r.status === 304) return null; if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);

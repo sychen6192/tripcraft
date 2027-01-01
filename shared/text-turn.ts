@@ -3,7 +3,7 @@ import { aboutTerms } from './ask.ts';
 import { unthink, type Plain } from './chat.ts';
 import { OpsStream } from './ops-stream.ts';
 import { buildTurn, claims, turnContinue, turnFix, turnNudge, unwritten } from './prompt.ts';
-import { check, Turn, type Op, type Trip } from './trip.ts';
+import { Turn, type Op, type Trip } from './trip.ts';
 
 export interface Answer { text: string; truncated: boolean; sources?: { url: string; title?: string }[] }
 export type Call = (messages: Plain[], o: { web: boolean; onText: (full: string) => void }) => Promise<Answer>;
@@ -35,7 +35,7 @@ export async function textTurn(o: { call: Call; rules: string; past: Plain[]; te
   turn.hear(o.past, o.asked ?? o.text, aboutTerms(o.asked ?? o.text, o.today.slice(0, 10)));
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
     const notes: string[] = [], ops = new OpsStream(raw => { if ('ledger' in raw) { if (o.money && notes.length < 3) notes.push(String(raw.ledger)); return; } const op = turn.guard(raw); if ('chips' in op || turn.apply(op)) out.op(op); const s = turn.stamp(); if (s) out.op(s); });
-    const content = buildTurn({ today: o.today, web, trip: turn.trip, brief: turn.brief, ...check(turn.trip), ...(text === o.text && !o.turn?.touched.length && { wish: turn.wish, now: turn.strict }), text, mode: 'text', shops: o.shops, off: o.off });
+    const content = buildTurn({ today: o.today, web, trip: turn.trip, brief: turn.brief, ...turn.review, ...(text === o.text && !o.turn?.touched.length && { wish: turn.wish, now: turn.strict }), text, mode: 'text', shops: o.shops, off: o.off });
     const r = await o.call([{ role: 'user', content: o.rules }, ...past, { role: 'user', content }], {
       web, onText: full => { show(ops.feed(full)); const last = turn.touched.at(-1); if (ops.inside) out.status('正在寫行程' + (last ? `（${last}好了）` : '')); },
     });

@@ -8,8 +8,9 @@ import { fit } from './fit.ts';
 import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
 import { afresh, met, unmet } from './met.ts';
-import { mergeProof, SWAP, TELL, trimProof, WARN, weighed, type Proofs } from './proof.ts';
+import { mergeProof, OLD, SWAP, TELL, trimProof, WARN, weighed, type Proofs, type Row, type Whose } from './proof.ts';
 import { sha1 } from './sha1.ts';
+import { leadOf } from './spots.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
 type Obj = Record<string, any>;
@@ -194,8 +195,8 @@ export function defer(trip: Trip | null, send: (op: Op) => void): (op: Op) => vo
 const sums = new WeakMap<Trip, string>();
 export function sum(t: Trip | null): string { let s = t && sums.get(t); if (!s) { s = sha1(flat(t && bare(t))).slice(0, 12); if (t) sums.set(t, s); } return s; }
 
-/** 檢核：行程自己有沒有打架（引擎），再加上跟查到的營業時間合不合 */
-export const check = (t: Trip | null, today = todayISO()): { errors: string[]; warnings: string[] } => (t?.days.length ? weighed(t, engine.validateTrip(t, { today })) : { errors: [], warnings: [] });
+/** 檢核：行程自己有沒有打架（引擎），再加上跟查到的營業時間合不合。給模型看的用 Turn 的 review */
+export const check = (t: Trip | null, today = todayISO(), whose?: (r: Row) => Whose): { errors: string[]; warnings: string[] } => (t?.days.length ? weighed(t, engine.validateTrip(t, { today }), whose) : { errors: [], warnings: [] });
 /** 檢核說的是「少了資料」，不是「互相矛盾」。自己加的站常常還沒有座標，不要當成衝突嚇人 */
 export const lacking = (e: string) => e.startsWith('缺 ');
 
@@ -203,7 +204,7 @@ const FIELD: Record<string, string> = { lat: '地圖位置', lng: '地圖位置'
 const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結可能找不到店', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };
 /** validate.js 的訊息帶欄位路徑，給模型看剛好；給使用者看要換成人話 */
 export const plain = (s: string) => s
-  .replace(TELL, '').replace(WARN, '').replace(SWAP, '').replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
+  .replace(TELL, '').replace(WARN, '').replace(SWAP, '').replace(OLD, '').replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
   .replace(/^沒寫 (\w+)（.+）$/, (all, k) => LACK[k] ?? all).replace(/^沒寫 openingHours 或 closedDays：(.+?)。.*$/, '還沒查營業時間：$1').replace(/^沒寫哪天公休：(.+?)。.*$/, '還沒查哪天公休：$1')
   .replace(/days\[(\d+)\](?:\.(?:slots|dining)\[\d+\])?/g, (_, i) => `第 ${+i + 1} 天`).replace(/transport\.(?:booked|candidates)\[\d+\]/g, '交通').replace(/reminders\[\d+\]/g, '待辦')
   .replace(/needsBooking 是 true 但缺數字 leadDays/, '要預約，但沒寫要提前幾天').replace(/leadDays 要寫 (\d+)/, '要改成提前 $1 天').replace(/，頁面只會標「交通」。.*$/, '').replace(/，補上 "opens": true.*$/, '，要標成「開放」，不是期限')
@@ -220,6 +221,17 @@ const SEAT = /\d\s*車\s*\d+|^\s*\d+\s*[A-K]\s*$/;
 /** 「中西區精選飯店」「車站附近的平價旅館」「旅宿全名」不是哪一間的名字，是它講不出來。「台南大飯店」是真的有，不能算。
     「某某某」「○○○」要一次吃完整串（前面不能又是同一種字），不然四十幾個連在一起，光是怎麼拆就要試好幾秒 */
 const VAGUE = /^(?:(?:旅宿|旅館|飯店|民宿|酒店|住宿)(?:全名|名稱|名字)|(?:.{0,8}(?:(?<![城都])市|[縣區鄉鎮]|市中心|附近|周邊|週邊|一帶))?的?(?:精選|平價|優質|舒適|[中高低]價位?|經濟型?|特色|在地|當地|老宅|文青|設計|[一二三四五\d]星級?|(?<!某)某+[家間]?|(?<![XＸOＯ○〇◯])[XＸOＯ○〇◯]{2,}|附近|周邊|週邊)*的?(?:商務|觀光|溫泉|海景|親子|青年)?(?:飯店|旅館|民宿|酒店|旅店|旅宿|青旅|住宿))$/i;
+
+/** 名字裡講是哪一種地方的字 */
+const SORT = /國家公園|(?:國家)?(?:森林)?(?:遊樂區|遊憩區)|(?:國家)?風景(?:特定)?區|(?:親山|登山)?[步古綠棧]道|公園|瀑布|吊橋|(?:博物|美術|文化|紀念|文學|故事)館|(?:文創|文化)?園區|老街|夜市|觀光工廠|[農牧]場|漁港|碼頭|海灘|溫泉|燈塔/g;
+/** 他講過這個地方。小模型會多寫地區、多寫「步道」，所以有三個字連著一樣就算：「砂卡礑」就是太魯閣砂卡礑步道。寧可當成講過，頂多是少換一個點 */
+export function spoke(said: string, name: string): boolean {
+  const tidy = (s: string) => s.normalize('NFKC').replace(/臺/g, '台').replace(/[^\p{L}\p{N}]+/gu, ''), h = tidy(said), x = tidy(name.replace(/[（(].*?[）)]/g, '')), core = [x.slice(leadOf(x).length), x].map(s => s.replace(SORT, '')).find(s => s.length > 1) ?? x;
+  return !!x && (h.includes(x) || h.includes(core) || [...core].some((_, i) => i + 3 <= core.length && h.includes(core.slice(i, i + 3))));
+}
+
+/** 他要這一天、整趟重新排 */
+const REDO = /重新?(?:排|來|弄|安排|規劃|想)|(?:全部?|整[天趟]|都)換/;
 
 /** 最後一次講到日子的那句話裡，有沒有這一天。「到 3/14」「3/14 回來」是回程，不算 */
 const spoken = (text: string, iso: unknown) => {
@@ -269,10 +281,16 @@ export class Turn {
   stamp(): Op | null { if (!this.trip?.days.length || this.trip.researchedAt) return null; const op: Op = { set: 'researchedAt', value: this.today }; this.apply(op); return op; }
   /** 已經寫好哪些，接著寫的時候講給模型聽 */
   get done() { return [...new Set(this.touched)].join('、'); }
+  /** 照這一輪的立場檢核。查到那天沒開的，本來就排在那一天的只讓模型知道：他只說第 1 天晚一小時出發，不能順手把第 2 天的博物館換掉。第一次排、接著排、改條件、整趟重排的都管；他說重排哪一天，就管那一天；他把面板上那一句送過來的，就是要改它 */
+  get review() { return check(this.trip, this.today, r => this.whose(r)); }
+  private whose(r: Row): Whose {
+    const same = (n: unknown) => typeof n === 'string' && !!n && (n.includes(r.name) || r.name.includes(n)), has = (d: Day) => d.slots.some(s => same(s.name)) || ((d.dining ?? []) as Obj[]).some(m => same(m.place)), days = this.start?.days ?? [], now = this.said.at(-1) ?? '', redo = this.touched.includes(ANEW) || (REDO.test(now) && wrote(this.touched, days.length).includes(r.n));
+    if (!this.strict && !redo && !now.includes(plain(r.bad || r.soft)) && days.some(d => (d.date ?? '') === r.date && has(d))) return 'old'; return days.some(has) || spoke(this.heard, r.name) ? '' : 'ai';
+  }
   /** 還差什麼：說好幾天卻沒寫滿，或是互相衝突。小模型常常設完天數就說排好了 */
   todo(): { missing: string[]; errors: string[] } {
     const have = this.trip?.days.length ?? 0, gap = this.expect - have;
-    return { missing: this.vague ? [`總共幾天還沒定，目前有 ${have} 天：看他前面怎麼說，先寫 dayCount，再把還沒有的寫完`] : gap > 0 ? [`總共 ${this.expect} 天，但第 ${have + 1} 天${gap > 1 ? `到第 ${this.expect} 天` : ''}還沒寫進行程`] : [], errors: this.touched.length ? check(this.trip, this.today).errors : [] };
+    return { missing: this.vague ? [`總共幾天還沒定，目前有 ${have} 天：看他前面怎麼說，先寫 dayCount，再把還沒有的寫完`] : gap > 0 ? [`總共 ${this.expect} 天，但第 ${have + 1} 天${gap > 1 ? `到第 ${this.expect} 天` : ''}還沒寫進行程`] : [], errors: this.touched.length ? this.review.errors : [] };
   }
   /** 接下來該做什麼。附在每次工具回報後面，小模型查完資料才不會忘了自己還沒寫 */
   get next(): string {

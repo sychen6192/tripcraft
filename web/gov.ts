@@ -24,13 +24,13 @@ export function useGov(id: string, trip: Trip | null, on: boolean): Trip | null 
   const [got, setGot] = useState(() => (__ARTIFACT__ ? null : kept(id))), asked = useRef<{ key: string; at: number }>({ key: '', at: 0 }), body = useMemo(() => (__ARTIFACT__ || !on ? '' : stops(trip)), [trip, on]);
   /** 主機剛記在行程上的跟這裡的不一樣，也再問一次，不然剛在對話裡講的，面板上沒有 */ const key = body && body + Object.entries(trip?.proof ?? {}).flatMap(([n, p]) => (p.hold ? [n + p.hold[0]] : [])).sort();
   useEffect(() => {
-    if (!key) return; let off = false, t = 0;
+    if (!key) return; let off = false, t = 0, /** 送出去了，還沒回 */ out = false;
     const look = async () => {
-      const last = asked.current; if (off || document.hidden || !navigator.onLine || (last.key === key && Date.now() < last.at)) return; const mine = (asked.current = { key, at: Date.now() + OLD });
-      const r = await api<{ proof?: Proofs }>('tour', 'POST', JSON.parse(body)).catch(() => null); if (!r?.proof) { mine.at = Date.now() + AGAIN; return; } if (off) return;
+      const last = asked.current; if (off || document.hidden || !navigator.onLine || (last.key === key && Date.now() < last.at)) return; const mine = (asked.current = { key, at: Date.now() + OLD }); out = true;
+      const r = await api<{ proof?: Proofs }>('tour', 'POST', JSON.parse(body)).catch(() => null); if (off) return; out = false; if (!r?.proof) { mine.at = Date.now() + AGAIN; return; }
       const names = [...new Set((JSON.parse(body) as Trip).days.flatMap(d => d.slots.map(s => s.name!)))], x: Got = { at: Date.now(), names, now: trimProof(r.proof, new Set(names)) ?? {} }; setGot(x); if (store.get(id)) spare(GOV_KEY + id, JSON.stringify(x));
     }, go = () => { clearTimeout(t); t = window.setTimeout(() => void look(), SOON); };
-    go(); document.addEventListener('visibilitychange', go); addEventListener('online', go); return () => { off = true; clearTimeout(t); document.removeEventListener('visibilitychange', go); removeEventListener('online', go); };
+    go(); document.addEventListener('visibilitychange', go); addEventListener('online', go); return () => { off = true; /** 問到一半行程變了、AI 開始改：那一次不算問過，等一下再問 */ if (out) asked.current = { key: '', at: 0 }; clearTimeout(t); document.removeEventListener('visibilitychange', go); removeEventListener('online', go); };
   }, [key, id]);
   // 沒有差別就是原本那一份，有差別也等真的變了才換：換一份，整頁就要重畫一次
   const diff = useMemo(() => (trip && got ? JSON.stringify(news(trip.proof, got.now, got.names)) : '{}'), [trip, got]); return useMemo(() => (!trip || diff === '{}' ? trip : { ...trip, proof: mergeProof(trip.proof, JSON.parse(diff)) }), [trip, diff]);

@@ -35,7 +35,7 @@ interface Form { s: string; /** 前面拿掉的是哪個城市 */ at: string }
 /** 一個名字的幾種講法：原本的，前面的國家、城市、國家公園一層一層拿掉的。英文擺在後面的是翻譯，不用看；「% Arabica 京都 東山」的英文才是店名。店名前面的城市常常是招牌（「杭州小籠湯包」），只拿掉要去的那幾個 */
 function forms(name: string, cities: string[], shop: boolean): Form[] {
   const w = name.split(/\s+/), i = w.findIndex(x => wide(x)), zh = w.filter(x => wide(x)).join(''), f = flat(wide(zh) > 1 && w.slice(0, i).every(x => !/\p{L}/u.test(x) || COMMON.test(x)) ? zh : name);
-  const out: Form[] = [{ s: cut(f), at: '' }]; for (let n = 0; n < 3; n++) { const { s } = out[n], at = cities.find(c => s.startsWith(c)) ?? (shop ? '' : leadOf(s)), rest = at && s.slice(at.length).replace(/^[市縣都府道省]?立(?!法)|^[市縣都府省]|^國家公園(?=\p{L}{2})/u, ''); if (!rest || (rest.length < 2 && !common(rest))) break; out.push({ s: cut(rest), at }); }
+  const out: Form[] = [{ s: cut(f), at: '' }]; for (let n = 0; n < 3; n++) { const { s } = out[n], at = cities.find(c => s.startsWith(c)) ?? (shop ? '' : leadOf(s)), rest = at && s.slice(at.length).replace(/^[市縣都府道省]?立(?!法)|^(?!都[會市]|[市縣]政(?!大[學書])|[市縣]民[廣活中公管會館服農代]|市[場集](?!集)|市長官|府城(?!隍))[市縣都府省]|^國家公園(?=\p{L}{2})/u, ''); if (!rest || (rest.length < 2 && !common(rest))) break; out.push({ s: cut(rest), at }); }
   return out;
 }
 const cut = kept((x: string) => { const y = calm(x).replace(/^jr(?=\p{Script=Han})/u, '').replace(/^(?:台灣)?(高鐵|台鐵|捷運|地鐵)(.{1,8})站$/, '$2$1站').replace(/(?:總店|本店|創始店|旗艦店|分店|門市|(?<=.{3})店)$/, ''); return y || x; });
@@ -45,6 +45,15 @@ function twin(a: string, b: string, cities: string[], shop: boolean): boolean | 
   const at = towns(cities), one = at.length === 1 ? at[0] : '', x = forms(a, at, shop), y = forms(b, at, shop); if (!x[0].s || !y[0].s) return false; if (x[0].s === y[0].s) return true;
   if (x.some(p => y.some(q => p.s === q.s && (common(p.s) ? !!(p.at || one) && !!(q.at || one) && near(p.at || one, q.at || one) : !p.at || !q.at || near(p.at, q.at))))) return true;
   const p = x.slice(1), q = y.slice(1); return p.length && q.length && !p.some(f => q.some(g => near(f.at, g.at))) ? null : false;
+}
+/** 一座城市裡就有好幾間的 */
+const MANY = /^(?:禮拜堂|天主堂|福德(?:[宮祠廟]|正神廟)|土地(?:公?廟|祠)|關(?:帝|聖帝君)廟|三山國王廟|王爺廟|玉皇[宮殿]|天公[廟壇]|義民廟|觀音[寺宮廟亭]|媽祖宮)$/;
+/** 常常有同名的：宮廟、「音樂館」。量過 150 座廟，有 4 座附近查不到，十幾、二十幾公里外卻有一座同名的 */
+const OFTEN = /[宮廟寺殿祠堂壇庵]$|^.{1,2}館$/u;
+/** 名字一樣的，有多說得準是同一個。3：兩邊都寫了在哪裡（「台中車站」），再遠也是它。2：這個名字多半只有一個。1：常常有同名的，或去台南寫「孔廟」、登記的是「臺南孔廟」。0 說不準：到處都有的（天后宮），或登記的前面多了一個他沒講到的地名（艋舺的也叫龍山寺，不只「淡水龍山寺」），要就在旁邊才能算它 */
+export function trust(name: string, spot: Pick<Spot, 'name' | 'also'>, cities: string[] = []): 0 | 1 | 2 | 3 {
+  const at = towns(cities), shop = shopish(name), x = forms(name, at, shop), any = (s: string) => common(s) || MANY.test(s), often = (s: string) => (any(s) || OFTEN.test(s) ? 1 : 2), of = (p: Form, q: Form) => (!q.at ? (any(q.s) ? 0 : often(q.s)) : !shop && p.at && near(p.at, q.at) ? 3 : [p.at, ...at].some(c => !!c && near(c, q.at)) ? often(q.s) : 0);
+  const all = [spot.name, ...spot.also].flatMap(n => forms(n, at, shop)).flatMap(q => x.filter(p => p.s === q.s).map(p => of(p, q))); return (all.length ? Math.max(...all) : 2) as 0 | 1 | 2 | 3;
 }
 /** 拿來查表的幾種寫法：原本的，前面的城市拿掉的。表裡的名字和要找的名字各算一次，有一種一樣的再用 match 看是不是 */
 export const keys = (name: string, cities: string[] = []) => [...new Set(forms(name, towns(cities), shopish(name)).map(f => f.s))].filter(s => s.length > 1);

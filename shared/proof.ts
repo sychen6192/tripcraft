@@ -19,7 +19,7 @@ export interface Proof {
   /** 輪椅進不進得去、有沒有素的。地圖上有寫、店家清單分得出來才有，拿來看他的條件有沒有照做（met.ts） */ wheel?: Wheel; veg?: Veg;
   /** 整修、閉館：哪天到哪天（to 是空的：沒寫到什麼時候）、哪一頁寫的、怎麼講（server/closed.ts）。跟平常幾點開分開記。null 是後來不寫了 */ shut?: [from: string, to: string, url: string, said: string] | null;
   /** 觀光署的資料寫著沒有開放：他們哪天更新的、怎麼寫。有的早就重新開放了，資料還沒改，所以只提醒，不當成那天沒開。null 是後來不寫了 */ hold?: [on: string, said: string] | null;
-  /** 有人確認過：哪天確認的、要去的是哪一天（去兩次就有兩天，用逗號隔開）、那時候寫幾點開。換了一天、改了字就要再確認 */ me?: [on: string, day: string, said: string];
+  /** 有人確認過：哪天確認的、要去的是哪一天（去兩次就有兩天，用逗號隔開）、那時候寫幾點開、觀光署那時候寫什麼（沒寫就沒有）。換了一天、改了字就要再確認 */ me?: [on: string, day: string, said: string, held?: string];
 }
 export type Proofs = Record<string, Proof>;
 type Obj = Record<string, any>;
@@ -40,7 +40,7 @@ const MOST = 600, iso = (x: unknown): string | undefined => (engine.isISODate(x)
 export function trimProof(x: unknown, here: ReadonlySet<string>): Proofs | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return;
   const all = Object.entries(x as Obj).filter(([name, p]) => here.has(name) && p && typeof p === 'object').slice(0, MOST).flatMap(([name, p]: [string, Obj]): [string, Proof][] => {
-    const on = iso(p.on), again = on && iso(p.again), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), shut = Array.isArray(p.shut) && iso(p.shut[0]) && (p.shut[1] === '' || (iso(p.shut[1]) && p.shut[0] <= p.shut[1])) && /^https?:\/\/\S+$/.test(text(p.shut[2], 300) ?? '') && text(p.shut[3], 60) ? (p.shut.slice(0, 4) as Proof['shut']) : undefined, upd = from === 'tour' && iso(p.upd), hold = Array.isArray(p.hold) && iso(p.hold[0]) && text(p.hold[1], 60) ? (p.hold.slice(0, 2) as [string, string]) : undefined, me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, 3) as Proof['me']) : undefined;
+    const on = iso(p.on), again = on && iso(p.again), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), shut = Array.isArray(p.shut) && iso(p.shut[0]) && (p.shut[1] === '' || (iso(p.shut[1]) && p.shut[0] <= p.shut[1])) && /^https?:\/\/\S+$/.test(text(p.shut[2], 300) ?? '') && text(p.shut[3], 60) ? (p.shut.slice(0, 4) as Proof['shut']) : undefined, upd = from === 'tour' && iso(p.upd), hold = Array.isArray(p.hold) && iso(p.hold[0]) && text(p.hold[1], 60) ? (p.hold.slice(0, 2) as [string, string]) : undefined, me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, text(p.me[3], 60) ? 4 : 3) as Proof['me']) : undefined;
     const o: Proof = { ...(from && { from }), ...(on && { on }), ...(again && { again }), ...(hours && { hours }), ...(upd && { upd }), ...(from === 'tour' && hours && p.some === true && { some: true as const }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(['yes', 'limited', 'no'].includes(p.wheel) && { wheel: p.wheel as Wheel }), ...(['yes', 'only', 'no'].includes(p.veg) && { veg: p.veg as Veg }), ...(shut && { shut }), ...(hold && { hold }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
   });
   return all.length ? Object.fromEntries(all) : undefined;
@@ -49,7 +49,7 @@ export function trimProof(x: unknown, here: ReadonlySet<string>): Proofs | undef
  *  以前是網頁上查到的，這次在地圖上沒查到幾點開，網頁那份還算數：地圖沒寫，不是網頁寫錯。記下又查過一次，才不會一直要他再查 */
 export function mergeProof(old: Proofs | undefined, patch: unknown): Proofs {
   const had = (k: string): Proof => (old && Object.hasOwn(old, k) ? old[k] : {});
-  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, shut, hold, ...src } = had(k), { from, on, ref, hours, free, upd, some, ...more } = p as Proof, keep = on && !hours && !free && src.from === 'web', { hold: now, shut: off, ...o }: Proof = { ...((keep || !on) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(shut && { shut }), ...(hold && { hold }), ...(me && { me }), ...(keep ? { ...more, again: on } : p) }; return [k, { ...o, ...(off && { shut: off }), ...(now && { hold: now }) }]; })) };
+  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, shut, hold, ...src } = had(k), { from, on, ref, hours, free, upd, some, ...more } = p as Proof, keep = on && !hours && !free && src.from === 'web', { hold: now, shut: off, ...o }: Proof = { ...((keep || !on) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(shut && { shut }), ...(hold && { hold }), /** 官方不寫了，之後又寫就要再講一次 */ ...(me && { me: (p as Proof).hold === null ? (me.slice(0, 3) as Proof['me']) : me }), ...(keep ? { ...more, again: on } : p) }; return [k, { ...o, ...(off && { shut: off }), ...(now && { hold: now }) }]; })) };
 }
 /** 觀光署現在怎麼寫（now 裡只有還寫著的）跟行程上記的差在哪，後來不寫了的是 null。names 是對過的那幾個，沒對過的、網頁上看到的閉館都不動 */
 export function news(was: Proofs | undefined, now: Proofs, names: Iterable<string>): Proofs {
@@ -108,7 +108,7 @@ export function rows(t: Trip | null): Row[] {
       if (old || (p.some && CLOSES.test(name) && !/[休閉]/.test(said.replace(/無休|不休|公休日?待確認/g, '')))) row.weak = true; row.state = h && alike(said, open, h, row.theirs) ? (row.weak ? 'none' : 'ok') : 'differ';
       if (h) { const w = weigh(h, row.at, date, time, meal, `${WHERE[p.from]}寫「${row.theirs}」`, fest, here?.lng); Object.assign(row, old && w.bad ? { soft: w.bad.replace(/。[換改][^。]*$/, '；資料有點舊，先確認') } : w); }
     }
-    if (hold && !shut && (row.state !== 'me' || hold[0] > p!.me![0])) { const s = `觀光署的資料寫「${hold[1]}」`; if (row.bad) row.bad += `；${s}`; else Object.assign(row, { state: 'hold', soft: `${row.at} ${s}（${ymd(hold[0])} 更新），去之前先確認` }); }
+    if (hold && !shut && (row.state !== 'me' || hold[1] !== p!.me![3])) { const s = `觀光署的資料寫「${hold[1]}」`; if (row.bad) row.bad += `；${s}`; else Object.assign(row, { state: 'hold', soft: `${row.at} ${s}（${ymd(hold[0])} 更新），去之前先確認` }); }
     out.push(row);
   };
   t?.days.forEach((d, i) => {
@@ -122,16 +122,22 @@ export function rows(t: Trip | null): Row[] {
 export const OTHER = '這裡寫的營業時間跟查到的不一樣';
 /** 點名要去的沒開，拿掉就好不行，要跟他說。只給模型看，畫面上 plain 會拿掉 */
 export const TELL = '；他點名要去的，在對話裡跟他說那時候沒開';
-/** 官方寫著暫停開放的，也只給模型看：點名要去的留著；他自己挑的換掉，本來就在行程裡的不要順手動它 */
-export const WARN = '；他點名要去的，留著', SWAP = '；你這次才排進去的，換一個點';
+/** 官方寫著暫停開放的，也只給模型看：點名要去的留著；這一輪 AI 自己挑的換掉。本來就排在那一天的（OLD）只讓它知道，不能順手動它 */
+export const WARN = '；他點名要去的，留著', SWAP = '；你這次才排進去的，換一個點', OLD = '；本來就排在這裡，他沒說要改就不要動';
+/** 這一站是誰排的：ai 是這一輪 AI 自己挑的，old 是這一輪開始以前就在那一天。都不是就空著：他講過的、從別天挪過來的 */
+export type Whose = 'ai' | 'old' | '';
+/** 條件裡點名要去的 */
+export const wanted = (t: Trip | null, name: string) => (t?.brief?.must ?? []).flatMap(either).some(k => name.includes(k) || k.includes(name));
+/** 寫著沒有開放的，只講其中一塊 */
+export const partly = (r: Row) => r.state === 'hold' && part(r.p!.hold![1]);
 /** 引擎講的是營業時間的那幾句，講的是哪一站 */
 const TOLD = /^(days\[\d+\]\.\w+\[\d+\]).*(?:但資料寫|但營業時間是|才開|就打烊)/, toldOf = (list: string[]) => new Set(list.map(e => TOLD.exec(e)?.[1]));
-/** 檢核再加上查到的：那天沒開是 errors，早到、待太晚是 warnings。引擎照行程上寫的已經講過的站，不要再講一次；兩邊說法相反的，給模型看另一邊怎麼寫 */
-export function weighed(t: Trip, own: { errors: string[]; warnings: string[] }): { errors: string[]; warnings: string[] } {
-  const bad = toldOf(own.errors), soft = toldOf(own.warnings), errors: string[] = [], warnings: string[] = [], must = (t.brief?.must ?? []).flatMap(either);
+/** 檢核再加上查到的：那天沒開是 errors，早到、待太晚是 warnings。引擎照行程上寫的已經講過的站，不要再講一次；兩邊說法相反的，給模型看另一邊怎麼寫。whose 是要給模型看的時候才有：本來就排在那裡的不算它的錯 */
+export function weighed(t: Trip, own: { errors: string[]; warnings: string[] }, whose?: (r: Row) => Whose): { errors: string[]; warnings: string[] } {
+  const bad = toldOf(own.errors), soft = toldOf(own.warnings), errors: string[] = [], warnings: string[] = [];
   for (const r of rows(t)) {
-    const id = r.at.slice(0, r.at.indexOf('「')), told = bad.has(id) && !r.page, named = must.some(k => r.name.includes(k) || k.includes(r.name));
-    if (r.bad) { if (!told) errors.push(r.bad + (r.page && named ? TELL : '')); } else if (r.state === 'hold') warnings.push(r.soft + (named ? WARN : part(r.p!.hold![1]) ? '' : SWAP)); else if (r.state === 'differ' && told && !r.weak) warnings.push(`${r.at} ${OTHER}：${WHERE[r.p!.from!]}寫「${r.theirs}」，照這個那時候有開`);
+    const id = r.at.slice(0, r.at.indexOf('「')), told = bad.has(id) && !r.page, by = r.bad || r.state === 'hold' ? whose?.(r) : '';
+    if (r.bad) { if (!told) (by === 'old' ? warnings : errors).push(r.bad + (by === 'old' ? OLD : r.page && wanted(t, r.name) ? TELL : '')); } else if (r.state === 'hold') warnings.push(r.soft + (wanted(t, r.name) ? WARN : by === 'old' ? OLD : by === 'ai' && !partly(r) ? SWAP : '')); else if (r.state === 'differ' && told && !r.weak) warnings.push(`${r.at} ${OTHER}：${WHERE[r.p!.from!]}寫「${r.theirs}」，照這個那時候有開`);
     else if (r.soft && !soft.has(id)) warnings.push(r.soft);
   }
   return { errors: [...own.errors, ...errors], warnings: [...own.warnings, ...warnings] };
@@ -166,8 +172,8 @@ export interface Todo { /** 觀光署的資料寫著沒有開放 */ hold: Row[];
 export function todo(t: Trip | null, today: string): Todo {
   const seen = new Set<string>(), all = rows(t).filter(r => (!r.date || r.date >= today) && !seen.has(r.name + r.date) && !!seen.add(r.name + r.date)), of = (...k: Row['state'][]) => all.filter(r => !r.bad && k.includes(r.state)), lost = new Set(t?.doubt); return { hold: of('hold'), none: of('none').filter(r => !lost.has(r.name)), differ: of('differ'), shut: all.filter(r => r.bad), ok: of('ok', 'web', 'me') };
 }
-/** 記下「他確認過了」 */
-export const sure = (r: Row, today: string): Proofs => { const had = r.p?.me, days = had?.[2] === r.said ? had[1].split(',').filter(d => d !== r.date) : []; return { [r.name]: { me: [today, [...days.slice(-9), r.date].join(','), r.said] } }; };
+/** 記下「他確認過了」。觀光署那時候怎麼寫也記著，他們換一種寫法才再講：有的機關每天把整批重新存一次，更新的日子天天變 */
+export const sure = (r: Row, today: string): Proofs => { const had = r.p?.me, held = r.p?.hold?.[1], days = had?.[2] === r.said && had[3] === held ? had[1].split(',').filter(d => d !== r.date) : []; return { [r.name]: { me: [today, [...days.slice(-9), r.date].join(','), r.said, ...(held ? [held] : [])] as unknown as Proof['me'] } }; };
 /** 還可以再去查的：從來沒查過的，或上次查是一個月以前 */
 export const stale = (r: Row, today: string) => r.state !== 'me' && old(r.p, today);
 /** 沒查過，或上次查是一個月以前 */

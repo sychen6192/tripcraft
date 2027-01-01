@@ -9,7 +9,7 @@ import { part, reopens, theirs, type Proof } from '../shared/proof.ts';
 import { spotsIn } from '../shared/spots.ts';
 import { todayISO } from '../shared/trip.ts';
 import { town } from './cities.ts';
-import { keys, match, toFind, usual } from './names.ts';
+import { keys, match, toFind, trust, usual } from './names.ts';
 import { lean, meters, proofOf, type Place, type Pt, type Spot } from './places.ts';
 import { AREA, type Sight } from './sights.ts';
 
@@ -39,8 +39,8 @@ export function sights(name: string, at?: Pt, cities: string[] = [], within = 80
 }
 function seek(x: string, at: Pt | undefined, cities: string[], within: number): Sight[] {
   const lone = usual(x), only = (a: Sight[]) => a.every(s => meters(s, a[0]) < 1000), hits = [...new Set(keys(x, cities).flatMap(k => index.get(k) ?? []))].filter(s => match(x, s, cities) === 2);
-  // 到處都有的名字（天后宮、美術館）要就在那裡才算；沒寫位置的，要在這趟去的那個城市：京都也有清水寺
-  const near = at ? hits.filter(s => meters(s, at) < (lone ? 1000 : within)) : lone ? [] : hits.filter(s => cities.some(c => plain(s.town).includes(plain(c)))), named = near.filter(s => match(x, { name: s.name, also: [] }, cities) === 2), a = named.length ? named : near;
+  // 到處都有的名字（天后宮、美術館）、好幾個地方都有又沒講是哪一個的（淡水、鹿港、鳳山都有龍山寺），要就在那裡才算；沒寫位置的，要在這趟去的那個城市：京都也有清水寺
+  const many = !only(hits), loose = (s: Sight) => lone || (many && !trust(x, s, cities)), near = at ? hits.filter(s => meters(s, at) < (loose(s) ? 1000 : within)) : hits.filter(s => !loose(s) && cities.some(c => plain(s.town).includes(plain(c)))), named = near.filter(s => match(x, { name: s.name, also: [] }, cities) === 2), a = named.length ? named : near;
   return (only(a) ? a : at ? a.filter(s => meters(s, at) < 1000) : []).sort((p, q) => (p.on < q.on ? 1 : -1));
 }
 /** 裡面：這種地方寫 24 小時，多半在講外面的廣場、園區 */
@@ -52,17 +52,17 @@ export function withTour(name: string, p: Proof | undefined, same: Sight[], toda
 }
 /** 寫著沒有開放的：他們哪天更新的、怎麼寫。登記了兩筆的看最近更新的那一筆；on 是要去的那天，那時候已經重新開放的不算 */
 export function holdFor(same: Sight[], on = ''): [on: string, said: string] | undefined { const s = same[0], hold = s?.hold ? ([s.on, s.hold] as [string, string]) : undefined, back = hold && on ? reopens(hold) : ''; return back && on >= back ? undefined : hold; }
-/** 用講的找一個：「台北 象山步道」「象山步道 台北」。at 是沒講城市的時候，大概在哪 */
+/** 用講的找一個：「台北 象山步道」「象山步道 台北」。講了兩個地方的（「台東 蘭嶼燈塔」）都看。at 是沒講城市的時候，大概在哪 */
 export function sightAt(q: string, at?: Pt, cities: string[] = []): Sight | undefined {
-  if (!all.length) return; const said = spotsIn(q), p = said.map(town).find(Boolean) ?? at ?? cities.map(town).find(Boolean) ?? undefined, bare = [...said, ...cities].reduce((a, c) => a.replace(c, ' '), q).trim();
-  return [q, bare].flatMap(x => (x ? sights(x, p, [...said, ...cities], 35_000) : []))[0];
+  if (!all.length) return; const said = spotsIn(q), had = said.map(town).filter((p): p is Pt => !!p), by = had.length ? had : [at ?? cities.map(town).find(Boolean) ?? undefined], known = [...said, ...cities], bare = q.split(/\s+/).filter(w => !known.includes(w.replace(/(?<=.{2})[市縣]$/, ''))).join(' ');
+  return [...new Set([q, bare])].flatMap(x => (x ? by.flatMap(p => sights(x, p, known, 35_000)) : []))[0];
 }
 /** 官方的這一個，寫成地圖上的樣子 */
 export const spotOf = (s: Sight): Spot => ({ name: s.name, address: s.town, lat: s.lat, lng: s.lng, type: 'attraction', also: s.also });
 export type Found = Place & { proof?: Proof };
-/** 地圖上找到的，加上官方怎麼寫：地圖沒有的（象山步道）放最前面，有、可是沒寫幾點開的補上，寫著暫停開放的也帶著。on 是哪天要去 */
+/** 地圖上找到的，加上官方怎麼寫：地圖沒有的（象山步道）放最前面，有、可是沒寫幾點開的補上，寫著暫停開放的也帶著。地圖上有一個同名的在別的地方，就排在它後面，讓人自己看是哪一個。on 是哪天要去 */
 export function joined(spots: Spot[], s: Sight | undefined, on?: string): Found[] {
-  const i = s ? spots.findIndex(x => meters(x, s) < 1500 && (match(s.name, x) === 2 || match(x.name, s) === 2)) : -1, list = s && i < 0 ? [spotOf(s), ...spots] : spots, it = s && Math.max(i, 0);
+  const like = (x: Spot) => !!s && (match(s.name, x) === 2 || match(x.name, s) === 2), i = s ? spots.findIndex(x => meters(x, s) < 1500 && like(x)) : -1, k0 = i < 0 ? spots.findLastIndex(like) + 1 : i, list = s && i < 0 ? spots.toSpliced(k0, 0, spotOf(s)) : spots, it = s && k0;
   return list.map((x, k) => { const was = proofOf(x), hold = k === it && s ? holdFor([s], on) : undefined, p = k === it && s ? withTour(s.name, was, [s]) : was, proof = hold ? { ...p, hold } : p; return { ...lean(x, on), ...(p?.from === 'tour' && p.hours && theirs(p, x.name, on, '公休日待確認')), ...(proof && { proof }) }; });
 }
 /** 這幾個位置附近，那天整個沒有開放的，近的在前面。只關一部分的不列 */
