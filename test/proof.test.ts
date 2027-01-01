@@ -101,6 +101,9 @@ test('記的方式：只送查到的那幾個，併在一起；別人確認過�
   const t = trip('乙', { openingHours: '09:00–17:00' }, undefined, { dining: [{ meal: '午餐', place: '丙', hours: '11:00–14:00' }] }), put = (t: Trip, value: unknown) => applyOp(t, { set: 'proof', value })!.trip;
   let u = put(t, { 乙: osm('Mo-Su 10:00-18:00'), 沒有這站: osm('24/7') }); u = put(u, { 丙: { on: ON } }); u = put(u, { 乙: { me: [ON, MON, '09:00–17:00'] } }); assert.deepEqual(u.proof, { 乙: { ...osm('Mo-Su 10:00-18:00'), me: [ON, MON, '09:00–17:00'] }, 丙: { on: ON } });
   assert.deepEqual(put(u, { 乙: { on: '2027-02-01' } }).proof!.乙, { on: '2027-02-01', me: [ON, MON, '09:00–17:00'] }, '再查一次沒查到，舊的那份就不能再用'); assert.deepEqual(put(u, { 乙: { me: null } }).proof!.乙, osm('Mo-Su 10:00-18:00'));
+  // 網頁上查到的，一個月後再去地圖查，地圖沒有它：網頁那份還在，寫的還是那天；又查過一次就不再叫他查。地圖有寫就換成地圖的
+  const web = { from: 'web', on: '2026-11-20', hours: '09:00–17:00', ref: 'https://a.tw/x' } as const, w = put(t, { 乙: web }), [r] = rows(w), v = put(w, { 乙: { on: ON } }), x = put(w, { 乙: { from: 'osm', on: ON, ref: 'way/5', wheel: 'yes' } }); assert.equal(r.state, 'web'); assert.equal(stale(r, ON), true); assert.deepEqual(v.proof!.乙, { ...web, again: ON }); assert.deepEqual(x.proof!.乙, { ...web, again: ON, wheel: 'yes' });
+  assert.equal(credit(rows(v)[0]).say, '11/20 網頁上查到'); assert.equal(stale(rows(v)[0], ON), false); assert.equal(stale(rows(v)[0], '2027-03-01'), true); assert.deepEqual(put(v, { 乙: osm('Mo-Su 10:00-18:00') }).proof!.乙, osm('Mo-Su 10:00-18:00')); assert.deepEqual(trimProof({ 乙: { again: ON } }, new Set(['乙'])), undefined);
   const { slots, ...d } = u.days[0]; assert.deepEqual(Object.keys(applyOp(u, { set: 'day', n: 1, value: { ...d, slots: [{ ...slots[0], name: '別的' }] } })!.trip.proof!), ['丙']);
   // 不算行程：復原、分享、匯出、複製都看不到它
   assert.equal(sum(t), sum(u)); assert.equal('proof' in bare(u), false); assert.deepEqual(tidy(u), u); assert.equal(engine.buildHTML('<script id="trip-data">__TRIP_DATA__</script>', u, '').includes('way/123'), false);

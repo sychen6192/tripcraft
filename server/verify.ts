@@ -2,8 +2,7 @@
 // 對到了，位置差太多就換成查到的（同名的有好幾個、或在別的城市，就不動它）；對不到，看網路上有沒有人提過（有接搜尋才有）；都沒有就記在行程上，請使用者去之前先確認。
 // 查不到不等於沒有，所以只提醒，不替他刪。名字寫得跟地圖上不一樣也很常見（多寫地區、譯名不同），所以整份寫完還要問一次正式名稱、再查一次（again），還是沒有才提醒。
 import { either } from '../shared/brief.ts';
-import { engine } from '../shared/engine.ts';
-import { filled, mergeProof, rows, type Proof, type Proofs } from '../shared/proof.ts';
+import { filled, mergeProof, old as aged, rows, type Proof, type Proofs } from '../shared/proof.ts';
 import { spotsIn } from '../shared/spots.ts';
 import { green as vegan } from '../shared/food.ts';
 import { hear } from '../shared/ask.ts';
@@ -161,7 +160,7 @@ export function checker(turn: Turn, most = { maps: 40, webs: 6, more: 30, shut: 
   const found = new Map<string, Proof>(), /** 店家清單說是吃素的店 */ green = new Set<string>(), leafy = (name: string, at?: Pt) => { if (at && (at as Spot).type === '素食') green.add(name); }, /** 這輪碰過的 */ met = new Set<string>(), jobs = new Set<Promise<void>>(), stop = new AbortController();
   /** 一個地方登記的營業時間。這輪在地圖上找過的直接用；沒找過的（店多半是對店家清單）排到別人後面去查，AI 不用等它。at 是它在哪，sure 是位置對過了。一個月內查過的不用再查 */
   const prove = (name: string | undefined, at?: Pt, sure = false, signal?: AbortSignal) => {
-    const all = turn.trip?.proof, had = name && all && Object.hasOwn(all, name) ? all[name].on : undefined; if (!name) return; met.add(name); if (found.has(name) || (had && engine.daysBetween(had, todayISO()) <= 30)) return;
+    const all = turn.trip?.proof, had = name && all && Object.hasOwn(all, name) ? all[name] : undefined; if (!name) return; met.add(name); if (found.has(name) || !aged(had, todayISO())) return;
     const [x, two] = toFind(name), cities = citiesOf(turn.trip), p = proofIn(name, spots, at, sure, cities), put = (p?: Proof) => void found.set(name, p ?? { on: todayISO() }); if (p || !x || two || sought.has(x)) return put(p);
     if (!at || down || !config.nominatim || stop.signal.aborted || more-- <= 0) return;
     const job: Promise<void> = locate(x, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, at, true, sure ? 0.02 : 0.06).then(got => put(proofIn(name, got, at, sure, cities)), () => {}).finally(() => jobs.delete(job)); jobs.add(job);

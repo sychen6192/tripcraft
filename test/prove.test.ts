@@ -34,6 +34,10 @@ test('哪一個才是它：旁邊的先看，有寫時間的先看；同名的�
   assert.equal((await on('國立臺灣美術館', [24.1411, 120.6618]))!.ref, 'way/11', '腳踏車站的 24 小時不是美術館的'); assert.equal(await on('美術館門口', [24.1, 120.6]), undefined); const south = await on('故宮南院', [23.4757, 120.2938]); assert.deepEqual([south!.ref, south!.hours], ['way/14', undefined], '園區整天開著，博物館不是');
   assert.deepEqual({ ...await on('神奇屋', [22.9925, 120.203]), on: '' }, { from: 'osm', on: '', ref: 'way/9' }, '看不懂的寫法當作沒寫'); assert.equal(await on('安平老街＋安平樹屋', [22.9975, 120.2025]), undefined);
 });
+test('畫面上寫的是真的去地圖查的那天；查過的一個禮拜內不再問，再久就重新問，地圖改了才看得到', async () => {
+  const { forget, locate, proofOf } = await import('../server/places.ts'), one = async () => { const p = proofOf((await locate('林百貨'))[0])!; return [p.on, p.hours, map.length]; }; forget(); const lin = MAP.find(s => s.name === '林百貨')!, was = lin.hours; mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-03-01T04:00:00Z') });
+  try { assert.deepEqual(await one(), ['2027-03-01', was, 1]); lin.hours = 'Mo-Su 12:00-20:00'; mock.timers.setTime(Date.parse('2027-03-05T04:00:00Z')); assert.deepEqual(await one(), ['2027-03-01', was, 1]); mock.timers.setTime(Date.parse('2027-03-09T04:00:00Z')); assert.deepEqual(await one(), ['2027-03-09', 'Mo-Su 12:00-20:00', 2]); } finally { lin.hours = was; mock.timers.reset(); forget(); }
+});
 test('輪椅進不進得去、有沒有素的：地圖上有寫就一起記；沒寫、看不懂的當不知道；後來查的那邊沒寫，不是變了', async () => {
   const { lean, locate, proofOf } = await import('../server/places.ts'), one = async (q: string) => (await locate(q))[0]; const beach = await one('漁光島沙灘'), shop = await one('小滿食堂'), soup = await one('阿堂鹹粥');
   assert.deepEqual([beach.wheel, beach.veg, shop.wheel, shop.veg, soup.wheel, soup.veg], ['limited', undefined, 'yes', 'yes', undefined, 'no']); assert.deepEqual(Object.keys(lean(shop)).filter(k => k === 'wheel' || k === 'veg'), [], '給模型的不帶'); assert.deepEqual({ ...proofOf(shop), on: '' }, { from: 'osm', on: '', ref: 'way/10', wheel: 'yes', veg: 'yes' });

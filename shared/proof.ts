@@ -12,7 +12,7 @@ export type From = 'osm' | 'tour' | 'web';
 export type Wheel = 'yes' | 'limited' | 'no';
 export type Veg = 'yes' | 'only' | 'no';
 export interface Proof {
-  from?: From; /** 哪天查的。只有這個，就是查過了、沒查到 */ on?: string;
+  from?: From; /** 哪天查的。只有這個，就是查過了、沒查到 */ on?: string; /** 後來又去查過，沒有新的：上面那些還是那天查到的 */ again?: string;
   /** 那邊原本怎麼寫；沒有就是查到了這個地方，可是那邊沒寫幾點開。網頁的是它證實了哪一句，行程改了字就不算 */ hours?: string; /** 去哪裡看：地圖上的代號（way/123），或網址 */ ref?: string;
   /** 街、公園、海邊，本來就沒有幾點關 */ free?: true;
   /** 輪椅進不進得去、有沒有素的。地圖上有寫、店家清單分得出來才有，拿來看他的條件有沒有照做（met.ts） */ wheel?: Wheel; veg?: Veg;
@@ -29,15 +29,16 @@ const MOST = 600, iso = (x: unknown): string | undefined => (engine.isISODate(x)
 export function trimProof(x: unknown, here: ReadonlySet<string>): Proofs | undefined {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return;
   const all = Object.entries(x as Obj).filter(([name, p]) => here.has(name) && p && typeof p === 'object').slice(0, MOST).flatMap(([name, p]: [string, Obj]): [string, Proof][] => {
-    const on = iso(p.on), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), shut = Array.isArray(p.shut) && iso(p.shut[0]) && (p.shut[1] === '' || (iso(p.shut[1]) && p.shut[0] <= p.shut[1])) && /^https?:\/\/\S+$/.test(text(p.shut[2], 300) ?? '') && text(p.shut[3], 60) ? (p.shut.slice(0, 4) as Proof['shut']) : undefined, me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, 3) as Proof['me']) : undefined;
-    const o: Proof = { ...(from && { from }), ...(on && { on }), ...(hours && { hours }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(['yes', 'limited', 'no'].includes(p.wheel) && { wheel: p.wheel as Wheel }), ...(['yes', 'only', 'no'].includes(p.veg) && { veg: p.veg as Veg }), ...(shut && { shut }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
+    const on = iso(p.on), again = on && iso(p.again), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), shut = Array.isArray(p.shut) && iso(p.shut[0]) && (p.shut[1] === '' || (iso(p.shut[1]) && p.shut[0] <= p.shut[1])) && /^https?:\/\/\S+$/.test(text(p.shut[2], 300) ?? '') && text(p.shut[3], 60) ? (p.shut.slice(0, 4) as Proof['shut']) : undefined, me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, 3) as Proof['me']) : undefined;
+    const o: Proof = { ...(from && { from }), ...(on && { on }), ...(again && { again }), ...(hours && { hours }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(['yes', 'limited', 'no'].includes(p.wheel) && { wheel: p.wheel as Wheel }), ...(['yes', 'only', 'no'].includes(p.veg) && { veg: p.veg as Veg }), ...(shut && { shut }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
   });
   return all.length ? Object.fromEntries(all) : undefined;
 }
-/** 併進去：查到的整組換新的。有人確認過的、輪椅進不進得去、有沒有素的、閉館到什麼時候另外留著：後來查的那邊沒寫，不是變了 */
+/** 併進去：查到的整組換新的。有人確認過的、輪椅進不進得去、有沒有素的、閉館到什麼時候另外留著：後來查的那邊沒寫，不是變了。
+ *  以前是網頁上查到的，這次在地圖上沒查到幾點開，網頁那份還算數：地圖沒寫，不是網頁寫錯。記下又查過一次，才不會一直要他再查 */
 export function mergeProof(old: Proofs | undefined, patch: unknown): Proofs {
   const had = (k: string): Proof => (old && Object.hasOwn(old, k) ? old[k] : {});
-  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, shut, ...src } = had(k); return [k, { ...(!('on' in p) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(shut && { shut }), ...(me && { me }), ...p }]; })) };
+  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, shut, ...src } = had(k), { from, on, ref, hours, free, ...more } = p as Proof, keep = on && !hours && !free && src.from === 'web'; return [k, { ...((keep || !on) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(shut && { shut }), ...(me && { me }), ...(keep ? { ...more, again: on } : p) }]; })) };
 }
 
 // —— 比 ——
@@ -139,7 +140,9 @@ export function todo(t: Trip | null, today: string): Todo {
 /** 記下「他確認過了」 */
 export const sure = (r: Row, today: string): Proofs => { const had = r.p?.me, days = had?.[2] === r.said ? had[1].split(',').filter(d => d !== r.date) : []; return { [r.name]: { me: [today, [...days.slice(-9), r.date].join(','), r.said] } }; };
 /** 還可以再去查的：從來沒查過的，或上次查是一個月以前 */
-export const stale = (r: Row, today: string) => r.state !== 'me' && (!r.p?.on || engine.daysBetween(r.p.on, today) > 30);
+export const stale = (r: Row, today: string) => r.state !== 'me' && old(r.p, today);
+/** 沒查過，或上次查是一個月以前 */
+export const old = (p: Proof | undefined, today: string) => !p?.on || engine.daysBetween(p.again && p.again > p.on ? p.again : p.on, today) > 30;
 export interface Ask { name: string; lat?: number; lng?: number; /** 吃的：位置是那天其他站的，只知道在哪一帶 */ meal?: true }
 /** 一次最多查幾處。地圖的公用站一秒只能查一次，一次送太多，還沒查完連線就斷了 */
 export const ASK = 8;
