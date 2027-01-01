@@ -130,7 +130,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
         for (const q of queries) {
           if (abortSignal?.aborted) break;
           const k = 'p:' + key(q); if (!fresh(k)) continue;
-          out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(lean); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
+          out[q] = await locate(q, abortSignal).then(r => { ok++; if (!r.length) return '查不到。只放城市加地名，例如「台南 赤崁樓」，不要加營業時間這類的字；小店查不到就用同一條街上的地標'; atlas.note(r); turn.facts.set(q, `${r[0].name} ${r[0].lat},${r[0].lng}`); return r.map(x => lean(x, turn.trip?.startDate)); }, e => { asked.delete(k); return '查詢失敗：' + (e as Error).message; });
         }
         // 小模型看到失敗會一查再查，慢的機器一次要好幾分鐘。整批失敗兩次就叫它往下寫
         if (!Object.keys(out).length) return AGAIN; broke = ok ? 0 : broke + 1; return broke > 1 ? NO_MAP : nudge(out);

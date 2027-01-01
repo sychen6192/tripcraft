@@ -5,6 +5,7 @@ import type { Plain } from './chat.ts';
 import { byTime } from './edit.ts';
 import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
+import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
 import { sha1 } from './sha1.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
@@ -59,6 +60,12 @@ export const DAY = (engine.TRIP.days as [{ [key: string]: Spec }])[0];
 export const asTrip = (x: unknown): Trip | null => { const t = isObj(x) && Array.isArray(x.days) ? tidy(x as Trip) : null; return t?.days.length ? t : null; };
 /** 幾點開始。每改一次整份行程都會問一遍，問過的記著 */
 const starts = new Map<unknown, number | null>(), startOf = (time: unknown) => { let at = starts.get(time); if (at === undefined) { if (starts.size > 5000) starts.clear(); starts.set(time, (at = engine.parseStart(time) as number | null)); } return at; };
+/** 以前從地圖加進來的站，營業時間存的是給程式看的縮寫（Tu-Su 09:00-17:00; Mo off），換成中文 */
+const CODE = /\b(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b|^24\/7$/;
+function readable(s: Obj, time: string, shut?: string) {
+  const w = CODE.test(s[time]) ? inWords(s[time]) : {}; if (!w.openingHours && !w.closedDays) return;
+  if (!shut) s[time] = [w.openingHours, w.closedDays].filter(Boolean).join('，'); else { if (w.openingHours) s[time] = w.openingHours; else delete s[time]; if (w.closedDays && (!s[shut] || /待確認/.test(s[shut]))) s[shut] = w.closedDays; }
+}
 /** 整理成引擎吃得下的樣子，補上推得出來的欄位 */
 export function tidy(raw: Trip): Trip {
   const t: Trip = { days: [], ...(fit(bare(raw), engine.TRIP) as Obj | undefined) }, brief = trimBrief(raw.brief); if (brief) t.brief = brief;
@@ -68,7 +75,7 @@ export function tidy(raw: Trip): Trip {
   t.startDate ??= t.days[0]?.date; if (!t.startDate) delete t.startDate;
   t.days.forEach((d, i) => {
     if (t.startDate) d.date = addDays(t.startDate, i);
-    d.slots ??= [];
+    d.slots ??= []; for (const s of d.slots) readable(s, 'openingHours', 'closedDays'); for (const m of d.dining ?? []) readable(m, 'hours');
     // 上午下午寫錯、漏寫，看時間就知道，不用再問模型
     for (const s of d.slots) { const at = startOf(s.time), span = SPAN[s.period]; if (at !== null && !(span && at >= span[0] && at < span[1])) s.period = at < 720 ? 'morning' : at < 1050 ? 'noon' : 'evening'; }
   });

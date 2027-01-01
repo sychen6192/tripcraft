@@ -8,8 +8,9 @@ const { webSearch } = await import('../server/search.ts');
 const reply = (body: unknown, status = 200) => { const seen: { url: URL; init?: RequestInit }[] = []; mock.method(globalThis, 'fetch', async (u: string, init?: RequestInit) => { seen.push({ url: new URL(u), init }); return new Response(JSON.stringify(body), { status }); }); return seen; };
 
 test('查座標：字串轉數字、帶 User-Agent、同樣的查詢只問一次', async () => {
-  const seen = reply([{ name: '赤崁樓', display_name: '赤崁樓, 中西區, 臺南市', lat: '22.9974712', lon: '120.2025123', type: 'attraction', extratags: { opening_hours: '08:30-21:30' } }]);
-  assert.deepEqual(await searchPlace('赤崁樓 台南'), [{ name: '赤崁樓', address: '赤崁樓, 中西區, 臺南市', lat: 22.99747, lng: 120.20251, type: 'attraction', openingHours: '08:30-21:30' }]);
+  const seen = reply([{ name: '赤崁樓', display_name: '赤崁樓, 中西區, 臺南市', lat: '22.9974712', lon: '120.2025123', type: 'attraction', extratags: { opening_hours: 'Apr-Sep Mo-Su 08:30-21:30; Oct-Mar Tu-Su 08:30-17:30' } }]);
+  assert.deepEqual(await searchPlace('赤崁樓 台南'), [{ name: '赤崁樓', address: '赤崁樓, 中西區, 臺南市', lat: 22.99747, lng: 120.20251, type: 'attraction', openingHours: '10 月到 3 月 08:30–17:30；4 月到 9 月 08:30–21:30', closedDays: '10 月到 3 月 週一休' }]);
+  const [may] = await searchPlace('赤崁樓 台南', undefined, '2027-05-03'); assert.deepEqual([may.openingHours, may.closedDays], ['08:30–21:30（4 月到 9 月）', '無休'], '講了哪天去，就只說那一季的');
   await searchPlace('赤崁樓 台南 '); await searchPlace('赤崁樓 台南 營業時間'); assert.equal(seen.length, 1, '多打的「營業時間」不能送去查地點'); assert.match((seen[0].init!.headers as any)['user-agent'], /tripcraft/);
 });
 test('天氣：近的用預報，遠的用去年同期', async () => {

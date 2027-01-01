@@ -12,7 +12,7 @@ import { fit, word } from '../shared/fit.ts';
 import { aboutMoney, readScene } from '../shared/money-talk.ts';
 import { bare } from '../shared/brief.ts';
 import { bald, readOops } from '../shared/oops.ts';
-import { DAY, isObj, todayISO, type Day, type Trip } from '../shared/trip.ts';
+import { DAY, isObj, todayISO, validISO, type Day, type Trip } from '../shared/trip.ts';
 import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
 import { canSearch, config, hosted, isHome } from './config.ts';
@@ -161,8 +161,8 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   /** 查詢服務大家排同一條隊，一個人狂按，別人的行程就卡住 */
   const refuse = async (c: Context) => { const ok = await allowed(c); return !ok ? login(c) : often('look:' + tag(ok.me, c), 30, 60) ? c.json({ error: '查太快了，等一分鐘再來' }, 429) : null; };
   app.get('/api/places', async c => {
-    const no = await refuse(c); if (no) return no; const q = (c.req.query('q') ?? '').trim().slice(0, 80); if (!q) return c.json([]);
-    try { return c.json(await searchPlace(q, c.req.raw.signal)); } catch { return c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502); }
+    const no = await refuse(c); if (no) return no; const q = (c.req.query('q') ?? '').trim().slice(0, 80), on = c.req.query('on'); if (!q) return c.json([]);
+    try { return c.json(await searchPlace(q, c.req.raw.signal, validISO(on) ? on : undefined)); } catch { return c.json({ error: '地點查詢現在沒有回應，等一下再試' }, 502); }
   });
   app.get('/api/rate/:cur', async c => { const no = await refuse(c); if (no) return no; const cur = c.req.param('cur'); if (!/^[A-Z]{3}$/.test(cur)) return c.json({ error: '格式不對' }, 400); return c.json((await rateOf(cur)) ?? {}); });
   // 手動改過順序之後，把步行、開車時間換成真的
