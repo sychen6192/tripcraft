@@ -7,10 +7,13 @@ import type { Day, Trip } from './trip.ts';
 
 /** 地圖（OpenStreetMap）、觀光署的開放資料、網頁 */
 export type From = 'osm' | 'tour' | 'web';
+export type Wheel = 'yes' | 'limited' | 'no';
+export type Veg = 'yes' | 'only' | 'no';
 export interface Proof {
   from?: From; /** 哪天查的。只有這個，就是查過了、沒查到 */ on?: string;
   /** 那邊原本怎麼寫；沒有就是查到了這個地方，可是那邊沒寫幾點開。網頁的是它證實了哪一句，行程改了字就不算 */ hours?: string; /** 去哪裡看：地圖上的代號（way/123），或網址 */ ref?: string;
   /** 街、公園、海邊，本來就沒有幾點關 */ free?: true;
+  /** 輪椅進不進得去、有沒有素的。地圖上有寫、店家清單分得出來才有，拿來看他的條件有沒有照做（met.ts） */ wheel?: Wheel; veg?: Veg;
   /** 有人確認過：哪天確認的、要去的是哪一天（去兩次就有兩天，用逗號隔開）、那時候寫幾點開。換了一天、改了字就要再確認 */ me?: [on: string, day: string, said: string];
 }
 export type Proofs = Record<string, Proof>;
@@ -25,19 +28,19 @@ export function trimProof(x: unknown, here: ReadonlySet<string>): Proofs | undef
   if (!x || typeof x !== 'object' || Array.isArray(x)) return;
   const all = Object.entries(x as Obj).filter(([name, p]) => here.has(name) && p && typeof p === 'object').slice(0, MOST).flatMap(([name, p]: [string, Obj]): [string, Proof][] => {
     const on = iso(p.on), from = on && ['osm', 'tour', 'web'].includes(p.from) ? (p.from as From) : undefined, hours = from && text(p.hours), ref = from && text(p.ref, 300), me = Array.isArray(p.me) && iso(p.me[0]) && typeof p.me[1] === 'string' && typeof p.me[2] === 'string' && p.me[1].length <= 120 && p.me[2].length <= 400 ? (p.me.slice(0, 3) as Proof['me']) : undefined;
-    const o: Proof = { ...(from && { from }), ...(on && { on }), ...(hours && { hours }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
+    const o: Proof = { ...(from && { from }), ...(on && { on }), ...(hours && { hours }), ...(ref && /^(?:(?:node|way|relation)\/\d{1,15}|https?:\/\/\S+)$/.test(ref) && { ref }), ...(from && p.free === true && { free: true as const }), ...(['yes', 'limited', 'no'].includes(p.wheel) && { wheel: p.wheel as Wheel }), ...(['yes', 'only', 'no'].includes(p.veg) && { veg: p.veg as Veg }), ...(me && { me }) }; return Object.keys(o).length ? [[name, o]] : [];
   });
   return all.length ? Object.fromEntries(all) : undefined;
 }
-/** 併進去：查到的整組換新的，有人確認過的另外留著 */
+/** 併進去：查到的整組換新的。有人確認過的、輪椅進不進得去、有沒有素的另外留著：後來查的那邊沒寫，不是變了 */
 export function mergeProof(old: Proofs | undefined, patch: unknown): Proofs {
   const had = (k: string): Proof => (old && Object.hasOwn(old, k) ? old[k] : {});
-  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, ...src } = had(k); return [k, { ...(!('on' in p) && src), ...(me && { me }), ...p }]; })) };
+  return { ...old, ...Object.fromEntries(Object.entries((patch ?? {}) as Obj).filter(([, p]) => p && typeof p === 'object').map(([k, p]) => { const { me, wheel, veg, ...src } = had(k); return [k, { ...(!('on' in p) && src), ...(wheel && { wheel }), ...(veg && { veg }), ...(me && { me }), ...p }]; })) };
 }
 
 // —— 比 ——
 /** 只是經過、回去睡覺的地方沒有營業時間，跟 validate.js 的 PASSING 同一組 */
-const PASSING = /站$|車站|機場|航廈|碼頭|轉運|飯店|旅館|民宿|酒店|hotel|租車|取車|還車|退房|入住/i;
+export const PASSING = /站$|車站|機場|航廈|碼頭|轉運|飯店|旅館|民宿|酒店|hotel|租車|取車|還車|退房|入住/i;
 /** 沒有門的地方寫「全天開放」，不用查 */
 const OUTDOOR = /(?:[街路巷橋山峰湖溪潭灣島岬濱]|公園|廣場|[海河岸][邊灘岸堤]|沙灘|步道|綠道|瀑布|燈塔|觀景台)$/, ALL_DAY = /全天|全日|24\s*小時|二十四小時/;
 /** 寫了跟沒寫一樣 */

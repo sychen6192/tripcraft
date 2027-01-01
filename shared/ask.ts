@@ -116,6 +116,23 @@ const PACES: [string, RegExp][] = [
   ['緊湊', /緊湊(?:一?點)?|緊一點|充實|排好?排?滿|[塞排]?滿一點|塞滿|特種兵|多跑幾[個站]|跑好跑滿|越多越好/],
 ];
 
+/** 「一天兩三站就好」「每天最多 4 個景點」講的是步調，不是一天的旅程。兩個數字就是幾到幾 */
+const A = '(\\d{1,2}|[一二兩三四五六七八九十])', PER = re(`([一每])\\s*[天日]\\s*(?:大概|大約|差不多|最多|至多|頂多|至少|最少|不要?超過|只要?|就|想|排|安排|跑|走|逛|玩|去|看|吃|\\s)*${A}\\s*(?:(?:-|~|到|、|或)?\\s*${A})?\\s*[個處]?\\s*(?:景點|地方|行程|點(?!\\d|半|鐘|[就去出到])|站)`);
+/** 點名要去、要吃的：「一定要去林百貨」「想去迪士尼跟晴空塔」「想吃牛肉湯」。要像地名、菜名才算，「想去安靜一點的地方」不是；聽錯的話會一直說「還沒排進去」，所以寧可漏掉。跟聽得出來的排在一起講的也算：「駁二跟旗津」 */
+const GOTO = '(?:去|吃|喝|逛|看|爬|搭|坐|玩|拜|到){1,3}\\s*(?:過|一下|一趟)?\\s*(?=[\\p{L}\\d])([^,。;!?]{2,60})', WISH = re(`(?<![不沒別勿])(?:(?:一定|務必|必須|必|最|超|很|真的|特別)\\s*(?:要|想|得)?\\s*要?|[也還]?想要?|[也還]要)\\s*再?\\s*${GOTO}`, 'gu'), SHUN = re(`(?:不想|不要|別|不用|避開|跳過)\\s*(?:再)?\\s*${GOTO}`, 'gu'), AND = /、|跟|和(?!歌山|平|菓|服|牛(?:$|[燒壽丼蓋]))|還有|以及|與|及|加上|或者?|&|\+/;
+const NAMED = /(?:館|樓|堡|寺|廟|宮|城|塔|園|街|巷|市場|市集|夜市|山|湖|海|島|嶼|橋|村|谷|溪|瀑布|[步古大車]道|神社|大社|教堂|百貨|車站|港|灣|灘|岬|影城|迪士尼|閣|台|通|堀|101|院|莊|窯|洞|坑|田|林|墓|祠|農場|牧場|商圈|[湯粥麵飯冰餅粿捲鍋茶魚蝦燒丼鴨鵝串糕糖蟹蠔羹丸]|牛肉|豆花|布丁|壽司|牛排|小籠包|[肉菜]包|河粉|咖哩|披薩|生魚片|海鮮|冰淇淋|豆腐|滷味|鹽水雞|蚵仔煎|羊肉爐)$/, VAGUE = /好[吃玩看喝]|便宜|推薦|地方|景點|餐廳|東西|什麼|哪|多一?點|一點|休息|放鬆|飯店|民宿|自己|我們|大家|當地|在地|附近|人多/;
+const TAIL = /(?:看看?|吃|喝|玩|逛逛?|拍|走走|走一走|晃晃|打卡|泡|坐|搭|住|(?<!孟)買|騎|的(?![里士])|那(?=[種邊裡個間])|(?<![京成首故])都(?=[可要想行好])|[就也](?=[可要想行好])|再(?=[去來到])|但是?|可是|不過|因為|所以|一下|好了|嗎|吧|啦|喔|耶|時候?$|當[天晚]|附近|旁邊|[\d一二兩三四五六七八九十]+\s*[天日晚夜個次趟]).*$/u;
+/** 從「去⋯⋯」後面那一截挑出名字。where 是這趟要去的地方，不算點名 */
+function names(rest: string, where: string): string[] {
+  const all = rest.split(AND).map(x => { x = x.trim().replace(TAIL, '').trim(); const t = x.search(new RegExp(THEME.source)); return t > 1 && !NAMED.test(x) ? x.slice(0, t).trim() : x; }), ok = all.filter(x => x.length > 1 && x.length < 15 && x.replace(/[市縣府都島]$/, '') !== where && !re(`^${CITY}[市縣]?$`).test(x) && !VAGUE.test(x) && !!x.replace(THEME, '').trim());
+  return ok.some(x => NAMED.test(x) || known(x) === x || /^[A-Za-z][\w .&'’-]{2,}$/.test(x)) ? ok : [];
+}
+const wishes = (s: string, where = '') => uniq([...s.matchAll(WISH)].flatMap(m => names(m[1], where))).slice(0, 10), shuns = (s: string) => uniq([...s.matchAll(SHUN)].flatMap(m => names(m[1], '')));
+/** 「不想逛街」「不喜歡爬山」也不是愛的那幾種 */
+const DULL = re(`(?:不(?:太|是很|怎麼)?(?:想|要|用|喜歡|愛)|沒興趣|討厭|別|避開)\\s*(?:再|去|吃|逛|看|泡|玩|排|安排)*\\s*(?:${THEME.source}|夜市|樂園|博物館|美術館|寺廟|神社)`, 'gu');
+/** 後來說的算數：說要去就不用再避開，說不去就不算點名的 */
+const settled = <T extends Brief>(x: T, want: string[] = [], no: string[] = []): T => { if (x.care) { x.care = x.care.filter(c => !c.startsWith('不去') || !want.some(m => m.includes(c.slice(2)))); if (!x.care.length) delete x.care; } if (x.must) { x.must = x.must.filter(m => !no.some(n => n.includes(m))); if (!x.must.length) delete x.must; } return x; };
+
 /** 從一句話（或好幾句接起來）裡聽出已經講了什麼 */
 export function hear(text: string, today: string): Heard {
   // 貼上來的東西可能很長、中間一大段空白，不收短的話比對起來會卡住
@@ -183,6 +200,7 @@ export function hear(text: string, today: string): Heard {
   const c = b ? null : re(`預算([^,。]{1,8}?)(${cash})`, 'iu').exec(s); if (c) s = s.replace(c[0], `,${c[1]},`);
   if (b ?? c) h.budget = (b?.[1] ?? c![2]).replace(/\s+/g, ' ').trim(); else if (take(/省錢|省一點|小資|窮遊|便宜一?點|平價|背包客|預算(?:不多|有限|不高)/)) h.budget = '省一點'; else if (take(/不計預算|預算(?:不是問題|無上限|充足)|奢華|豪華|五星級?|住好一?點|吃好住好/)) h.budget = '吃好住好';
 
+  const spot = re(`${SPOT.source}\\s*$`), per = PER.exec(s), most = per ? num(per[3] ?? per[2]) : 0, /** 「台北一天走三個點」是去一天 */ one = per?.[1] === '一' && spot.test(s.slice(0, per.index)); take(PER);
   // 幾天。第三天、前兩天、三到四天都不是
   s = s.replace(re(`(?:第|前|後|每|提前)\\s*${N}\\s*(?:天|日|晚)|${N}\\s*(?:-|~|到|或|、)\\s*${N}\\s*(?:天|日)`, 'gu'), ' ');
   const nights = take(re(`${N}\\s*[天日]\\s*${N}\\s*[夜晚泊]`)), week = nights ? null : take(re(`(?<![下上這本第每])${N}\\s*個?${WK}(?![一二三四五六日天末年])`)); let long = nights ? num(nights[1]) : week ? num(week[1]) * 7 : 0;
@@ -194,7 +212,7 @@ export function hear(text: string, today: string): Heard {
   }
   // 「3/12 到 3/20 之間去三天」：那段是有空的日子，不是要去九天
   if (span && long && long < span) { if (h.start) h.when = `${md(h.start)} 之後`; delete h.start; span = 0; }
-  if (span || long) h.days = span || long; else if (take(/週末|周末/)) h.days = 2; if (!(h.days! > 0 && h.days! <= 40)) delete h.days;
+  if (span || long) h.days = span || long; else if (one) h.days = 1; else if (take(/週末|周末/)) h.days = 2; if (!(h.days! > 0 && h.days! <= 40)) delete h.days;
 
   // 幾個人、跟誰
   const who = new Set<string>(); let n: number | undefined;
@@ -206,21 +224,25 @@ export function hear(text: string, today: string): Heard {
   for (const [k, r] of KIN) if (r.test(s)) { who.add(k); s = s.replace(r, ' '); } else r.lastIndex = 0;
   if (n === undefined && who.has('另一半') && (who.size === 1 || (kids && who.size === 2))) n = 2 + (kids ? num(kids[1]) : 0); if (n! > 0 && n! < 100) h.people = n; if (who.size) h.who = h.people === 1 ? ['自己'] : WHO.filter(w => who.has(w));
 
-  const pace = PACES.find(p => p[1].test(s)); if (pace) h.pace = pace[0]; for (const p of PACES) s = s.replace(new RegExp(p[1], 'g'), ','); take(/步調/);
+  const pace = PACES.find(p => p[1].test(s)); if (most) h.pace = most > 4 ? '緊湊' : most > 3 ? '剛好' : '輕鬆'; else if (pace) h.pace = pace[0]; for (const p of PACES) s = s.replace(new RegExp(p[1], 'g'), ','); take(/步調/);
 
   // 從哪出發、怎麼移動
   const out = take(re(`從?\\s*(${CITY})[市縣]?\\s*出發`)) ?? take(re('從\\s*((?!早|下午|晚|今|明|後|週|周|這)[\\p{Script=Han}]{2,8}?)\\s*出發')) ?? take(re(`從\\s*(${CITY})[市縣]?(?=\\s*(?:搭|坐|開|騎|過|去|到|飛|自駕|出))`)); if (out) h.from = out[1]; take(/出發/);
   const rides: [string, RegExp][] = [['大眾運輸', /(?:不(?:會|想|要|用|必|能|需要?|打算)?|沒有?|免)(?:自己)?(?:開車|自駕|租車|車)|大眾(?:運輸|交通)工?具?|公車|捷運|地鐵|電車/], ['機車', /租(?:機車|摩托車)|騎(?:機車|摩托車|車)|機車/], ['租車', /租(?:一?台)?車(?:自駕)?/], ['包車', /包車|計程車|小黃/], ['開車', /(?:自己)?開車|自駕|自己開/]];
   for (const [k, r] of rides) if (!h.ride && take(r)) h.ride = k;
 
-  const care = uniq(whole.match(CARE) ?? []), like = LIKES.filter(([, r]) => r.test(whole)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' ');
+  // 「不想去夜市」是要避開，不是愛吃小吃
+  const shun = shuns(whole), glad = whole.replace(SHUN, ',').replace(DULL, ','), care = uniq([...(whole.match(CARE) ?? []), ...shun.map(x => `不去${x}`)]), like = LIKES.filter(([, r]) => r.test(glad)).map(x => x[0]); if (care.length) h.care = care; if (like.length) h.like = like; s = s.replace(CARE, ' ').replace(THEME, ' '); for (const x of shun) s = s.replace(x, ',');
 
   // 去哪：先看「去…玩」，再看每一句開頭那個詞；都不像地名，但還有認不得的字，就當他講過了
   const stop = '(?=$|[\\s,.。!?、()]|玩|旅|自由行|走[走春]|散[散步心]|放[鬆空]|逛|[度渡]假|騎|泡|賞|看|吃|喝|拍照|過[年夜節]|住|的|跟|和|之旅|行程|但|可是|不過|還沒|出差|開會|找|自駕|嗎|吧|呢|可以|好嗎|好不好|行嗎|安?排|規[劃畫]|大概|大約)', name = `((?!去|不(?!丹)|別|沒|你|您|能(?!登)|謝|行程|到|往|飛|遊|玩|走|逛|看|吃|住|哪|出|旅|度|個|一|我|想|要|幫|請|打算|準備|可|有[沒什人點]|麻煩|跟|帶|和|全|排|找|規|安排|第|大概|的|好|真|超)[\\p{Script=Han}A-Za-z][\\p{Script=Han}A-Za-z·・]{1,11}?)${stop}`;
   const place = [re(`(?:去|到|飛(?!機)|往|遊|玩|排|規[劃畫]|安排|逛)\\s*(?:一?[個趟]|一下)?[\\s,]*的?${name}`, 'gu'), re(`(?:^|[,。;!])[\\s,]*的?${name}`, 'gu')].flatMap(r => [...s.matchAll(r)].map(x => x[1])).find(x => x.replace(FILL, '') && !/機場|車站|飯店|民宿|公司|學校|哪|什麼/.test(x)), left = (x: string) => x.replace(FILL, '').replace(/[^\p{L}]/gu, '').length;
   // 還有別的字沒看懂（大阪三天、京都兩天），就不要只唸其中一個給他聽
   if (place) h.where = left(s.replace(place, ',')) < 2 ? place : ''; else if (left(s) > 1) h.where = '';
-  if (h.where === '') h.where = known(s) ?? ''; else if (ANY.test(whole)) h.where ??= ''; return h;
+  if (h.where === '') h.where = known(s) ?? ''; else if (ANY.test(whole)) h.where ??= '';
+  // 「嘉義兩天，想去阿里山看日出」講了兩個地方，點名的那個不是這趟的名字。兩個都是點名的（想去大阪跟京都）就分不出來，再問他
+  const named = wishes(whole, h.where), rest = h.where === '' ? spotsIn(whole).filter(x => !named.some(n => n.includes(x))) : []; if (rest.length === 1) h.where = rest[0];
+  const must = named.filter(x => x !== h.where && (h.where || !spotsIn(x).includes(x))); if (must.length) h.must = must; return h;
 }
 
 // —— 問 ——
@@ -255,18 +277,26 @@ export const says = (h: Heard, day: string) => [h.where === undefined && '地點
 export function settle(h: Heard, today: string): Op[] { const { where, start, when, guess, ...b } = h; return [...(where ? [{ set: 'title', value: titled(where, h.days) }] : []), { set: 'brief', value: { ...b, ...(!start && { guess: true, ...(when && { when }) }) } }, { set: 'startDate', value: start ?? propose(h, today) }]; }
 /** 後來說的蓋過前面說的 */
 export function merge(a: Heard, b: Heard): Heard {
-  const x: Heard = { ...a, ...b }, both = (k: 'like' | 'care') => { if (a[k] && b[k]) x[k] = uniq([...a[k], ...b[k]]); }; both('like'); both('care');
-  if (!b.where && a.where) x.where = a.where; if (b.start) delete x.when; else if (b.when) delete x.start; return x;
+  const x: Heard = { ...a, ...b }, both = (k: 'like' | 'care' | 'must') => { if (a[k] && b[k]) x[k] = uniq([...a[k], ...b[k]]); }; both('like'); both('care'); both('must');
+  if (!b.where && a.where) x.where = a.where; if (b.start) delete x.when; else if (b.when) delete x.start; return settled(x, b.must, b.care);
 }
 
 /** 只動到某一天、某一站、某一餐的話，不是整趟的條件變了 */
 const PART = new RegExp(`第\\s*${N}\\s*[天站晚]|day\\s*\\d|[這那哪][天站晚家間]|當天|早上|上午|中午|下午|傍晚|晚上|[早午晚]餐|「|針對`, 'iu');
+/** 這一句是不是說 m 不去了：「林百貨不去了」「把林百貨拿掉」「不要去林百貨」。「林百貨不要排太早」不是 */
+const gone = (c: string, m: string) => { const i = c.indexOf(m), a = c.slice(0, i), z = c.slice(i + m.length); return i >= 0 && (/拿掉|刪|取消|跳過|換掉/.test(a + z) || /(?:不想?|不要|不用|別|避開)\s*再?\s*(?:去|吃|喝|逛|看|玩|排|安排)*\s*$/.test(a) || /^\s*[就也都先]?\s*(?:不|不想|不要|不用)(?:去|吃|喝|逛|看|玩|排)?\s*(?:了|吧|啦|好了)*\s*$/.test(z)); };
 const MORE = re(`([多加增少減])\\s*[了帶]?\\s*${N}\\s*[個位]\\s*人?`), CHANGE = /整趟|全程|全部|總共|一共|人數|現在|後來|最後|決定|還是|剩下?|只有|[改換變]\s*[成為]?/g;
+const TUNE = '整趟照這樣調一下', /** 從面板改的條件有哪些：天數、出發日另外算 */ only = ({ days, guess, when, fine, ...b }: Brief): Brief => b;
+/** 在面板上把條件從 was 改成 now，替他說的那一句。沒改就是空的。剩下的條件每一輪都會給模型看，只講改了什麼 */
+export function retune(was: Brief, now: Brief): string { const had = facts(only(was)), add = facts(only(now)).filter(x => !had.includes(x)); return add.length ? `條件改成${/^[\dA-Z]/i.test(add[0]) ? ' ' : ''}${add.join('，')}，${TUNE}` : facts(only(now)).length === had.length ? '' : `條件改過了，${TUNE}`; }
+/** 這一句是不是在講整趟的條件：「有人吃素」「改成四個人」，或從面板改的 */
+export const aboutTerms = (text: string, today: string) => text.includes(TUNE) || !!amend({}, text, today);
 /** 排好之後又說「改成四個人」「有人吃素」：條件跟著更新，不然過幾輪模型就忘了。沒變就回 null。一句一句看，整句都在講條件才算：「晚餐改成吃素的」「訂四個人的位子」不是整趟都變了，記錯比漏記麻煩 */
 export function amend(b: Brief, text: string, today: string): Brief | null {
   if ((asking(text) && !/[改換變]成|改為/.test(text)) || long(text)) return null; const x: Brief = { ...b };
   for (const c of text.split(/[,，。;；!！\n]/)) {
-    if (PART.test(c)) continue; const more = MORE.exec(c), { where, people, who, pace, from, ride, care } = hear(c.replace(MORE, ' ').replace(CHANGE, ' '), today); if (where !== undefined) continue;
+    if (x.must) { x.must = x.must.filter(m => !gone(c, m)); if (!x.must.length) delete x.must; } if (PART.test(c)) continue; const want = wishes(c); if (want.length) { x.must = uniq([...(x.must ?? []), ...want]); settled(x, want); continue; } const more = MORE.exec(c), { where, people, who, pace, from, ride, care, like, budget } = hear(c.replace(MORE, ' ').replace(CHANGE, ' '), today), all = /預算|整趟|全程/.test(c);
+    if (budget && all) { x.budget = budget; continue; } if (like && /多/.test(c)) { x.like = uniq([...(x.like ?? []), ...like]); continue; } if (care?.length && care.every(y => y.startsWith('不去'))) { x.care = uniq([...(x.care ?? []), ...care]); continue; } if (where !== undefined) continue;
     if (pace) x.pace = pace; if (from) x.from = from; if (ride) x.ride = ride; if (care) { x.care = uniq([...(x.care ?? []), ...care]); continue; } // 「有一個人吃素」不是只有一個人去
     // 「我朋友說台南好玩」不是朋友要去。「爸媽也要去」是多了誰，「改成跟朋友去」是換人，「小孩不去了」是少了誰
     if (who?.includes('自己')) { if (/[改換變剩只就]|自己/.test(c)) Object.assign(x, { who, people: 1 }); continue; }

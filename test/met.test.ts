@@ -1,0 +1,110 @@
+// 他講的條件有沒有照做：程式數得出來的才講，講的時候把數到什麼寫出來；看不出來的說看不出來。說錯一次就沒人信了，所以這裡對的是一句一句的話。
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { aboutTerms, amend, retune } from '../shared/ask.ts';
+import { bare, CARE, facts, KID, LATE, LIKE, PACE, RIDE, RIDE_MAX, terms, trimBrief, WALK, type Brief } from '../shared/brief.ts';
+import { met, spoken, sumOf, unmet } from '../shared/met.ts';
+import { buildTurn, turnFix } from '../shared/prompt.ts';
+import { finish, type Left } from '../shared/text-turn.ts';
+import { applyOp, asTrip, tidy, Turn, type Trip } from '../shared/trip.ts';
+import { sample } from './mock-llm.ts';
+
+const on = (brief: Brief, t: object = sample()) => ({ ...tidy(structuredClone(t) as Trip), brief }) as Trip;
+/** 每個條件一行：做到的寫「好」，沒做到的寫「沒」，說不準的寫「看」 */
+const said = (t: Trip) => Object.fromEntries(met(t).terms.map(m => [m.ask, [...(m.good ? [`好 ${m.good}`] : []), ...spoken(m.lines.filter(l => l.miss)).map(s => `沒 ${s}`), ...spoken(m.lines.filter(l => !l.miss)).map(s => `看 ${s}`)].join('｜')]));
+const stop = (name: string, time = '10:00–11:00', o: object = {}) => ({ name, time, lat: 23, lng: 120.2, period: 'morning', review: '', ...o }), trip = (...days: object[]): Trip => ({ title: '測試', destination: '台南', startDate: '2027-03-12', days: days.map(d => ({ slots: [], ...d })) }) as unknown as Trip;
+const at = (mode: string, duration: string) => ({ transport: { from: '前一站', mode, duration } });
+
+test('範例的台南：每個條件講數到什麼，沒做到的寫第幾天、哪一站', () => {
+  assert.deepEqual(said(on({ pace: '輕鬆', who: ['小孩', '長輩'], care: ['吃素', '膝蓋不好', '不吃牛', '花生過敏'], like: ['泡湯', '小吃美食'], ride: '大眾運輸', from: '台北', budget: '一個人一萬', must: ['林百貨', '奇美博物館'] })), {
+    '步調輕鬆（一天 2、3 站）': '好 每天 3 站', 要有林百貨: '好 第 1 天', 要有奇美博物館: '沒 還沒排進去',
+    帶小孩: '沒 第 1 天「大東夜市」一待就是 2 小時｜沒 第 2 天「花園夜市」一待就是 2 小時 30 分｜沒 第 3 天「臺南國家美術館（原南美館 2 館）」一待就是 2 小時',
+    '帶長輩、膝蓋不好': '沒 第 3 天走到「神農街」要 20 分鐘｜沒 第 3 天走到「藍晒圖文創園區」要 20 分鐘',
+    吃素: '沒 第 2 天早餐「金土產牛肉湯」寫的都是葷的｜沒 第 3 天早餐「阿堂鹹粥」寫的都是葷的｜沒 第 3 天午餐「葉家小卷米粉」寫的都是葷的｜看 第 1 天午餐「富盛號碗粿」、第 1 天點心「莉莉水果店」、第 2 天午餐「周氏蝦捲總店」，沒寫有沒有素的，先問',
+    不吃牛: '沒 第 2 天早餐「金土產牛肉湯」有牛肉：牛肉湯（小）', 花生過敏: '看 寫出來的菜裡沒有花生，點餐前還是要問店家', 想多排泡湯: '沒 沒看到有排', 想多排小吃美食: '好 第 1 天「大東夜市」、第 2 天「花園夜市」',
+    不開車: '好 沒有要自己開車的，有 4 段坐計程車', 從台北出發: '好 去程、回程都寫了', 預算一個人一萬: '好 行程估 NT$8,000–9,000／人',
+  });
+  assert.deepEqual(said(on({ pace: '緊湊', ride: '開車', from: '高雄', budget: '5000', people: 2, care: ['不去夜市', '暈車', '懼高'] })), {
+    '步調緊湊（一天 5、6 站）': '沒 第 2 天只排了 3 站', 不去夜市: '沒 第 1 天排了「大東夜市」｜沒 第 2 天排了「花園夜市」', 暈車: '好 最久的一段坐 30 分鐘', 懼高: '好 沒有要上高處的', 開車: '沒 沒有一段車程是開車', 從高雄出發: '沒 還沒寫怎麼去、怎麼回', '預算 5000': '沒 行程估 NT$8,000–9,000／人，超過了',
+  });
+});
+test('範例的沖繩：好幾天都一樣的合成一句，像而已的請他看一下', () => {
+  const t = said(on({ pace: '輕鬆', who: ['長輩'], care: ['暈車', '不吃豬'], must: ['水族館', '古宇利島', '首里城'], ride: '租車', budget: '2 萬', people: 2 }, sample('okinawa-4d3n')));
+  assert.equal(t['步調輕鬆（一天 2、3 站）'], '沒 第 3 天排了 4 站｜沒 第 4 天早上 08:15 就開始了'); assert.equal(t['要有水族館'], '好 第 2 天'); assert.equal(t['要有古宇利島'], '看 第 2 天有「古宇利大橋」，看看是不是這個'); assert.equal(t['要有首里城'], '好 第 4 天');
+  assert.equal(t['暈車'], '沒 第 2 天到「沖繩美麗海水族館」要坐 2 小時 30 分的車｜沒 第 2 天回住的地方要坐 1 小時 10 分的車'); assert.match(t['不吃豬'], /^好 其他的菜都可以｜看 第 1 天晚餐「.+」別點豚骨拉麵/); assert.equal(t['租車'], '好 10 段車程裡 8 段是租車'); assert.equal(t['預算 2 萬'], '看 行程估 NT$18,000–24,000／人，看你說的是一個人還是全部');
+  const four = [stop('甲', '10:00–11:00'), stop('乙', '12:00–13:00'), stop('丙', '14:00–15:00'), stop('丁', '16:00–17:00')]; assert.deepEqual(unmet(on({ pace: '輕鬆' }, trip({ slots: four }, { slots: four.slice(0, 3) }, { slots: four }))), ['步調輕鬆（一天 2、3 站）：第 1、3 天排了 4 站']);
+});
+test('分寸跟寫給模型看的一樣：講了幾分鐘、幾站，就照那個數字量', () => {
+  const told = terms({ who: ['小孩', '長輩'], care: ['膝蓋不好', '暈車'], pace: '輕鬆' }).join('\n'); assert.match(told, /一站不要超過一個半小時/); assert.equal(KID, 90); assert.match(told, new RegExp(`一段路走 ${WALK} 分鐘以內`)); assert.match(told, new RegExp(`一段車不要超過 ${RIDE_MAX / 60} 小時`)); assert.match(told, new RegExp(`晚上 ${LATE - 12} 點前結束`)); for (const [say, model, lo, hi] of Object.values(PACE)) { assert.match(say, new RegExp(`${lo}、${hi} 站`)); assert.match(model, new RegExp(`一天 ${lo} 到 ${hi} 個點`)); }
+  const miss = (b: Brief, d: object) => unmet(on(b, trip(d))).length, end = (x: string) => ({ slots: [stop('甲', `19:00–${x}`)] });
+  for (const [m, n] of [[15, 0], [16, 1]] as const) assert.equal(miss({ care: ['膝蓋不好'] }, { slots: [stop('甲'), stop('乙', '12:00–13:00', at('步行', `約 ${m} 分鐘`))] }), n, `走 ${m} 分`); for (const [m, n] of [[60, 0], [61, 1]] as const) assert.equal(miss({ care: ['暈車'] }, { slots: [stop('甲', '10:00–11:00', at('公車', `約 ${m} 分鐘`))] }), n, `坐 ${m} 分`);
+  for (const [x, n] of [['20:30', 0], ['20:31', 1]] as const) assert.equal(miss({ who: ['小孩'] }, end(x)), n, x); assert.equal(miss({ who: ['長輩'] }, { slots: [stop('甲', '20:00–21:00')] }), 0); assert.equal(miss({ who: ['長輩'] }, { slots: [stop('甲', '20:00–21:05')] }), 1);
+});
+test('不亂說：看不出來的不說做到了，也不說沒做到', () => {
+  const ask = (b: Brief, t: Trip) => said(on(b, t));
+  // 走多久、幾點、菜色沒寫，就說沒寫
+  assert.equal(ask({ care: ['膝蓋不好'] }, trip({ slots: [stop('甲'), stop('乙', '12:00–13:00', at('步行', ''))] })).膝蓋不好, '看 有 1 段沒寫要走多久'); assert.equal(ask({ who: ['小孩'] }, trip({ slots: [stop('甲', ''), stop('乙', '')] })).帶小孩, '看 行程沒寫幾點，看不出來'); assert.equal(ask({ care: ['吃素'] }, trip({ slots: [stop('甲')] })).吃素, '看 行程還沒寫吃什麼');
+  // 名字、菜名長得像的不算
+  const eat = (place: string, dishes: string[] = [], note = '') => trip({ slots: [stop('甲')], dining: [{ meal: '午餐', place, time: '12:00–13:00', note, dishes: dishes.map(name => ({ name, price: '' })) }] }), veg = (...a: Parameters<typeof eat>) => ask({ care: ['吃素'] }, eat(...a)).吃素, no = (care: string, ...a: Parameters<typeof eat>) => ask({ care: [care] }, eat(...a))[care];
+  assert.match(veg('素樸小館'), /沒寫有沒有素的/); assert.match(veg('元素餐廳', ['牛排']), /寫的都是葷的/); assert.equal(veg('清心素食'), '好 1 餐都寫得出素的'); assert.equal(veg('春水堂', ['素麵線']), '好 1 餐都寫得出素的'); assert.match(veg('阿霞飯店', ['紅蟳米糕', '炒青菜']), /沒寫有沒有素的/);
+  assert.equal(no('不吃牛', '鮮奶冰店', ['牛奶冰', '牛軋糖']), '好 寫出來的菜裡沒有牛肉'); assert.match(no('不吃牛', '老店', ['牛肉麵']), /^沒 第 1 天午餐「老店」有牛肉：牛肉麵/); assert.match(no('不吃牛', '老店', ['牛肉麵', '陽春麵']), /別點牛肉麵/); assert.equal(no('不吃牛', '老店', ['牛肉麵'], '不吃牛可換雞肉'), '好 寫出來的菜裡沒有牛肉'); assert.match(no('蝦蟹過敏', '老店', ['鮮蝦餛飩', '乾麵']), /^沒 第 1 天午餐「老店」有蝦蟹：鮮蝦餛飩｜看 點餐前還是要問店家/);
+  // 會過敏的永遠不說「都可以」
+  for (const c of ['花生過敏', '堅果過敏', '牛奶過敏', '蛋過敏', '麩質過敏', '蝦蟹過敏', '海鮮過敏']) { const s = ask({ care: [c] }, sample() as Trip)[c]; assert.match(s, /點餐前還是要問店家/, c); assert.doesNotMatch(s, /^好/, c); }
+  // 過站不算一站；樂園待一整天、早起看日出是本來就這樣
+  assert.equal(ask({ pace: '輕鬆' }, trip({ slots: [stop('高鐵台南站', '09:00–09:10'), stop('甲'), stop('乙', '12:00–13:00'), stop('丙', '14:00–15:00')] }))['步調輕鬆（一天 2、3 站）'], '好 3 站'); assert.match(ask({ who: ['小孩'] }, trip({ slots: [stop('義大遊樂世界', '10:00–17:00')] })).帶小孩, /^好/); assert.match(ask({ pace: '輕鬆' }, trip({ slots: [stop('阿里山看日出', '05:30–07:00'), stop('乙')] }))['步調輕鬆（一天 2、3 站）'], /^好/);
+  // 地名的一部分不算：碼頭、海鮮街不是海邊
+  assert.equal(ask({ like: ['海邊'] }, trip({ slots: [stop('海鮮街')] }))['想多排海邊'], '沒 沒看到有排'); assert.match(ask({ like: ['海邊'] }, trip({ slots: [stop('漁光島沙灘')] }))['想多排海邊'], /^好/);
+  // 程式沒有辦法數的，老實說
+  assert.deepEqual(met(on({ care: ['怕冷', '怕熱'], budget: '省一點', like: ['拍照'] })).blind, ['怕冷', '怕熱', '拍照', '預算省一點']); assert.deepEqual(met(on({ budget: '一般' })), { terms: [], blind: [] });
+  // 沒講條件、還沒排、別人看的那份，什麼都沒有
+  const none = { terms: [], blind: [] }; assert.deepEqual(met(null), none); assert.deepEqual(met(sample() as Trip), none); assert.deepEqual(met({ days: [], brief: { pace: '輕鬆' } } as unknown as Trip), none); assert.deepEqual(met(bare(on({ pace: '輕鬆', care: ['吃素'] }))), none);
+});
+test('輪椅、素食看地圖上怎麼寫；沒寫、沒查過的都說不知道，請他先問', () => {
+  const t = trip({ slots: [stop('甲館'), stop('乙寺', '12:00–13:00'), stop('丙塔', '14:00–15:00'), stop('丁園', '16:00–17:00')], dining: [{ meal: '午餐', place: '老店', dishes: [{ name: '牛肉麵', price: '' }] }, { meal: '晚餐', place: '小館', dishes: [] }] }), proof = { 甲館: { wheel: 'yes' }, 乙寺: { wheel: 'limited' }, 丙塔: { wheel: 'no' }, 老店: { veg: 'yes' }, 小館: { veg: 'no' } };
+  const x = said({ ...on({ care: ['輪椅', '吃素'] }, t), proof } as Trip); assert.equal(x.輪椅, '沒 第 1 天「丙塔」地圖上寫輪椅進不去｜看 第 1 天「乙寺」地圖上寫輪椅只進得去一部分｜看 「丁園」，不知道輪椅進不進得去，去之前先問'); assert.equal(x.吃素, '沒 第 1 天晚餐「小館」地圖上寫沒有素的'); assert.match(said(on({ care: ['輪椅'] }, t)).輪椅, /^看 「甲館」「乙寺」「丙塔」，還有 1 處/);
+});
+test('點名的：名字多寫、少寫地名都算，吃的看菜名，只在說明裡提到的請他看', () => {
+  const t = trip({ slots: [stop('東京迪士尼樂園'), stop('臺南市美術館 2 館', '12:00–13:00', { review: '旁邊就是林百貨' })], dining: [{ meal: '午餐', place: '老店', dishes: [{ name: '台南牛肉湯', price: '' }] }] }), x = said(on({ must: ['迪士尼', '台南牛肉湯', '牛肉湯', '林百貨', '奇美博物館', '台南市美術館'] }, t));
+  assert.deepEqual(x, { 要有迪士尼: '好 第 1 天', 要有台南牛肉湯: '好 第 1 天', 要有牛肉湯: '好 第 1 天', 要有林百貨: '看 第 1 天有提到，沒有單獨排一站', 要有奇美博物館: '沒 還沒排進去', 要有台南市美術館: '好 第 1 天' });
+});
+test('「一個人五千」「2 萬 5」是多少；不是台幣、看不出來就不算', () => {
+  for (const [s, want] of [['一個人五千', { most: 5000, each: true }], ['一人一萬二', { most: 12_000, each: true }], ['2 萬', { most: 20_000 }], ['2萬5', { most: 25_000 }], ['30,000 以內', { most: 30_000 }], ['一萬五千', { most: 15_000 }], ['兩個人三萬', { most: 30_000, each: false }], ['全部 1.5 萬', { most: 15_000, each: false }], ['每個人 3k', { most: 3000, each: true }], ['5 萬日圓', null], ['不多', null], ['', null]] as const) assert.deepEqual(sumOf(s), want, s);
+  const ask = (budget: string, people?: number, total = 'NT$8,000–9,000／人') => { const t = on({ budget, people }); return Object.values(said({ ...t, budget: { ...(t as any).budget, total } } as Trip))[0]; };
+  assert.match(ask('一個人八千五'), /抓緊一點才夠/); assert.match(ask('兩個人兩萬', 2), /^好/); assert.match(ask('兩個人一萬', 2), /超過了/); assert.match(ask('兩萬'), /看你說的是一個人還是全部/); assert.match(ask('一個人一萬', undefined, '約 NT$18,000'), /一個寫每人、一個寫全部/); assert.match(ask('兩萬', 2, '約 NT$30,000'), /看你說的是一個人還是全部/); assert.match(ask('一個人一萬', 2, '約 NT$18,000'), /^好/); assert.equal(ask('一萬', 2, '¥80,000／人'), '看 行程沒寫總共要多少');
+});
+test('他說這樣就好的不再提，也會跟模型講；沒有別的才寫「你說這樣就好」', () => {
+  const b: Brief = { who: ['小孩'], care: ['膝蓋不好'] }, t = on(b), two = met(t).terms.find(m => m.ask === '膝蓋不好')!.lines.map(l => l.say); assert.equal(two.length, 2);
+  const one = on({ ...b, fine: [two[0]] }); assert.deepEqual(unmet(one).filter(s => s.startsWith('膝蓋')), ['膝蓋不好：第 3 天走到「藍晒圖文創園區」要 20 分鐘']); assert.equal(said(on({ ...b, fine: two })).膝蓋不好, '好 你說這樣就好'); assert.match(terms({ ...b, fine: two }).join('\n'), /他看過、說這樣就好的，不用改：走到「神農街」要 20 分鐘；走到「藍晒圖文創園區」要 20 分鐘$/);
+  assert.deepEqual(trimBrief({ fine: ['甲', 3, '', '甲', 'x'.repeat(200)] }), { fine: ['甲'] }); assert.equal(trimBrief({ fine: Array.from({ length: 200 }, (_, i) => `第 ${i} 句`) })!.fine!.length, 60); assert.deepEqual(facts({ fine: ['甲'] }), []);
+});
+test('AI 排完自己再看一次：第一次排、改條件、拿檢查的結果來改，都照條件全部看；平常改一小段只看這次才弄出來的', () => {
+  const brief: Brief = { pace: '輕鬆', who: ['長輩'], care: ['吃素'], must: ['奇美博物館'], from: '高雄' }, t = on(brief), turn = (text: string, start: Trip | null = t) => { const x = new Turn(start, '2027-01-02'); x.hear([], text, aboutTerms(text, '2027-01-02')); return x; };
+  const fresh = new Turn({ days: [], brief } as unknown as Trip, '2027-01-02'); t.days.forEach(({ date, ...d }, i) => fresh.apply({ set: 'day', n: i + 1, value: d })); assert.deepEqual(fresh.wishes().map(s => s.split('：')[0]), ['要有奇美博物館', '帶長輩', '吃素'], '還沒寫交通票券，先不說沒寫怎麼去'); fresh.apply({ set: 'transport', value: { candidates: [{ label: '高鐵 台北→台南', date: '2027-03-12' }] } }); assert.ok(fresh.wishes().some(s => s.startsWith('從高雄出發')));
+  assert.deepEqual(fresh.wishes(3), ['帶長輩：第 3 天走到「神農街」要 20 分鐘；第 3 天走到「藍晒圖文創園區」要 20 分鐘', '吃素：第 3 天早餐「阿堂鹹粥」寫的都是葷的；第 3 天午餐「葉家小卷米粉」寫的都是葷的']);
+  // 平常改：本來就沒做到的不提；這次才弄出來的才提，他自己要多排幾站不用管
+  const a = turn('第二天換成去海邊'); assert.equal(a.strict, false); assert.deepEqual(a.wishes(), []); a.apply({ set: 'day', n: 2, value: { slots: [stop('甲', '10:00–11:00'), stop('乙', '11:40–12:00', at('步行', '約 40 分鐘')), stop('丙', '13:00–14:00'), stop('丁', '15:00–16:00')], dining: [{ meal: '午餐', place: '老店', dishes: [{ name: '烤雞', price: '' }] }] } as any }); assert.deepEqual(a.wishes(), ['帶長輩：第 2 天走到「乙」要 40 分鐘', '吃素：第 2 天午餐「老店」寫的都是葷的']);
+  for (const s of ['改成四個人', '有人不吃牛', '整趟輕鬆一點', retune(brief, { ...brief, pace: '剛好' }), `這幾項沒照我說的條件做，幫我改好：\n- ${unmet(t)[0]}`]) assert.equal(turn(s).strict, true, s); for (const s of ['第三天晚餐換一家', '台南還有什麼好吃的', '把林百貨拿掉']) assert.equal(turn(s).strict, false, s);
+});
+test('收尾：條件只提一次，還有天數沒寫的時候先不提；跟衝突一起講；改不了就算了', async () => {
+  const brief: Brief = { care: ['膝蓋不好'], pace: '輕鬆' }, full = on(brief), run = async (days: number, answer: (left: Left, turn: Turn) => void = () => {}) => { const turn = new Turn({ ...full, days: [], goal: 3 }, '2027-01-02'), asked: Left[] = [], status: string[] = []; turn.hear([], '台南三天'); full.days.slice(0, days).forEach(({ date, ...d }, i) => turn.apply({ set: 'day', n: i + 1, value: d })); await finish(turn, '台南三天', () => '排好了。', async (left, s) => { if (left !== 'nudge') { asked.push(left); answer(left, turn); } status.push(s); return true; }); return { asked, status }; };
+  const a = await run(3); assert.deepEqual(a.asked.map(l => l.wish), [['膝蓋不好：第 3 天走到「神農街」要 20 分鐘；第 3 天走到「藍晒圖文創園區」要 20 分鐘']]); assert.deepEqual(a.status, ['有 1 項條件沒照做，正在改']);
+  const b = await run(2, (_, turn) => { const { date, ...d } = full.days[2]; if (turn.trip!.days.length < 3) turn.apply({ set: 'day', n: 3, value: d }); }); assert.deepEqual(b.asked.map(l => [l.missing.length, l.wish.length]), [[1, 0], [0, 1]]); assert.deepEqual(b.status, ['還有幾天沒寫，接著寫', '有 1 項條件沒照做，正在改']);
+  const fix = turnFix(a.asked[0], 'tools'); assert.match(fix, /^這不是使用者說的，是自動檢核。他講過的條件，這幾項沒照做：\n- 膝蓋不好：/); assert.match(fix, /用最小的改動改到符合/); assert.doesNotMatch(fix, /行程還有這些問題/); assert.match(turnFix({ missing: [], errors: ['甲'], wish: ['乙'] }, 'text'), /行程還有這些問題：\n- 甲\n他講過的條件，這幾項沒照做：\n- 乙\n請輸出需要的/);
+});
+test('每一輪都跟模型說哪幾項還沒照做：平常不叫他動，要改條件的那一輪才叫他改', () => {
+  const t = on({ care: ['膝蓋不好'] }), o = { today: '2027-01-02', web: false, trip: t, errors: [], warnings: [], text: '第二天鬆一點', mode: 'text' as const, wish: unmet(t) }; assert.match(buildTurn(o), /程式數過，這幾項還沒照做。他沒提就先不用動；他問有沒有照做，照這裡的說：\n- 膝蓋不好：第 3 天/); assert.match(buildTurn({ ...o, now: true }), /這次一起改好，用最小的改動：\n- 膝蓋不好/); assert.doesNotMatch(buildTurn({ ...o, wish: [] }), /程式數過/);
+});
+test('在面板上改條件，替他說的那一句只講改了什麼；那一句自己不會再改到條件', () => {
+  const was: Brief = { people: 2, who: ['另一半'], pace: '輕鬆', care: ['吃素'] }; assert.equal(retune(was, was), ''); assert.equal(retune(was, { ...was, fine: ['甲'], days: 3 }), ''); assert.equal(retune(was, { ...was, pace: '緊湊' }), '條件改成步調緊湊，整趟照這樣調一下'); assert.equal(retune(was, { ...was, people: 4, must: ['林百貨'] }), '條件改成 4 個人，要有林百貨，整趟照這樣調一下'); assert.equal(retune(was, { ...was, care: undefined }), '條件改過了，整趟照這樣調一下'); assert.equal(aboutTerms(retune(was, { ...was, care: undefined }), '2027-01-02'), true);
+  // 每一種條件都要：說得出來、檢查得到或老實說看不出來
+  for (const b of [...Object.keys(PACE).map(pace => ({ pace })), ...RIDE.map(ride => ({ ride })), ...LIKE.map(x => ({ like: [x] })), ...['吃素', '膝蓋不好', '推車', '暈車', '暈船', '懼高', '懷孕'].map(x => ({ care: [x] }))] as Brief[]) { const m = met(on(b)); assert.ok(m.terms.length + m.blind.length > 0, JSON.stringify(b)); } assert.equal(Object.keys(CARE).length, 7);
+});
+test('缺東缺西、字很長、四十天，都算得完、不會壞；條件再多也很快', () => {
+  const b: Brief = { pace: '輕鬆', who: ['小孩', '長輩'], care: ['吃素', '膝蓋不好', '推車', '暈車', '暈船', '懼高', '不吃牛', '花生過敏', '懷孕', '不去夜市'], like: LIKE.slice(0, 10), ride: '大眾運輸', from: '台北', budget: '一個人一萬', must: ['林百貨', '牛肉湯', '奇美博物館', '夜市', '花園夜市', '古堡', '老街', '美術館', '安平', '海邊'], people: 3 };
+  // 亂數拿掉欄位、換成奇怪的字，讀進來之後再看
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, odd = [null, '', 0, [], {}, '（', '12:00', '約 分鐘', '—'.repeat(50), true]; const hurt = (x: any): any => (Array.isArray(x) ? x.filter(() => rnd() > 0.05).map(hurt) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).flatMap(([k, v]) => (rnd() < 0.06 ? [] : [[k, rnd() < 0.08 ? odd[Math.floor(rnd() * odd.length)] : hurt(v)]]))) : x);
+  for (let i = 0; i < 150; i++) { const t = asTrip({ ...hurt(sample(i % 2 ? 'okinawa-4d3n' : 'tainan-3d2n')), brief: b }); if (!t) continue; for (const m of met(t).terms) for (const s of [m.ask, m.good, ...m.lines.map(l => l.say)]) assert.doesNotMatch(s, /undefined|null|NaN|\[object/, `${i}：${s}`); }
+  const day = sample().days[1], big = on(b, { ...sample(), days: Array.from({ length: 40 }, () => ({ ...day, slots: Array.from({ length: 25 }, (_, i) => ({ ...day.slots[i % 3], name: `${day.slots[i % 3].name}${i}`, review: '走一段上坡'.repeat(40) })) })) }); const s = performance.now(); met(big); const first = performance.now() - s; assert.ok(first < 400, `${Math.round(first)} ms`);
+  const long = on({ must: ['甲'.repeat(24)], care: ['不去' + '乙'.repeat(20), '不吃' + '牛'.repeat(20)], budget: '一'.repeat(24), from: '台'.repeat(24) }, { ...sample(), budget: { total: '1'.repeat(200) } }), z = performance.now(); met(long); assert.ok(performance.now() - z < 100);
+});
+test('條件跟著行程走：同一個修改兩邊算出來一樣，改條件不會動到行程', () => { const t = sample() as Trip, op = { set: 'brief', value: { care: ['吃素'], must: ['林百貨'], fine: ['甲'] } } as const, a = applyOp(t, op)!.trip, b = applyOp(t, op)!.trip; assert.deepEqual(a, b); assert.deepEqual(bare(a), bare(tidy(structuredClone(t)))); assert.equal(amend(a.brief!, '我們家都不吃牛', '2027-01-02')!.care!.join(), '吃素,不吃牛'); });

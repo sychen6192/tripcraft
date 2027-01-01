@@ -7,7 +7,7 @@ import type { Trip } from '../shared/trip.ts';
 import { fileName } from './export.ts';
 import { Going } from './Going.tsx';
 import { MapSheet } from './MapSheet.tsx';
-import { verdict } from './Check.tsx';
+import { gravest, verdict } from './Check.tsx';
 import type { Pop } from './Panels.tsx';
 import { saveFile } from './platform.ts';
 import { useSky } from './sky.ts';
@@ -19,7 +19,7 @@ export type Focus = { sel: string; i: number; at: number };
 export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; focus: Focus | null; busy: boolean; expect: number; example: boolean; canSave: boolean; /** 「自己排」的面板蓋在上面 */ under: boolean; /** 剛打開既有的行程：旅途中就直接翻到今天 */ opened: boolean; onPick(s: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 這台主機查得到天氣 */ canSky: boolean; /** 請 AI 避開這天的雨 */ onDodge(s: string): void; /** 沒排完，可以接著排。按了接著排；不排了，就這幾天 */ rest: boolean; onRest(): void; onEnough(): void; /** at 是哪一處的營業時間（proof.ts 的 Row.at） */ onPop(x: Pop, at?: string): void; /** 行程是空的時候，底下放「換回之前的樣子」 */ before: ReactNode; toast: Say }) {
   const { trip } = p, host = useRef<HTMLDivElement>(null), view = useRef<TripView>(null), nav = useRef<HTMLElement>(null), [sections, setSections] = useState<Section[]>([]), [at, setAt] = useState(''), /** 大標題還看得到，標題列就先不寫名稱，跟系統的大標題一樣 */ [big, setBig] = useState(true), /** 讀總覽、每日行程，又看不到頁面上那張地圖的時候，右下角才放「地圖」。預算、待辦用不到，還會蓋住右邊的金額 */ [far, setFar] = useState(false), /** 夠寬，地圖就停在行程旁邊 */ [split, setSplit] = useState(false), /** 地圖面板先看哪一天、哪一站 */ [map, setMap] = useState<{ day: number; pin?: Point } | null>(null), here = useHere(p.busy ? null : trip), sky = useSky(p.id, trip, p.canSky && !p.busy && !p.example);
   const latest = useRef(p); latest.current = p; const weather = useRef(sky); weather.current = sky;
-  const { clash, lack, doubt, none, differ } = useMemo(() => verdict(trip, p.example), [trip, p.example]), ask = none.length + differ.length, has = !!trip?.days.length;
+  const worst = useMemo(() => gravest(verdict(trip, p.example)), [trip, p.example]), has = !!trip?.days.length;
   const ics = async () => { const t = latest.current.trip, s = t && engine.buildICS(t), m = s ? await saveFile(fileName(t) + '.ics', s) : '行程裡還沒有時間'; if (m) p.toast(m); };
   useEffect(() => { view.current = new TripView(host.current!); }, []);
   const drawn = useRef<unknown[]>([]), was = useRef(false);
@@ -58,7 +58,7 @@ export function TripPane(p: { id: string; trip: Trip | null; visible: boolean; f
   return <section className="trip" id="p-trip" role="tabpanel" aria-label="行程" data-big={trip && big ? '' : undefined}>
     {has && <div className="bar">
       <nav className="jump" ref={nav} aria-label="跳到">{sections.map(s => <button key={s.sel} type="button" aria-current={s.sel === at ? 'true' : undefined} onClick={() => view.current?.go(s.sel)}>{s.label}{s.today && <small>今天</small>}</button>)}</nav>
-      {!p.busy && <button type="button" className={'act ' + (clash.length ? 'err' : lack.length + doubt.length + ask ? '' : 'ok')} aria-haspopup="dialog" onClick={() => p.onPop('check')}><Icon n={clash.length + lack.length + doubt.length ? 'warn' : ask ? 'info' : 'check'} /><span className="t">{clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : doubt.length ? `${doubt.length} 處查不到` : ask ? `${ask} 處待確認` : '沒有衝突'}</span></button>}
+      {!p.busy && <button type="button" className={'act ' + worst.tone} aria-haspopup="dialog" onClick={() => p.onPop('check')}><Icon n={worst.icon} /><span className="t">{worst.say}</span></button>}
     </div>}
     <div className="scroll-y" onScroll={follow}><div ref={host} />{p.busy ? !trip && <Empty icon="trip" title="正在排">排好一天就出現一天。</Empty> : !has && <><Empty icon="trip" title="還沒有行程">排好會放在這裡。</Empty>{p.before}</>}</div>
     {maps && !going && far && <div className="float"><button type="button" aria-label="打開地圖" aria-haspopup="dialog" onClick={() => setMap({ day: +(/^#day-(\d+)$/.exec(at)?.[1] ?? 0) })}><Icon n="pin" />地圖</button></div>}

@@ -1,6 +1,7 @@
-// 檢查的面板：行程自己有沒有互相衝突、還缺什麼、哪些地方查不到，還有每一處的營業時間有沒有根據。
-// 對過幾處就說幾處，不說「都對過了」；只有 AI 說的一處一處列出來，他可以去查、說確認過了，或照查到的改。
-import { useState, type MouseEvent } from 'react';
+// 檢查的面板：行程自己有沒有互相衝突、還缺什麼、哪些地方查不到，他講的條件有沒有照做，還有每一處的營業時間有沒有根據。
+// 對過幾處就說幾處，不說「都對過了」；只有 AI 說的一處一處列出來，他可以去查、說確認過了，或照查到的改。條件也一樣：數到什麼就寫什麼，看不出來的就說看不出來。
+import { useState, type MouseEvent, type ReactNode } from 'react';
+import { met, spoken, unmet, type Term } from '../shared/met.ts';
 import { asks, credit, OTHER, todo, type Row, type Todo } from '../shared/proof.ts';
 import { clockOf } from '../shared/today.ts';
 import { check, lacking, plain, todayISO, type Trip } from '../shared/trip.ts';
@@ -9,30 +10,43 @@ import { Dot, Icon, land, Spin } from './ui.tsx';
 
 /** 今天。過了半夜、昨晚的還沒走完，就算昨天 */
 const now = (t: Trip) => todayISO(clockOf(t)), NONE: Todo = { none: [], differ: [], shut: [], ok: [] };
-/** 檢查的結果，分成幾種講：互相矛盾的、還缺的、查不到的、可以再看一下的，還有營業時間有沒有根據。範例不用催；artifact 版連不到地圖，沒有東西可以對 */
+/** 檢查的結果，分成幾種講：互相矛盾的、還缺的、查不到的、沒照他說的做的、可以再看一下的，還有營業時間有沒有根據。範例不用催；artifact 版連不到地圖，沒有東西可以對 */
 export function verdict(t: Trip | null, example = false) {
   const c = check(t), say = (missing: boolean) => [...new Set(c.errors.filter(e => lacking(e) === missing).map(plain))], hours = __ARTIFACT__ || example || !t ? NONE : todo(t, now(t)), own = new Set(hours.differ.map(r => r.soft)), told = (w: string) => own.has(w) || w.includes(OTHER); // 「營業時間」那一段會逐列講，這裡不再講一次
-  return { clash: say(false), lack: say(true), doubt: t?.doubt ?? [], hints: c.warnings.filter(w => !told(w)).map(plain), ...hours };
+  return { clash: say(false), lack: say(true), doubt: t?.doubt ?? [], wish: unmet(t), hints: c.warnings.filter(w => !told(w)).map(plain), ...hours };
 }
 /** 一處的營業時間聽誰的：這裡寫的（他確認過），還是查到的 */
 export type Choice = 'mine' | 'theirs';
 type Pick = (r: Row, x: Choice, e: MouseEvent<HTMLElement>) => void;
+/** 最要緊的那一種，面板的標題和行程上面那顆都寫它 */
+export function gravest({ clash, lack, doubt, wish, none, differ }: ReturnType<typeof verdict>): { tone: 'err' | '' | 'ok'; icon: 'warn' | 'info' | 'check'; say: string } {
+  const ask = none.length + differ.length, one = (a: string[], say: string) => a.length > 0 && { tone: '' as const, icon: 'warn' as const, say: `${a.length} ${say}` };
+  return (clash.length > 0 && { tone: 'err', icon: 'warn', say: `${clash.length} 處衝突` }) || one(lack, '處要補') || one(doubt, '處查不到') || one(wish, '項沒照做') || (ask > 0 && { tone: '', icon: 'info', say: `${ask} 處待確認` }) || { tone: 'ok', icon: 'check', say: '沒有衝突' };
+}
 
-export function Check(p: { trip: Trip; busy: boolean; example: boolean; /** 這台主機能去地圖上查幾點開 */ canLook: boolean; /** 正在查：查完幾處、總共幾處 */ looking: [number, number] | null; /** 從行程頁的哪一處點進來的，先看那一列 */ seek: string; onLook(): void; /** 回要怎麼反悔；沒做成就是 null */ onHours(r: Row, x: Choice): (() => void) | null; onAsk(s: string): void; onClose(): void }) {
-  const { trip } = p, { clash, lack, doubt, hints, shut, none, differ, ok } = verdict(trip, p.example), ask = none.length + differ.length, bad = clash.length + lack.length + doubt.length, all = [...clash, ...lack, ...doubt.map(x => `「${x}」查不到`), ...differ.flatMap(r => r.soft ? plain(r.soft) : []), ...hints], wrong = new Map(shut.map(r => [plain(r.bad), r]));
+export function Check(p: { trip: Trip; busy: boolean; example: boolean; /** 這台主機能去地圖上查幾點開 */ canLook: boolean; /** 正在查：查完幾處、總共幾處 */ looking: [number, number] | null; /** 從行程頁的哪一處點進來的，先看那一列 */ seek: string; onLook(): void; /** 回要怎麼反悔；沒做成就是 null */ onHours(r: Row, x: Choice): (() => void) | null; /** 沒照做的那幾句，他說這樣就好。回要怎麼反悔 */ onFine(says: string[]): (() => void) | null; /** 去改條件 */ onTerms(): void; onAsk(s: string): void; onClose(): void }) {
+  const { trip } = p, v = verdict(trip, p.example), { clash, lack, doubt, wish, hints, shut, none, differ, ok } = v, { terms, blind } = met(trip), ask = none.length + differ.length, bad = clash.length + lack.length + doubt.length, all = [...clash, ...lack, ...doubt.map(x => `「${x}」查不到`), ...differ.flatMap(r => r.soft ? plain(r.soft) : []), ...hints], wrong = new Map(shut.map(r => [plain(r.bad), r]));
   // 一路按下去會按很多次，所以不跳提示：那一列不見、數字少一個就看得出來。反悔放在左上角，跟「自己排」一樣
-  const [undo, setUndo] = useState<(() => void)[] | null>(null), pick: Pick = (r, x, e) => {
-    const li = e.currentTarget.closest('li')!, next = li.nextElementSibling ?? li.previousElementSibling, f = p.onHours(r, x); if (!f) return; setUndo(a => [...(a ?? []), f]);
+  const [undo, setUndo] = useState<(() => void)[] | null>(null), did = (e: MouseEvent<HTMLElement>, f: (() => void) | null) => {
+    const li = e.currentTarget.closest('li')!, next = li.nextElementSibling ?? li.previousElementSibling; if (!f) return; setUndo(a => [...(a ?? []), f]);
     land(() => (next?.isConnected && next.querySelector<HTMLElement>('.picks>*')) || document.querySelector<HTMLElement>('.sheet h2'));
-  };
+  }, pick: Pick = (r, x, e) => did(e, p.onHours(r, x));
   const list = (h: string, a: string[], k: 'clash' | 'lack' | '') => a.length > 0 && <><h3>{h}</h3><ul className="rows says">{a.map((s, i) => { const r = wrong.get(s); return <li key={s + i}>{k ? <Dot n={k} /> : <Icon n="info" />}<div>{s}{r && <Picks r={r} near={trip.destination} busy={p.busy} on={pick} />}</div></li>; })}</ul></>;
-  const fix = all.length > 0 && <button type="button" className="btn main" disabled={p.busy} onClick={() => { p.onClose(); p.onAsk((clash.length ? '幫我把這些衝突修好：\n' : lack.length ? '幫我把這些補好：\n' : doubt.length ? '幫我把查不到的換成查得到的，其他看看要不要調整：\n' : '幫我看看這些要不要調整：\n') + all.map(s => '- ' + s).join('\n')); }}>{clash.length ? '請 AI 修' : lack.length ? '請 AI 補' : doubt.length ? '請 AI 換掉' : '請 AI 看看'}</button>;
-  return <Sheet title={clash.length ? `${clash.length} 處衝突` : lack.length ? `${lack.length} 處要補` : doubt.length ? `${doubt.length} 處查不到` : ask ? `${ask} 處待確認` : '沒有衝突'} onClose={p.onClose} corner side={undo && <button type="button" disabled={!undo.length || p.busy} onClick={() => { undo.at(-1)!(); setUndo(undo.slice(0, -1)); }}>復原</button>}>
+  const bullets = (h: string, a: string[]) => a.length > 0 && `${h}：\n${a.map(s => '- ' + s).join('\n')}`, [job, head] = clash.length ? ['請 AI 修', '幫我把這些衝突修好'] : lack.length ? ['請 AI 補', '幫我把這些補好'] : doubt.length ? ['請 AI 換掉', '幫我把查不到的換成查得到的，其他看看要不要調整'] : [wish.length ? '請 AI 照條件改' : '請 AI 看看', '幫我看看這些要不要調整'], kept = bullets('這幾項沒照我說的條件做，幫我改好', wish), rest = bullets(head, all);
+  const fix = (kept || rest) && <button type="button" className="btn main" disabled={p.busy} onClick={() => { p.onClose(); p.onAsk((bad ? [rest, kept] : [kept, rest]).filter(Boolean).join('\n')); }}>{job}</button>;
+  return <Sheet title={gravest(v).say} onClose={p.onClose} corner side={undo && <button type="button" disabled={!undo.length || p.busy} onClick={() => { undo.at(-1)!(); setUndo(undo.slice(0, -1)); }}>復原</button>}>
     {list('互相矛盾', clash, 'clash')}{list('還沒補齊', lack, 'lack')}{list('查不到，去之前先確認', doubt, 'lack')}{bad > 0 && fix}
+    <Terms terms={terms} blind={blind} busy={p.busy} onFine={(a, e) => did(e, p.onFine(a))} onTerms={p.onTerms}>{!bad && wish.length > 0 && fix}</Terms>
     {ask + ok.length > 0 && <Hours {...p} none={none} differ={differ} ok={ok} on={pick} />}
-    {list('可以再看一下', hints, '')}{!bad && fix}
-    {!all.length && !ask && !ok.length && <p className="lead mid">{__ARTIFACT__ ? '行程自己沒有互相衝突。營業時間是 AI 寫的，去之前先確認' : p.example ? '這是範例，營業時間沒有查過' : '沒有要再確認的'}</p>}
+    {list('可以再看一下', hints, '')}{!bad && !wish.length && fix}
+    {!all.length && !ask && !ok.length && !terms.length && !blind.length && <p className="lead mid">{__ARTIFACT__ ? '行程自己沒有互相衝突。營業時間是 AI 寫的，去之前先確認' : p.example ? '這是範例，營業時間沒有查過' : '沒有要再確認的'}</p>}
   </Sheet>;
+}
+/** 他講的條件：沒照做的放前面，其他的寫數到什麼。children 是「請 AI 照條件改」 */
+function Terms(p: { terms: Term[]; blind: string[]; busy: boolean; onFine(says: string[], e: MouseEvent<HTMLElement>): void; onTerms(): void; children: ReactNode }) {
+  const bad = p.terms.filter(m => m.lines.some(l => l.miss)), rest = p.terms.filter(m => !bad.includes(m)), says = (m: Term) => [...spoken(m.lines.filter(l => l.miss)), ...spoken(m.lines.filter(l => !l.miss))].map(s => <p key={s}>{s}</p>); if (!p.terms.length && !p.blind.length) return null;
+  return <>{bad.length > 0 && <><h3>沒照你說的做</h3><ul className="rows says">{bad.map(m => <li key={m.ask}><Dot n="lack" /><div><b>{m.ask}</b>{says(m)}<span className="picks"><button type="button" disabled={p.busy} onClick={e => p.onFine(m.lines.flatMap(l => (l.miss ? l.say : [])), e)}>這樣就好</button></span></div></li>)}</ul></>}{p.children}
+    <h3>你說的條件</h3><ul className="rows says">{rest.map(m => <li key={m.ask}>{m.lines.length ? <Icon n="info" /> : <Dot n="ok" />}<div><b>{m.ask}</b>{m.good && <p>{m.good}</p>}{says(m)}</div></li>)}{p.blind.length > 0 && <li><Icon n="info" /><div><b>{p.blind.join('、')}</b><p>程式看不出來，自己看一下</p></div></li>}<li><button type="button" className="open do" disabled={p.busy} onClick={p.onTerms}><span className="t">改條件</span><Icon n="next" /></button></li></ul></>;
 }
 /** 一處的營業時間聽誰的。沒開的、沒根據的先讓他去查；兩邊寫的不一樣就選一邊 */
 function Picks({ r, near, busy, on }: { r: Row; near?: string; busy: boolean; on: Pick }) {

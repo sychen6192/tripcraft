@@ -48,7 +48,8 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     if (/【使用者說】\n再加一天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
     if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
     if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
-    const now = String(body.messages[at].content), half = /說好總共 (\d+) 天，只排到第 (\d+) 天/.exec(now); if (half && /【使用者說】\n(請?把剩下的.*[寫排]完|繼續)/.test(now)) return island.slice(+half[2] - +half[1])[step] ?? { text: '剩下的都排好了。' };
+    const now = String(body.messages[at].content); if (/他講過的條件，這幾項沒照做：/.test(now)) return step ? { text: '走比較遠的都改成坐車了。' } : /走[到回]/.test(now) ? { calls: easy } : { text: '這幾項先留著，想換再跟我說。' };
+    const half = /說好總共 (\d+) 天，只排到第 (\d+) 天/.exec(now); if (half && /【使用者說】\n(請?把剩下的.*[寫排]完|繼續)/.test(now)) return island.slice(+half[2] - +half[1])[step] ?? { text: '剩下的都排好了。' };
     if (/【使用者說】\n把剩下的寫完/.test(now)) return step ? { text: '預算、待辦那些也寫好了。' } : tainanScript().find(s => s.calls?.some(c => c.name === 'set_section'))!;
     if (/【使用者說】\n第\s?二天改去/.test(now)) return step ? { text: '改好了。' } : { calls: [{ name: 'set_day', args: { n: 2, day: { theme: '奇美', slots: [{ name: '奇美博物館', period: 'morning', time: '10:00–12:00', lat: 22.9345, lng: 120.2262 }] } } }] };
     if (body.messages.some((m: any) => m.role === 'user' && /【使用者說】\n去環島/.test(String(m.content))) && step < island.length) return island[step];
@@ -57,6 +58,8 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
   } });
 }
 
+/** 有人走不遠：把走路的都改成坐車，其他不動 */
+const easy = (JSON.parse(readFileSync(new URL('../skill/samples/tainan-3d2n.trip.json', import.meta.url), 'utf8')).days as any[]).map(({ date, ...d }, i) => ({ name: 'set_day', args: { n: i + 1, day: { ...d, slots: d.slots.map((s: any) => (/步行/.test(s.transport?.mode) ? { ...s, transport: { ...s.transport, mode: '計程車', fare: '約 NT$100' } } : s)) } } }));
 /** 換成別的旅程：先清掉再寫，第一天慢慢來 */
 const kyoto: Step[] = [
   { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 2 天 1 夜', destination: '京都', startDate: '2027-04-02', dayCount: 2 } }] },

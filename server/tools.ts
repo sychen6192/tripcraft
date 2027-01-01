@@ -90,7 +90,8 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   const day = async (op: Op & { n: number }, signal?: AbortSignal) => {
     const sorted = put(op), n = Math.min(op.n, turn.trip!.days.length), seen = await atlas.day(turn.trip!.days[n - 1], signal); if (seen.day) put({ set: 'day', n, value: seen.day });
     record(); const fix = await timed(turn.trip!.days[n - 1], signal); if (fix) put({ set: 'day', n, value: fix.day });
-    return { ...(await unsure(n, seen.lost)), ...(fix?.notes.length && { ROUTE: fix.notes }), ...settle(sorted, [op]) };
+    const wish = turn.wishes(n).filter(s => !told.has(s)); wish.forEach(s => told.add(s)); // 他講的條件，這一天哪裡沒照做。同一句只講一次
+    return { ...(await unsure(n, seen.lost)), ...(fix?.notes.length && { ROUTE: fix.notes }), ...(wish.length && { CONDITION: wish }), ...settle(sorted, [op]) };
   };
   const put = (...raw: Op[]) => {
     let sorted = false;

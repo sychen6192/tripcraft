@@ -53,7 +53,7 @@ function trade(x: unknown, from: string, to: Shop): unknown {
 
 /** 一輪用一個，查過什麼都記著。原本就在行程裡的、使用者自己講的，不懷疑 */
 export function checker(turn: Turn) {
-  const old = placesOf(turn.start), spots: Spot[] = [], real = new Map<string, boolean>(), /** 在地圖上用名字找過的 */ sought = new Set<string>(), /** 吃的、住的在哪，店家清單給的 */ sites = new Map<string, Pt>(), pages: Hit[] = []; let read = '', maps = 40, webs = 6, down = false; /** 查不到的，清單上有誰名字跟它像 */ const alike = new Map<string, Shop[]>();
+  const old = placesOf(turn.start), spots: Spot[] = [], real = new Map<string, boolean>(), /** 在地圖上用名字找過的 */ sought = new Set<string>(), /** 吃的、住的在哪，多半是店家清單給的 */ sites = new Map<string, Pt>(), pages: Hit[] = []; let read = '', maps = 40, webs = 6, down = false; /** 查不到的，清單上有誰名字跟它像 */ const alike = new Map<string, Shop[]>();
   /** 公用站忙的時候會擋一下（真的回過 HTTP 629），等幾秒再問多半就好；連兩次都不行才當它斷了 */
   const find: typeof locate = (...a) => locate(...a).catch(async e => { if (/openstreetmap/.test(config.nominatim ?? '')) await new Promise(r => setTimeout(r, 4000)); if (a[1]?.aborted) throw e; return locate(...a); });
   const note = (list: Spot[]) => void spots.push(...list), learn = (hits: Hit[]) => { pages.push(...hits); pages.splice(0, pages.length - 80); read = (read + '\n' + hits.map(h => flat(h.title + ' ' + h.snippet)).join('\n')).slice(-60_000); };
@@ -119,7 +119,7 @@ export function checker(turn: Turn) {
   }
 
   // —— 營業時間是哪裡查來的，見 proof.ts ——
-  const found = new Map<string, Proof>(), /** 這輪碰過的 */ met = new Set<string>(), jobs = new Set<Promise<void>>(), stop = new AbortController(); let more = 30;
+  const found = new Map<string, Proof>(), /** 店家清單說是吃素的店 */ green = new Set<string>(), leafy = (name: string, at?: Pt) => { if (at && (at as Spot).type === '素食') green.add(name); }, /** 這輪碰過的 */ met = new Set<string>(), jobs = new Set<Promise<void>>(), stop = new AbortController(); let more = 30;
   /** 一個地方登記的營業時間。這輪在地圖上找過的直接用；沒找過的（店多半是對店家清單）排到別人後面去查，AI 不用等它。at 是它在哪，sure 是位置對過了。一個月內查過的不用再查 */
   const prove = (name: string | undefined, at?: Pt, sure = false, signal?: AbortSignal) => {
     const all = turn.trip?.proof, had = name && all && Object.hasOwn(all, name) ? all[name].on : undefined; if (!name) return; met.add(name); if (found.has(name) || (had && engine.daysBetween(had, todayISO()) <= 30)) return;
@@ -145,7 +145,7 @@ export function checker(turn: Turn) {
       // 附近沒有、別的城市有一家同名的：多半是那家沒登記，不是寫錯。跟對過的那幾站在一起的，才是真的位置；都沒對到就看是不是只去一個地方
       const ref = sure.length >= far.length ? mid(sure) : undefined, one = citiesOf(turn.trip).length === 1; for (const [i, s] of far) { const p = day.slots[i]; if (ref ? (has(p) ? off(s, ref) < off(p, ref) : close(s, ref)) : one) move(i, s); }
       const here = mid(slots.filter(has)); await small(((day.dining ?? []) as { place?: string }[]).map(m => m.place), gone, [here, ...slots.filter(has)], here, signal);
-      const need = new Set(rows(turn.trip).map(r => r.name)); for (const s of slots) if (need.has(s.name!)) prove(s.name, has(s) ? s : here, real.get(s.name!) === true, signal); for (const { place } of mealsOf(day)) prove(place, sites.get(place!) ?? here, sites.has(place!), signal);
+      const need = new Set(rows(turn.trip).map(r => r.name)); for (const s of slots) if (need.has(s.name!)) prove(s.name, has(s) ? s : here, real.get(s.name!) === true, signal); for (const { place } of mealsOf(day)) { leafy(place!, sites.get(place!)); prove(place, sites.get(place!) ?? here, sites.has(place!), signal); }
       return { day: moved ? { ...day, slots } : null, lost: gone };
     },
     /** 對推薦的住宿，回查不到的 */
@@ -164,7 +164,7 @@ export function checker(turn: Turn) {
       }
       if (!rows.length) return none; const said = await ask(askSwap(rows, t.brief?.care)).catch(() => ''), pairs = new Map<string, Shop>();
       for (const [, i, now] of said.matchAll(LINE)) { const r = rows[+i - 1], k = flat(now), to = r && !/留著|不知道|不確定/.test(now) && r.list.filter(s => k.startsWith(flat(s.name))).sort((a, b) => b.name.length - a.name.length)[0]; if (to && !pairs.has(r.name) && ![...pairs.values()].some(s => s.name === to.name)) pairs.set(r.name, to); }
-      const ops: Op[] = []; let now: unknown = t; for (const [from, to] of pairs) { real.set(to.name, true); note([to]); sites.set(to.name, to); prove(to.name, to, true, signal); now = trade(now, from, to); } const after = now as Trip;
+      const ops: Op[] = []; let now: unknown = t; for (const [from, to] of pairs) { real.set(to.name, true); note([to]); sites.set(to.name, to); leafy(to.name, to); prove(to.name, to, true, signal); now = trade(now, from, to); } const after = now as Trip;
       t.days.forEach((d, i) => { if (after.days[i] !== d) ops.push({ set: 'day', n: i + 1, value: after.days[i] }); }); for (const k of SECTIONS) if (after[k] !== t[k]) ops.push({ set: k, value: after[k] }); return { pairs: [...pairs].map(([a, b]) => [a, b.name]), ops };
     },
     /** 清單上就是這一家。q 前面可能有城市名 */
@@ -211,16 +211,16 @@ export function checker(turn: Turn) {
     /** 還有幾家在背景查 */ waiting: () => jobs.size, settled, /** 這輪做完了，還在排隊的不用再查 */ close: () => stop.abort(),
     /** 查到的營業時間記在行程上；這輪碰過的那幾站沒寫、或寫「待確認」的，照查到的補上。背景查的晚一點才到，所以寫一天、整份寫完都要再拿一次 */
     proven(): Op[] {
-      const t = turn.trip; if (!t) return []; const here = placesOf(t), had = (n: string): Proof | undefined => (t.proof && Object.hasOwn(t.proof, n) ? t.proof[n] : undefined), patch: Proofs = {}, same = (a: Proof, b?: Proof) => !!b && (['from', 'on', 'hours', 'ref', 'free'] as const).every(k => a[k] === b[k]);
-      for (const [n, p] of found) if (here.has(n) && (p.hours || p.free || !had(n)?.from)) patch[n] = p;
+      const t = turn.trip; if (!t) return []; const here = placesOf(t), had = (n: string): Proof | undefined => (t.proof && Object.hasOwn(t.proof, n) ? t.proof[n] : undefined), patch: Proofs = {}, same = (a: Proof, b?: Proof) => !!b && ('on' in a ? (['from', 'on', 'hours', 'ref', 'free'] as const).every(k => a[k] === b[k]) : true) && (['wheel', 'veg'] as const).every(k => !a[k] || a[k] === b[k]), can = (p?: Proof): Proof => ({ ...(p?.wheel && { wheel: p.wheel }), ...(p?.veg && { veg: p.veg }) });
+      for (const [n, p] of found) if (here.has(n)) { if (p.hours || p.free || !had(n)?.from) patch[n] = p; else if (p.wheel || p.veg) patch[n] = can(p); } for (const n of green) if (here.has(n)) patch[n] = { ...patch[n], veg: 'only' };
       // 網頁上也是這樣寫的：地圖沒寫、或地圖寫的不一樣，就以它為準。官網、新聞通常比地圖新
-      if (pages.length) for (const r of rows({ ...t, proof: mergeProof(t.proof, patch) })) { const h = r.state === 'none' || r.state === 'differ' ? backed(r, pages) : undefined; if (h) patch[r.name] = { from: 'web', on: todayISO(), hours: r.said, ref: h.url }; }
+      if (pages.length) for (const r of rows({ ...t, proof: mergeProof(t.proof, patch) })) { const h = r.state === 'none' || r.state === 'differ' ? backed(r, pages) : undefined; if (h) patch[r.name] = { ...can(patch[r.name]), from: 'web', on: todayISO(), hours: r.said, ref: h.url }; }
       for (const n of Object.keys(patch)) if (same(patch[n], had(n))) delete patch[n]; const all = mergeProof(t.proof, patch), mine = Object.fromEntries(Object.entries(all).filter(([n]) => met.has(n)));
       return [...(Object.keys(patch).length ? [{ set: 'proof', value: patch } as Op] : []), ...t.days.flatMap((d, i) => { const value = filled(d, mine); return value ? [{ set: 'day', n: i + 1, value } as Op] : []; })];
     },
     /** 只查營業時間，行程不動：以前排的、自己加的，他按了才查。服務沒回應的那幾個就沒有 */
     async lookup(list: { name: string; at?: Pt; /** 吃的：只知道在哪一帶 */ meal?: boolean }[], signal?: AbortSignal): Promise<Proofs> {
-      await Promise.all(list.map(async ({ name, at, meal }) => { const s = at && (meal || shopish(name)) ? await onList(name, [at], meal ? undefined : at) : undefined; prove(name, s?.at ?? at, !!s?.at, signal); })); await settled(25_000); return Object.fromEntries(found);
+      await Promise.all(list.map(async ({ name, at, meal }) => { const s = at && (meal || shopish(name)) ? await onList(name, [at], meal ? undefined : at) : undefined; leafy(name, s?.at); prove(name, s?.at ?? at, !!s?.at, signal); })); await settled(25_000); for (const n of green) { const p = found.get(n); if (p) found.set(n, { ...p, veg: 'only' }); } return Object.fromEntries(found);
     },
   };
 }

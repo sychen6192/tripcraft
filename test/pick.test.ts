@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { mock } from 'node:test';
 import { swapOf } from '../shared/chat.ts';
+import { met } from '../shared/met.ts';
 import { applyOp, Turn, type Trip } from '../shared/trip.ts';
 import { mockLLM, type Mock } from './mock-llm.ts';
 import { shopSite, TAINAN } from './shop-site.ts';
@@ -36,6 +37,9 @@ test('查不到的請模型從附近真的有的換一家：只寫查得到的�
 });
 test('他吃素：換的、列的都只有素食', async () => {
   const { turn, c } = await atlas(base({ brief: { care: ['吃素'] } })); turn.apply({ set: 'day', n: 1, value: FAKE }); await c.day(turn.trip!.days[0]); let prompt = ''; await c.swap(async p => { prompt = p; return ''; }); const line = prompt.split('\n').find(l => l.includes('老城阿嬤的牛肉湯'))!; assert.match(line, /（素食/); assert.ok(line.split('）：')[1].split('、').every(x => x.includes('素食')), line); assert.match(prompt, /他要注意：吃素/);
+  // 清單上分得出來是素食的那幾家，寫不寫菜色都知道有素的；地圖沒登記它，就不說查過幾點開
+  const shop = /、?([^、\n]+?)（素食/.exec(line.split('）：')[1])![1], b = await atlas(base({ brief: { care: ['吃素'] } })); b.turn.apply({ set: 'day', n: 1, value: { slots: [at('赤崁樓')], dining: [{ meal: '午餐', place: shop }, { meal: '晚餐', place: '福泰飯桌' }] } }); assert.equal(met(b.turn.trip).terms[0].good, ''); await b.c.day(b.turn.trip!.days[0]); await b.c.settled(2000); for (const o of b.c.proven()) b.turn.apply(o);
+  assert.equal(b.turn.trip!.proof![shop].veg, 'only'); assert.equal(b.turn.trip!.proof![shop].hours, undefined); assert.equal(b.turn.trip!.proof!.福泰飯桌.veg, undefined); assert.deepEqual(b.c.proven(), [], '記過的不再送'); assert.equal(met(b.turn.trip).terms[0].good, '2 餐裡有 1 餐寫得出素的');
 });
 test('文字模式查不了，先列給它：新的行程列市中心的，點名要吃的先列；改行程只列那一站、那一天附近的；沒講到店就不列', async () => {
   const { c } = await atlas(null), menu = await c.menu('台南三天兩夜，想吃牛肉湯'); assert.match(menu, /^牛肉湯：.*六千牛肉湯/); assert.match(menu, /\n吃的：.*福泰飯桌/); assert.match(menu, /\n咖啡甜點：/); assert.equal(await c.menu('你好'), ''); assert.equal((await atlas(null)).c.menu('幫我記帳 300') instanceof Promise, true);

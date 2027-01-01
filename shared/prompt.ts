@@ -47,7 +47,7 @@ const ROLE = `你是旅遊行程規劃助理。畫面一邊是對話，另一邊
 
 const TOOLS = `# 工具
 - 更新行程一定要用工具：set_trip、set_day、insert_day、remove_day、set_section。一次 set_day 只寫一天。
-- 每次更新後，工具會回傳檢核結果。有 ERROR 就馬上修（調整順序、時間、換天或換地點）再繼續。
+- 每次更新後，工具會回傳檢核結果。有 ERROR 就馬上修（調整順序、時間、換天或換地點）再繼續。有 CONDITION 就是他講的條件沒照做，改那一天改到符合；湊不出來就留著，最後用一句話說為什麼。
 - 座標不要用猜的：寫某一天之前，先用 search_places 一次查好那天所有點的座標。查不到才用你知道的值。
 - 餐廳、咖啡店、住宿先寫你確定真的有的。沒把握、他吃素、或指定要吃什麼，有 nearby_shops 就從裡面挑真的店，名字照抄；你不熟的只寫它賣什麼，不要編招牌菜、年份和排隊。
 - 出發日確定後，有 get_weather 就查天氣，拿來決定戶外排哪個時段，也寫進 preTrip.weather。
@@ -85,7 +85,7 @@ export function buildRules(mode: Mode, contract: string, guide: string) {
 
 /** 還沒問過條件的時候。畫面會先問，會走到這裡的是它聽不出來要排行程的那幾句 */
 const ASK_FIRST = '他要排行程，但還沒講清楚、也還沒問過他：先一次問完，不要動行程。他已經回答過、貼上現成的行程、或說直接排：';
-export interface TurnInfo { today: string; web: boolean; trip: Trip | null; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string }
+export interface TurnInfo { today: string; web: boolean; trip: Trip | null; errors: string[]; warnings: string[]; text: string; mode: Mode; /** 真的有的店，一行一類。文字模式查不了，先列給它 */ shops?: string; /** 程式數過，條件還沒照做的；now 是這次就要一起改好 */ wish?: string[]; now?: boolean }
 /** 每一輪最後那則 user 訊息：現況 + 使用者說的話。行程只在這裡出現一次，永遠是最新版。 */
 export function buildTurn(o: TurnInfo) {
   const L = ['【現況】', `今天是 ${o.today}。`, `這次${o.web ? '可以' : '不能'}上網查資料。`], trip = o.trip?.days.length ? o.trip : null, brief = o.trip?.brief;
@@ -99,6 +99,7 @@ export function buildTurn(o: TurnInfo) {
   if (brief) {
     const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? `。他${brief.when ? `只說「${brief.when}」` : '還沒決定'}，這天是先抓的，做完要跟他說` : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);
     if (list.length) L.push('', trip ? '【目前這份的條件】改的時候也要符合。跟他後來說的不一樣，以後來說的為準。' : '【這趟的條件】都問過使用者了。跟他後來說的不一樣，以後來說的為準。', ...list.map(x => '- ' + x));
+    if (trip && o.wish?.length) L.push(`程式數過，這幾項還沒照做。${o.now ? '這次一起改好，用最小的改動' : '他沒提就先不用動；他問有沒有照做，照這裡的說'}：`, ...o.wish.map(x => '- ' + x));
   }
   if (o.shops) L.push('', '【真的有的店】從開放資料挑的，只知道真的有、在哪、賣哪一類，不知道好不好吃。你確定有的名店可以用；沒把握就從這裡挑，名字照抄。不認得的只寫它賣什麼，不要編招牌菜、年份和排隊。', o.shops);
   L.push('', '【使用者說】', o.text);
@@ -110,7 +111,7 @@ export function buildTurn(o: TurnInfo) {
 }
 export const turnContinue = (done: string) => `你上一則回覆太長被截斷了。已經收到並套用的是：${done}，目前的行程 JSON 已經包含這些。請從還沒完成的地方接著輸出 <trip-ops>，已完成的不要重寫，也不要再寫對話文字。`;
 const HOW = { tools: '用工具更新', text: '輸出需要的 <trip-ops>' };
-export const turnFix = (left: { missing: string[]; errors: string[]; rest?: string[] }, mode: Mode) => `這不是使用者說的，是自動檢核。行程還有這些問題：\n${[...left.missing, ...left.errors, ...(left.rest?.length ? [`還沒寫 ${left.rest.join('、')}`] : [])].map(e => '- ' + e).join('\n')}\n請${HOW[mode]}：${[left.rest?.length ? '把還沒寫的區塊補上，這趟真的用不到的才跳過' : '', left.missing.length ? '把缺的天數補完，照使用者一開始的要求排' : '', left.errors.length ? '衝突用最小的改動修好（調整順序、時間、換天或換地點）' : ''].filter(Boolean).join('；')}。對話文字用一句話說你做了什麼。`;
+export const turnFix = (left: { missing: string[]; errors: string[]; rest?: string[]; wish?: string[] }, mode: Mode) => `這不是使用者說的，是自動檢核。${[[`行程還有這些問題：`, [...left.missing, ...left.errors, ...(left.rest?.length ? [`還沒寫 ${left.rest.join('、')}`] : [])]], ['他講過的條件，這幾項沒照做：', left.wish ?? []]].filter((x): x is [string, string[]] => x[1].length > 0).map(([h, a]) => `${h}\n${a.map(e => '- ' + e).join('\n')}`).join('\n')}\n請${HOW[mode]}：${[left.rest?.length ? '把還沒寫的區塊補上，這趟真的用不到的才跳過' : '', left.missing.length ? '把缺的天數補完，照使用者一開始的要求排' : '', left.errors.length ? '衝突用最小的改動修好（調整順序、時間、換天或換地點）' : '', left.wish?.length ? '條件用最小的改動改到符合，不要為了一項把整天重排；是他這次自己指定的、或真的湊不出來的就留著，用一句話說為什麼' : ''].filter(Boolean).join('；')}。對話文字用一句話說你做了什麼。`;
 /** 工具呼叫壞掉，換文字格式把剩下的寫完 */
 export const turnResume = (done: string, missing: string[]) => `這不是使用者說的，是系統提醒。剛才的工具呼叫格式壞掉了${done ? `，只更新到這裡：${done}` : '，行程還沒更新'}。請改用 <trip-ops> 照使用者的要求把${missing.length ? `剩下的寫完：${missing.join('；')}` : '還沒做的做完'}。已經寫好的不用重寫，對話文字一句話就好。`;
 export const withFacts = (text: string, facts: Map<string, string>) => (facts.size ? `${text}\n\n剛才查到的資料，直接用，不要自己猜：\n${[...facts].slice(-24).map(([k, v]) => `- ${k}：${v}`).join('\n')}` : text);

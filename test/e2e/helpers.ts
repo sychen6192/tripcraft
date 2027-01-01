@@ -23,7 +23,7 @@ export async function fresh(p: Page) { await p.getByRole('button', { name: '回�
 export async function again(p: Page) { await p.reload(); const back = p.getByRole('button', { name: '回首頁' }); await expect(p.locator('.home').or(back)).toBeVisible(); if (await back.isVisible()) await fresh(p); }
 /** 首頁的清單按「編輯」，把第 n 份刪掉 */
 export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .minus').nth(n).click(); }
-export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、人數、步調' }).click(); await p.locator('.sheet').getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
+export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期和條件' }).click(); await p.locator('.sheet').getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
 /** 送出一句，等它出現在對話裡：換頁有動畫，晚一點才會到 */
 export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); await expect(p.locator('.log .user').last()).toContainText(text); }
 /** 排一趟新的：畫面會先問，日子挑範例那天，其他不選 */

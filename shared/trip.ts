@@ -7,6 +7,7 @@ import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
 import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
+import { met, unmet } from './met.ts';
 import { mergeProof, trimProof, weighed, type Proofs } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
@@ -233,8 +234,11 @@ export class Turn {
   private more = false;
   /** 接著排，可是總共幾天沒人知道 */
   private get vague() { return this.more && !this.expect; }
-  /** 聽他說了什麼，now 是這一句 */
-  hear(before: Plain[], now: string) { this.heard = [...before.filter(m => m.role === 'user').map(m => m.content), now].join('\n'); const all = resume(now, this.start); if (all !== null && !this.more) { this.more = true; this.expect = all; } }
+  /** 這一輪把條件從頭看一遍：第一次排的、接著排的、他剛改了條件的、拿檢查的結果請 AI 改的 */
+  get strict() { return this.wasNew || this.more || this.recheck; }
+  private recheck = false;
+  /** 聽他說了什麼，now 是這一句，terms 是這一句在講整趟的條件 */
+  hear(before: Plain[], now: string, terms = false) { this.recheck ||= terms || unmet(this.start).some(s => now.includes(s)); this.heard = [...before.filter(m => m.role === 'user').map(m => m.content), now].join('\n'); const all = resume(now, this.start); if (all !== null && !this.more) { this.more = true; this.expect = all; } }
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
     if ('reset' in raw) return { reset: true };
@@ -265,6 +269,11 @@ export class Turn {
     const have = this.trip?.days.length ?? 0; if (this.vague) return `總共幾天還沒定，目前有 ${have} 天：看他前面怎麼說，先呼叫 set_trip 寫 dayCount，再把還沒有的寫完`;
     if (this.expect > have) return `第 ${have + 1} 天${this.expect > have + 1 ? `到第 ${this.expect} 天` : ''}還沒寫。資料夠了就呼叫 set_day 寫第 ${have + 1} 天，不要寫在對話裡`;
     return this.rest.length ? `每天都寫好了，接著用 set_section 寫 ${this.rest.join('、')}` : '';
+  }
+  /** 條件還沒照做的，一條一句。n 有給就只看那一天。平常改一小段，他這次講的可能就是要跟原本的條件不一樣，所以只看這次才弄出來的、他不能吃走不動的那幾種；本來就要走 30 分鐘，改成 25 分鐘不算 */
+  wishes(n?: number): string[] {
+    const key = (s: string) => s.replace(/[\d:]+/g, ''), was = new Set(this.strict ? [] : met(this.start).terms.flatMap(m => m.lines.map(l => key(l.say)))), rest = this.rest;
+    return unmet(this.trip, (l, of) => (n === undefined || l.n === n) && (this.strict ? of !== 'from' || !rest.includes('transport') : (of === 'who' || of === 'care') && !was.has(key(l.say))));
   }
   /** 第一次排的行程還缺哪幾塊 */
   get rest(): string[] { return (this.wasNew || this.more) && !this.vague && this.trip?.days.length ? missing(this.trip) : []; }

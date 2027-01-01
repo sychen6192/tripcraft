@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { amend, asking, gist, hear, known, lack, merge, need, propose, quick, quizzed, rush, says, settle, wants, type Heard } from '../shared/ask.ts';
-import { bare, facts, PACE, terms, trimBrief } from '../shared/brief.ts';
+import { bare, facts, PACE, terms, trimBrief, type Brief } from '../shared/brief.ts';
 import { history, slim, type Msg } from '../shared/chat.ts';
 import { engine } from '../shared/engine.ts';
 import { buildTurn, turnNudge, unwritten } from '../shared/prompt.ts';
@@ -26,6 +26,22 @@ test('聽得出去哪、哪天、幾天、幾個人、跟誰、步調', () => {
     ['從台北出發去墾丁，預算一人五千', { where: '墾丁', from: '台北', budget: '一人五千' }],
   ];
   for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
+});
+test('「一天兩三站」講的是步調，不是多一天', () => {
+  for (const [s, days, pace] of [['一天兩三站就好，台南三天', 3, '輕鬆'], ['台南三天一天最多三個景點', 3, '輕鬆'], ['一天排四個景點，台北三天', 3, '剛好'], ['台北三天，一天至少五個景點', 3, '緊湊'], ['一天 3-4 個點，高雄三天', 3, '剛好'], ['每天最多兩個地方，帶爸媽去花蓮四天', 4, '輕鬆'], ['台北一天走三個點', 1, '輕鬆']] as const) { assert.equal(h(s).days, days, s); assert.equal(h(s).pace, pace, s); }
+  for (const s of ['我們每天三點就要回飯店，台南三天', '第一天三點到，台南三天', '台南三天，每天十點出門']) assert.deepEqual(all(s), { where: '台南', days: 3 }, s);
+});
+test('點名要去、要吃的也聽得出來：像地名、菜名的才算，寧可漏掉；講了別的地方，去哪還是聽得對', () => {
+  const must = (s: string) => h(s).must ?? []; for (const [s, want, where] of [
+    ['想去東京五天，一定要去 teamLab 跟 Shibuya Sky', ['teamLab', 'Shibuya Sky'], '東京'], ['京都三天，必去清水寺、金閣寺和伏見稻荷大社', ['清水寺', '金閣寺', '伏見稻荷大社'], '京都'], ['台南兩天，想吃鱔魚意麵、虱目魚、牛肉湯', ['鱔魚意麵', '虱目魚', '牛肉湯'], '台南'], ['高雄三天，想去駁二跟旗津', ['駁二', '旗津'], '高雄'],
+    ['南投三天，想去日月潭坐船、清境看羊', ['日月潭', '清境'], '南投'], ['嘉義兩天，想去阿里山看日出', ['阿里山'], '嘉義'], ['帶小孩去台北三天，一定要去動物園', ['動物園'], '台北'], ['福岡四天，超想吃拉麵和牛腸鍋', ['拉麵', '牛腸鍋'], '福岡'], ['新竹兩天，想去內灣老街', ['內灣老街'], '新竹'], ['台東四天，一定要去伯朗大道騎腳踏車', ['伯朗大道'], '台東'],
+    ['東京五天，不要去迪士尼，想去晴空塔', ['晴空塔'], '東京'], ['我想要去看看太魯閣，花蓮兩天', ['太魯閣'], '花蓮'],
+  ] as const) { assert.deepEqual(must(s), want, s); assert.equal(h(s).where, where, s); }
+  for (const s of ['去台南三天，想去安靜一點的地方', '想去日本五天，還沒決定去哪', '台南兩天想吃好吃的', '想去墾丁三天', '想去阿里山', '高雄兩天，想看海、想去咖啡廳', '要去參加婚禮，順便在台南玩兩天', '京都三天，一定要看到楓葉', '花蓮四天，不想去夜市', '想去台南吃小吃', '想去大阪跟京都五天']) assert.deepEqual(must(s), [], s);
+});
+test('不想去的是要避開，不是愛那一種', () => {
+  assert.deepEqual(h('花蓮四天，不想去夜市'), { where: '花蓮', days: 4, care: ['不去夜市'] }); assert.deepEqual(h('東京五天，不要去迪士尼，想去晴空塔').care, ['不去迪士尼']); assert.deepEqual(h('不想去夜市'), { care: ['不去夜市'] });
+  for (const s of ['台南三天，不想逛街', '沖繩四天，不愛購物', '不喜歡爬山，花蓮兩天', '台南三天，不要夜市']) assert.equal(h(s).like, undefined, s); assert.deepEqual(h('花蓮三天不要爬山，想看海').like, ['海邊']);
 });
 test('幾天也會用回來那天講：週三到五、週六日、3/15 回來；不用開車不是要開車；四口就是四個人', () => {
   const cases: [string, Heard][] = [
@@ -161,6 +177,10 @@ test('排好之後又說多一個人、有人吃素，條件跟著改；只動�
   assert.equal(amend(b, '多一個人', T)!.people, 3); assert.equal(amend(b, '爸媽也要去', T)!.people, 4); assert.deepEqual(amend(b, '朋友也要去', T), { who: ['另一半', '朋友'], pace: '輕鬆' }, '不知道多幾個，就別留著兩個人'); assert.deepEqual(amend({ people: 3, who: ['另一半', '小孩'] }, '不帶小孩了，兩個人就好', T), { people: 2, who: ['另一半'] });
   assert.deepEqual(amend(b, '改成我自己去', T), { people: 1, who: ['自己'], pace: '輕鬆' }); assert.equal(amend(b, '有一個人吃素', T)!.people, 2); assert.equal(amend({ pace: '緊湊' }, '太趕了', T)!.pace, '輕鬆'); assert.equal(amend(b, '太鬆了', T)!.pace, '緊湊'); assert.equal(amend(b, '跟同事借車，改成開車', T)!.ride, '開車');
   assert.deepEqual(amend(b, '爸媽也要去，第二天鬆一點', T), { ...b, people: 4, who: ['另一半', '長輩'] }, '同一句裡，整趟的收、那一天的不收');
+  // 點名的、要避開的、預算也會改口：後來說的算數
+  const c: Brief = { people: 2, must: ['林百貨', '牛肉湯'], care: ['不去夜市'] }; assert.deepEqual(amend(c, '想去奇美博物館', T)!.must, ['林百貨', '牛肉湯', '奇美博物館']); for (const s of ['林百貨不去了', '把林百貨拿掉', '不要去林百貨']) assert.deepEqual(amend(c, s, T)!.must, ['牛肉湯'], s); assert.deepEqual(amend(c, '不要去林百貨', T)!.care, ['不去夜市', '不去林百貨']);
+  const night = amend(c, '還是想去花園夜市', T)!; assert.deepEqual(night.must, ['林百貨', '牛肉湯', '花園夜市']); assert.equal(night.care, undefined); assert.equal(amend(c, '預算改成一個人五千', T)!.budget, '一個人五千'); assert.deepEqual(amend(c, '想多排咖啡廳', T)!.like, ['咖啡廳']); assert.equal(amend(c, '晚餐預算 500', T), null);
+  assert.deepEqual(merge({ care: ['不去夜市', '吃素'] }, { must: ['花園夜市'] }), { care: ['吃素'], must: ['花園夜市'] }); assert.deepEqual(merge({ must: ['林百貨'] }, { care: ['不去林百貨'] }), { care: ['不去林百貨'] });
   for (const s of ['第二天鬆一點', '這站換成別的', '兩個人要花多少錢？', '我朋友說台南好玩', '晚上想去夜市', '台南還有什麼好吃的', '晚餐改成吃素的', '把晚餐換成素食餐廳', '訂四個人的位子，換一家', '改成 3 個人的房間', '跟爸媽視訊，留半小時', '爸媽家附近的餐廳換掉', '我朋友也想去那家咖啡廳', '加一家適合小孩的餐廳', '搭公車太久，換一站近的', '幫朋友帶伴手禮，加一站名產店', '一個人一間房', '有朋友在台南，想去找他']) assert.equal(amend(b, s, T), null, s);
 });
 
@@ -200,5 +220,5 @@ test('問過哪幾題：存得下來，模型看得到，舊的格式不會壞',
 });
 test('條件寫成給人看的和給模型看的', () => {
   assert.deepEqual(facts({ people: 4, who: ['家人', '小孩'], pace: '剛好', from: '台北', ride: '租車', budget: '一般', like: ['夜景'], care: ['吃素'] }), ['4 個人', '跟家人', '帶小孩', '步調剛好', '從台北出發', '租車', '預算一般', '想多排夜景', '吃素']);
-  assert.deepEqual(facts({}), []); assert.deepEqual(terms({}), []); assert.match(terms({ who: ['長輩'] }).join(), /少走路/);
+  assert.deepEqual(facts({}), []); assert.deepEqual(terms({}), []); assert.match(terms({ who: ['長輩'] }).join(), /一段路走 15 分鐘以內.*少爬樓梯/); assert.deepEqual(facts({ budget: '兩萬', must: ['林百貨', '牛肉湯'], care: ['吃素'] }), ['預算兩萬', '要有林百貨、牛肉湯', '吃素']); assert.match(terms({ must: ['林百貨'], care: ['吃素', '怕冷'] }).join('\n'), /他點名的，都要排進去：林百貨[^]*吃素、怕冷[^]*吃素：每一餐都要有素的可以吃/);
 });

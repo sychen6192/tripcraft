@@ -18,8 +18,8 @@ test('說「我想去台南玩」：先問日期、天數、幾個人、跟誰�
   await go(page); await expect(quiz(page)).toHaveCount(0); await expect(page.locator('.log .user').last()).toHaveText('去台南，3/12（五）出發，3 天，2 個人，跟另一半，步調輕鬆。'); await expect(page.locator('.grow li'), '第一刻就知道要排幾天').toHaveCount(3); await idle(page);
   expect(sent).toHaveLength(1); expect(sent[0].trip).toEqual(expect.objectContaining({ days: [], startDate: '2027-03-12', brief: { days: 3, people: 2, who: ['另一半'], pace: '輕鬆' } }));
   // 之後想改，同一組選項在行程頁也有；改了才會出現那顆按鈕
-  await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await page.getByRole('button', { name: '改日期、人數、步調' }).click(); const sheet = page.locator('.sheet'); await expect(sheet.getByRole('button', { name: '輕鬆' })).toHaveAttribute('aria-pressed', 'true'); await expect(sheet.locator('.btn.main')).toHaveCount(0);
-  await sheet.getByRole('button', { name: '緊湊' }).click(); await sheet.getByRole('button', { name: '請 AI 照這樣調' }).click(); await idle(page); expect(sent[1].messages.at(-1).parts[0].text).toBe('改成2 個人，跟另一半，步調緊湊，整趟照這樣調一下'); expect(sent[1].trip.brief.pace).toBe('緊湊'); expect(errors).toEqual([]);
+  await tab(page, '行程'); await expect(cards(page)).toHaveCount(9); await page.getByRole('button', { name: '改日期和條件' }).click(); const sheet = page.locator('.sheet'); await expect(sheet.getByRole('button', { name: '輕鬆' })).toHaveAttribute('aria-pressed', 'true'); await expect(sheet.locator('.btn.main')).toHaveCount(0);
+  await sheet.getByRole('button', { name: '緊湊' }).click(); await sheet.getByRole('button', { name: '請 AI 照這樣調' }).click(); await idle(page); expect(sent[1].messages.at(-1).parts[0].text).toBe('條件改成步調緊湊，整趟照這樣調一下'); expect(sent[1].trip.brief.pace).toBe('緊湊'); expect(errors).toEqual([]);
 });
 test('已經講過的不再問；用打字回答也行；問問題的時候卡片留著', async ({ page }) => {
   const sent = watch(page); await page.goto(HOME); await ask(page, '跟朋友去花蓮三天，輕鬆一點'); expect(await labels(page)).toEqual(['哪天出發', '幾個人', '跟誰去']); await expect(chip(page, '跟誰去', '朋友')).toHaveAttribute('aria-pressed', 'true');
