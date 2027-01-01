@@ -2,6 +2,7 @@
 import runPage from '../skill/assets/page.js?page';
 import { engine, type Layer, type Point, type TravelMap } from '../shared/engine.ts';
 import { bigger, withFallback } from '../shared/look.ts';
+import { credit, rows } from '../shared/proof.ts';
 import { clockOf } from '../shared/today.ts';
 import { due, todayISO, wants, type Trip } from '../shared/trip.ts';
 import { look, template } from './files.ts';
@@ -9,7 +10,7 @@ import { keeper, LINE } from './keep.ts';
 import { ls, PAGE_KEY, stow } from './store.ts';
 import { center, whole } from './ui.tsx';
 
-export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; /** 沒排完，可以接著排。按了接著排；不排了，就這幾天 */ rest: boolean; onRest(): void; onEnough(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
+export interface ViewOpts { id: string; busy: boolean; expect: number; example: boolean; onPick(what: string): void; onHand(day: number): void; /** 查不到的那個地方，他說真的有 */ onSure(name: string): void; /** 改日期、人數、步調 */ onLook(): void; /** 這一處的營業時間還沒確認：打開檢查的面板，先看它 */ onCheck(at: string): void; /** 沒排完，可以接著排。按了接著排；不排了，就這幾天 */ rest: boolean; onRest(): void; onEnough(): void; onIcs: (() => void) | null; /** 另外打開大張的地圖：先看哪一天（0 是全部）、先打開哪一站 */ onMap(day: number, pin?: Point): void }
 export interface Section { label: string; sel: string; /** 旅途中的今天 */ today?: boolean }
 
 /** 打的勾是一整份一起存的。旁邊的分頁也勾過的話，照這一頁的存就把它的蓋掉了：只把這次動的那幾格改進去。had 是這一頁原本知道的 */
@@ -46,6 +47,9 @@ button.stop__no{padding:0;cursor:pointer;line-height:1}button.stop__no::after{co
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--accent);outline-offset:6px}}
 .unsure{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}.unsure .badge{margin:0}.unsure .ed{background:none;padding-inline:0;color:var(--accent)}
+/* 營業時間是哪裡查來的。對過的接在後面，兩邊寫的不一樣就另起一行 */
+.gap{word-spacing:5px}.src{position:relative;padding:0;color:var(--text-dim);font-size:14px;white-space:nowrap;text-decoration:none}.src::after{content:"";position:absolute;inset:-12px -6px}:is(a,button).src:active{opacity:.55}@media (hover:hover){:is(a,button).src:hover{text-decoration:underline;text-underline-offset:3px}}
+.src .ico{width:14px;height:14px;margin:0 3px 0 0;color:var(--ok);stroke-width:2.8;vertical-align:-2px}.src.off{display:block;margin-top:2px;color:var(--warn);white-space:normal}
 /* 還沒排到的天。正在寫的那一天先擺出它會長成的樣子；停下來了就講還差幾天 */
 .soon{margin-top:20px;padding:16px;border-radius:var(--radius);background:var(--bg-card);color:var(--text-dim);font-weight:600}
 .soon.on{margin-top:52px;padding:0;background:none}.soon.on p{font-size:24px;font-weight:700;line-height:1.3}.trip__days>.soon.on:first-child{margin-top:0}
@@ -151,6 +155,16 @@ export class TripView {
       s.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hot(p.n); }); s.addEventListener('pointerleave', () => hot(0));
     }
   }
+  /** 每一處的營業時間後面寫是哪裡查來的。過了的那幾天不用講；查不到的地方上面已經講了 */
+  private proofs(t: Trip, o: ViewOpts) {
+    const today = todayISO(clockOf(t)), lost = new Set(t.doubt), svg = (d: string) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+    for (const r of rows(t)) {
+      if ((r.date && r.date < today) || lost.has(r.name)) continue; const { ok, say, href } = credit(r), card = r.slot < 0 ? this.qa(`#day-${r.n} .side:not(.side--ride,.side--stay) .card`).find(n => n.querySelector('h4')?.textContent === r.name) : this.q(`#s${r.n}-${r.slot + 1} .card`); if (!card || card.querySelector('.src')) continue;
+      const n = make(href ? 'a' : r.state === 'none' ? 'button' : 'span', 'src', say, r.state === 'none' ? () => o.onCheck(r.at) : undefined); if (ok) n.insertAdjacentHTML('afterbegin', svg('<path d="M20 6 9 17l-5-5"/>')); else if (r.state === 'differ') n.classList.add('off'); if (href) Object.assign(n, { href, target: '_blank', rel: 'noopener' });
+      const line = r.slot < 0 ? card.querySelector('.side__note') : r.said ? card.querySelector('.facts li span') : null; if (line) { line.append(make('span', 'gap', ' '), n); continue; } // 空格放在外面：這一行放不下、整段換到下一行的時候，前面才不會空一格
+      const li = make('li', ''), box = card.querySelector('.facts') ?? make('ul', 'facts'); li.innerHTML = svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>') + '<span></span>'; if (r.state === 'none') n.textContent = '幾點開還沒確認'; li.lastElementChild!.append(n); box.prepend(li); if (!box.isConnected) card.insertBefore(box, card.querySelector('.links'));
+    }
+  }
   /** 頁面上有哪些區塊可以跳，照頁內導覽的順序 */
   sections(): Section[] {
     const today = todayISO(this.trip ? clockOf(this.trip) : undefined), all: Section[] = [{ label: '頁首', sel: '.hero' }, ...this.qa('.nav a').map(a => { const sel = a.getAttribute('href')!, on = this.q(sel)?.dataset.date === today; return { label: a.textContent!, sel, ...(on && { today: true }) }; })], day = all.findIndex(s => s.sel === '#day-1');
@@ -201,6 +215,7 @@ export class TripView {
       const it = h.textContent!, inn = h.closest('.hotel'); if (!lost.includes(it)) return; const box = make('div', 'unsure'); box.append(make('p', 'badge badge--warn', inn ? '查不到這間，訂之前先確認' : '查不到這個地方，去之前先確認'), ...(o.busy ? [] : [make('button', 'ed', '真的有', () => o.onSure(it))]));
       if (inn) inn.append(box); else { const card = h.closest('.card')!; card.insertBefore(box, card.querySelector('.facts, .links')); }
     });
+    if (!__ARTIFACT__ && !o.busy && !o.example) this.proofs(t, o);
     if (!__ARTIFACT__ && !o.busy) {
       this.pins(engine.collectPoints(t), o); const full = make('button', 'full', '', () => o.onMap(this.day)); full.setAttribute('aria-label', '打開大張地圖'); full.setAttribute('aria-haspopup', 'dialog'); full.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"/></svg>';
       this.q('.map-wrap')?.prepend(full); this.q('.map-sketch')?.addEventListener('click', () => { if (touch()) o.onMap(this.day); }); // 圖磚還沒載到、載不到的，點示意圖也一樣

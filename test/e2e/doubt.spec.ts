@@ -8,7 +8,7 @@ test('查不到的地方：對話裡講出來，行程頁標在那一站，說�
   const line = p.locator('.log .did', { hasText: '查不到' }); await expect(line).toContainText(`查不到「${FAKE}」。可能是小店沒登記，也可能是 AI 記錯，去之前先確認。`); await expect(line.getByRole('button', { name: '請 AI 換掉' })).toBeVisible();
   await tab(p, '行程'); const stop = p.locator('.stop', { hasText: FAKE }); await expect(stop.locator('.unsure')).toContainText('查不到這個地方，去之前先確認'); await expect(p.locator('.unsure')).toHaveCount(1);
   await p.getByRole('button', { name: '1 處查不到' }).click(); await expect(p.locator('.sheet')).toContainText(FAKE); await expect(p.locator('.sheet').getByRole('button', { name: '請 AI 換掉' })).toBeVisible(); await p.keyboard.press('Escape');
-  await stop.getByRole('button', { name: '真的有' }).click(); await expect(p.locator('.unsure')).toHaveCount(0); await expect(p.locator('.act.ok')).toBeVisible(); await tab(p, '對話'); await expect(line).toHaveCount(0);
+  await stop.getByRole('button', { name: '真的有' }).click(); await expect(p.locator('.unsure')).toHaveCount(0); await expect(p.locator('.bar .act')).toHaveText(/^\d+ 處待確認$/); await expect(stop.locator('.src')).toHaveText('還沒確認'); await tab(p, '對話'); // 真的有，可是幾點開還是沒人對過 await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 test('編出來的店換成附近真的有的，對話下面講換了哪一家；AI 說確定有的就留著、照樣標', async ({ page: p }) => {

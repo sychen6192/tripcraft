@@ -128,6 +128,10 @@ test('一直讀很大的、同一個人開很多分頁：照大小算次數，�
   // 對話合在一起也要整份讀、整份回，送來的再小都一樣
   const chat = await signUp('合明'), at3 = '/api/trips/read-chat/chat'; await call(chat, 'PUT', '/api/trips/read-chat', { trip: sample() }); await call(chat, 'PUT', at3, { messages: talk }); let ok = 0; while (ok < 200 && (await call(chat, 'PUT', at3, { messages: [talk[0]], seen: 0 })).status === 200) ok++; assert.ok(ok > 5 && ok < 100, String(ok));
 });
+test('去地圖上查幾點開：照幾處算，一個人查太多就請他等，不會把大家排隊的那一條佔滿', async () => {
+  const a = await signUp('小明'), b = await signUp('小美'), list = Array.from({ length: 8 }, (_, i) => ({ name: `店${i}`, lat: 23, lng: 120.2 })), ask = (me: Me | null, x: unknown = list) => call(me, 'POST', '/api/proof', { city: '台南', list: x }); assert.equal((await ask(null)).status, 401); assert.equal((await ask(a, [...list, ...list])).status, 400, '一次最多八處');
+  for (let i = 0; i < 15; i++) assert.equal((await ask(a)).status, 200, String(i)); const no = await ask(a, list.slice(0, 1)); assert.equal(no.status, 429); assert.match(no.json.error, /等十分鐘/); assert.equal((await ask(b)).status, 200, '別人照樣查得到');
+});
 test('很多人共用一個位址（手機網路、活動現場）：一個接一個登入都進得來；一直要信又不登入的才擋', async () => {
   const at2 = '10.5.5.5', join = async (i: number) => { const email = `cafe${i}@example.com`; if ((await call(null, 'POST', '/api/login', { email }, at2)).status !== 200) return false; return (await raw(null, 'POST', '/api/auth/mail-in', { email, code: box.last(email)!.code }, at2)).status === 200; };
   for (let i = 0; i < 38; i++) assert.ok(await join(i), '第 ' + i + ' 個'); let sent = 0; for (let i = 0; i < 60; i++) if ((await call(null, 'POST', '/api/login', { email: `fake${i}@example.com` }, at2)).status === 200) sent++; assert.equal(sent, 40); assert.equal((await call(null, 'POST', '/api/login', { email: 'else@example.com' }, '10.5.5.6')).status, 200);

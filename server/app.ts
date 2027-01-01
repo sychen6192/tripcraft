@@ -12,7 +12,8 @@ import { fit, word } from '../shared/fit.ts';
 import { aboutMoney, readScene } from '../shared/money-talk.ts';
 import { bare } from '../shared/brief.ts';
 import { bald, readOops } from '../shared/oops.ts';
-import { DAY, isObj, todayISO, validISO, type Day, type Trip } from '../shared/trip.ts';
+import { readAsks } from '../shared/proof.ts';
+import { DAY, isObj, todayISO, Turn, validISO, type Day, type Trip } from '../shared/trip.ts';
 import { down, runAgent } from './agent.ts';
 import { makeAuth, type User } from './auth.ts';
 import { canSearch, config, hosted, isHome } from './config.ts';
@@ -27,6 +28,7 @@ import { rateOf } from './rates.ts';
 import { timed } from './route.ts';
 import { makeRuns, type Run } from './runs.ts';
 import { makeTrips } from './trips.ts';
+import { checker } from './verify.ts';
 
 /** 使用者在瀏覽器上看到的網址。經過 Tailscale、Cloudflare 時要看它們轉達的，不是自己聽的那個埠 */
 const seenAt = (c: Context) => `${c.req.header('x-forwarded-proto')?.split(',')[0] ?? new URL(c.req.url).protocol.slice(0, -1)}://${c.req.header('x-forwarded-host') ?? c.req.header('host') ?? new URL(c.req.url).host}`;
@@ -93,7 +95,7 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
     const from = c.req.header('origin'); if (!['GET', 'HEAD'].includes(c.req.method) && from && from !== originOf(c) && from !== seenAt(c)) return c.json({ error: '不接受別的網站送來的要求' }, 403);
     await next();
   });
-  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }) }));
+  app.get('/api/config', async c => c.json({ models: await listModels(), model: await pickModel(), search: canSearch, mode: config.mode, login: on ? { required: config.login === 'required', mail: canMail, google: !!config.google, line: !!config.line, link: !!linkable(c), url: config.publicUrl ?? null, share: config.shareUrl ?? null } : null, hosted, ...(hrefOf(config.reach) && { reach: hrefOf(config.reach) }), ...(config.tiles && { tiles: config.tiles }), ...(config.nominatim && { hours: true }) }));
   // 客人的畫面出錯了（web/oops.ts）。沒登入也會出錯，所以誰都能送；一天記三百行就夠了，不讓人拿來塞滿紀錄
   app.post('/api/oops', bodyLimit({ maxSize: 4096 }), async c => {
     const x = readOops(await c.req.json().catch(() => null)); if (!x || often('oops:' + ipOf(c), 10, 3600) || often('oops', 300, 86400)) return c.body(null, 204);
@@ -169,6 +171,12 @@ export async function createApp({ resolve = getModel, db = openDB(config.dataDir
   app.post('/api/route', bodyLimit({ maxSize: 65_536 }), async c => {
     const no = await refuse(c); if (no) return no; const day = fit(((await c.req.json().catch(() => null)) as any)?.day, DAY) as Day | undefined; if (!Array.isArray(day?.slots) || day.slots.length > 25) return c.json({ error: '格式不對' }, 400);
     return c.json({ day: (await timed(day, c.req.raw.signal, true))?.day ?? null });
+  });
+  // 以前排的、自己加的那幾處，幾點開去地圖上查一次。次數照幾處算，不是照送幾次；排在正在寫的行程後面
+  app.post('/api/proof', bodyLimit({ maxSize: 8192 }), async c => {
+    const ok = await allowed(c); if (!ok) return login(c); const b = (await c.req.json().catch(() => null)) as { city?: unknown; list?: unknown } | null, list = readAsks(b?.list); if (!list) return c.json({ error: '格式不對' }, 400);
+    if (often('proof:' + tag(ok.me, c), 120, 600, list.length)) return c.json({ error: '查太多了，等十分鐘再查' }, 429);
+    const atlas = checker(new Turn({ destination: word(b!.city).slice(0, 60), days: [] })); try { return c.json({ proof: await atlas.lookup(list.map(({ lat, lng, ...x }) => ({ ...x, ...(lat !== undefined && { at: { lat, lng: lng! } }) })), c.req.raw.signal) }); } finally { atlas.close(); }
   });
 
   app.post('/api/chat', bodyLimit({ maxSize: 1024 * 1024, onError: c => c.json({ error: '太長了，AI 讀不完。分幾次送。' }, 413) }), async c => {

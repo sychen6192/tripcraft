@@ -7,13 +7,14 @@ import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
 import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
+import { mergeProof, trimProof, weighed, type Proofs } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
 export type Day = Obj & { date?: string; slots: Slot[] };
-export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[]; /** 說好總共排幾天。拿掉一天、插進一天都跟著動，不會比排好的少。還差幾天一律從這裡算（due），復原、換一台、旅伴動過才會一致 */ goal?: number };
+export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[]; /** 每個地方的營業時間是哪裡查來的，見 proof.ts */ proof?: Proofs; /** 說好總共排幾天。拿掉一天、插進一天都跟著動，不會比排好的少。還差幾天一律從這裡算（due），復原、換一台、旅伴動過才會一致 */ goal?: number };
 
 export type Op =
   | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was }
@@ -81,7 +82,7 @@ export function tidy(raw: Trip): Trip {
   });
   // 換掉、改名的就不用再提醒
   const here = placesOf(t), doubt = Array.isArray(raw.doubt) ? [...new Set(raw.doubt)].filter(x => typeof x === 'string' && here.has(x)) : [];
-  if (doubt.length) t.doubt = doubt; if (Number.isInteger(raw.goal) && raw.goal! > 0) t.goal = Math.max(t.days.length, Math.min(raw.goal!, MOST));
+  if (doubt.length) t.doubt = doubt; const proof = trimProof(raw.proof, here); if (proof) t.proof = proof; if (Number.isInteger(raw.goal) && raw.goal! > 0) t.goal = Math.max(t.days.length, Math.min(raw.goal!, MOST));
   return t;
 }
 
@@ -158,6 +159,8 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     const b = trimBrief(v); if (b) t.brief = b; else delete t.brief; if (!days.length) t.goal = b?.days;
   } else if ('set' in op && op.set === 'doubt') {
     t.doubt = v as string[]; // 對不對由 tidy 看
+  } else if ('set' in op && op.set === 'proof') {
+    t.proof = mergeProof(t.proof, v); // 只送這次查到的那幾個，別人同時查的才不會不見
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     const k = op.set, x = fit(v, engine.TRIP[k]);
     if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate') shift(t, x); t[k] = x; }
@@ -184,7 +187,8 @@ export function defer(trip: Trip | null, send: (op: Op) => void): (op: Op) => vo
 const sums = new WeakMap<Trip, string>();
 export function sum(t: Trip | null): string { let s = t && sums.get(t); if (!s) { s = sha1(flat(t && bare(t))).slice(0, 12); if (t) sums.set(t, s); } return s; }
 
-export const check = (t: Trip | null, today = todayISO()) => (t?.days.length ? engine.validateTrip(t, { today }) : { errors: [], warnings: [] });
+/** 檢核：行程自己有沒有打架（引擎），再加上跟查到的營業時間合不合 */
+export const check = (t: Trip | null, today = todayISO()): { errors: string[]; warnings: string[] } => (t?.days.length ? weighed(t, engine.validateTrip(t, { today })) : { errors: [], warnings: [] });
 /** 檢核說的是「少了資料」，不是「互相矛盾」。自己加的站常常還沒有座標，不要當成衝突嚇人 */
 export const lacking = (e: string) => e.startsWith('缺 ');
 
@@ -234,7 +238,7 @@ export class Turn {
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
     if ('reset' in raw) return { reset: true };
-    if ('set' in raw && (raw.set === 'brief' || raw.set === 'doubt')) return { set: '', value: null }; // 條件是使用者說的，查不查得到是伺服器對的，模型都不能改
+    if ('set' in raw && ['brief', 'doubt', 'proof'].includes(raw.set)) return { set: '', value: null }; // 條件是使用者說的，查不查得到、哪裡查的是伺服器對的，模型都不能改
     // 出發日是他自己挑的，小模型偶爾會寫成別天。他的話裡真的有那天，就是前面聽錯了，照模型的
     if ('set' in raw && raw.set === 'startDate' && this.told && !this.start!.brief!.guess && this.start!.startDate && !spoken(this.heard, raw.value)) return { ...raw, value: this.start!.startDate };
     if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)).filter(c => typeof c !== 'string' || !empty(c).length) : raw.chips };

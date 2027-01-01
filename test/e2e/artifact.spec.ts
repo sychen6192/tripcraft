@@ -64,7 +64,7 @@ test('排到一半去看別份：在背後寫完；頁面被關掉的話說沒�
   await fresh(page); await start(); await page.reload(); await expect(page.locator('.log .user').first()).toHaveText('台南三天兩夜'); await expect(page.locator('.bad')).toHaveText('剛才那句沒寫完。'); await expect(page.getByRole('button', { name: '再試一次' })).toHaveCount(0); await script(page, { text: full }); await page.getByRole('button', { name: /^把剩下的 [12] 天寫完$/ }).click(); await idle(page); await expect(page.locator('.bad')).toHaveCount(0); await expect(page.locator('.did')).toContainText('排好了，3 天、9 站'); await whole();
 });
 test('自己加一站：這裡查不到座標，說的是「要補」不是「衝突」，按一下就請 AI 補', async ({ page }) => {
-  await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('沒有衝突'); await page.getByRole('button', { name: '自己排' }).first().click();
+  await page.locator('.home .open').first().click(); await tab(page, '行程'); await expect(page.locator('.act.ok')).toContainText('沒有衝突'); await expect(page.locator('.src')).toHaveCount(0); await page.locator('.act.ok').click(); await expect(page.locator('.sheet')).toContainText('營業時間是 AI 寫的，去之前先確認'); await done(page); await page.getByRole('button', { name: '自己排' }).first().click();
   await page.getByLabel('加一站').fill('神農街'); await page.getByRole('button', { name: '加進來' }).click(); await expect(page.locator('li.row')).toHaveCount(4); await done(page);
   await page.getByRole('button', { name: '1 處要補' }).click(); await expect(page.locator('.says li')).toHaveText(['第 1 天「神農街」還沒有地圖位置']);
   await script(page, { text: '補好了。' }); await page.getByRole('button', { name: '請 AI 補' }).click(); await idle(page); expect((await calls(page))[0].last).toContain('「神農街」還沒有地圖位置');

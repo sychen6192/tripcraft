@@ -45,6 +45,8 @@ export const engine = {
   parseTimeRanges: parse.parseTimeRanges as (time: unknown) => [number, number][],
   /** 只寫了開始的，當作一個小時 */
   parseRange: parse.parseRange as (time: unknown) => [number, number] | null,
+  /** 「早餐」「午餐」大概是幾點到幾點；看不出來是 null */
+  mealWindow: parse.mealWindow as (meal: unknown) => [number, number] | null,
   /** 一天裡每一站的起訖。過了半夜的接著往上加，凌晨一點是 1500 */
   dayRanges: parse.dayRanges as (slots: { time?: string }[]) => ([number, number] | null)[],
   parseDurationMinutes: parse.parseDurationMinutes as (s: unknown) => number | null,

@@ -14,12 +14,13 @@ export interface Out {
 }
 
 export interface Left { missing: string[]; errors: string[]; rest: string[] }
-/** 收尾：還沒寫完、有衝突、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次 */
-export async function finish(turn: Turn, asked: string, said: () => string, again: (kind: 'nudge' | Left, status: string) => Promise<boolean>, all = false) {
+/** 收尾：還沒寫完、有衝突、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次。facts 是每天都寫了之後，先去對地點和營業時間：那天沒開的也算衝突 */
+export async function finish(turn: Turn, asked: string, said: () => string, again: (kind: 'nudge' | Left, status: string) => Promise<boolean>, all = false, facts?: () => Promise<void>) {
   const mute = !said().trim(), has = !!turn.trip?.days.length, told = turn.told; turn.idle = false; if (turn.noted && !turn.touched.length) return;
   if (!turn.touched.length && (mute || claims(said(), asked, has, told)) && !(await again('nudge', mute ? 'AI 沒有回答，再問一次' : '行程還沒真的更新，再做一次'))) return;
   if (!turn.touched.length) { turn.idle = !has && unwritten(said(), asked, told); return; }
   for (let k = 0, seen = ''; k < 3; k++) {
+    if (facts && !turn.todo().missing.length) await facts();
     // 缺的區塊等每天都寫完再提；只有一步步呼叫工具的才需要提，一次寫完整份的不會漏
     const todo = turn.todo(), left: Left = { ...todo, rest: all && !todo.missing.length ? turn.rest : [] }, mark = `${turn.trip?.days.length}|${left.errors.length}|${left.rest.length}`;
     if (!(left.missing.length + left.errors.length + left.rest.length) || mark === seen) return;
@@ -28,7 +29,7 @@ export async function finish(turn: Turn, asked: string, said: () => string, agai
   }
 }
 
-export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean; /** 他在講帳：把原話交出去記 */ money?: (text: string) => Promise<unknown>; /** 真的有的店，見 prompt.ts */ shops?: string }): Promise<Turn> {
+export async function textTurn(o: { call: Call; rules: string; past: Plain[]; text: string; trip: Trip | null; /** 接著做到一半的；這時 text 是系統提醒，asked 才是使用者說的 */ turn?: Turn; asked?: string; web: boolean; today: string; out: Out; aborted?: () => boolean; /** 他在講帳：把原話交出去記 */ money?: (text: string) => Promise<unknown>; /** 真的有的店，見 prompt.ts */ shops?: string; /** 寫完就去對地點和營業時間，見 finish。artifact 沒有 */ facts?: () => Promise<void> }): Promise<Turn> {
   const turn = o.turn ?? new Turn(o.trip, o.today.slice(0, 10)), { out } = o;
   turn.hear(o.past, o.asked ?? o.text);
   const ask = async (past: Plain[], text: string, web: boolean, show: (prose: string) => void) => {
@@ -51,6 +52,6 @@ export async function textTurn(o: { call: Call; rules: string; past: Plain[]; te
     out.status(status); const before = said;
     const next = await ask(past(), kind === 'nudge' ? turnNudge('text', turn.told) : turnFix(kind, 'text'), false, p => { if (p) out.text((said = before + '\n\n' + p)); });
     return !next.cut || next.count > 0;
-  });
+  }, false, o.facts);
   return turn;
 }

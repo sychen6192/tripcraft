@@ -4,8 +4,8 @@
 /** 有這一塊就代表該問的問過了，空的也算 */
 export interface Brief { /** 說好要幾天。排好之後看行程本身，不看這個 */ days?: number; /** 出發日是先幫他抓的，不是他說的 */ guess?: true; /** 他只說了大概：3 月、過年後 */ when?: string; people?: number; who?: string[]; pace?: string; from?: string; ride?: string; budget?: string; like?: string[]; /** 要注意的：吃素、膝蓋不好 */ care?: string[] }
 
-/** 拿掉條件、查不到的記號、說好要排幾天，剩下的才是行程。給檢核看、給別人看的都先過這裡 */
-export const bare = <T extends object>(t: T): T => { const { brief, doubt, goal, ...rest } = t as T & { brief?: unknown; doubt?: unknown; goal?: unknown }; return rest as T; };
+/** 拿掉條件、查不到的記號、說好要排幾天、營業時間是哪裡查的，剩下的才是行程。給檢核看、給別人看的都先過這裡 */
+export const bare = <T extends object>(t: T): T => { const { brief, doubt, goal, proof, ...rest } = t as T & Record<'brief' | 'doubt' | 'goal' | 'proof', unknown>; return rest as T; };
 
 /** 步調：[畫面上寫的, 給模型看的]。小模型光看到「輕鬆」不知道要怎麼排，所以講到幾個點、幾點出門 */
 export const PACE: Record<string, [string, string]> = {

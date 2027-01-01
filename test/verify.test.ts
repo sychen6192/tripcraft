@@ -11,13 +11,13 @@ const MAP: Record<string, { at: [number, number]; box?: number[]; also?: Record<
   '中山公園#台北': { at: [25.0386, 121.56] }, '中山公園#台中': { at: [24.1447, 120.6848] }, 台中車站: { at: [24.1372, 120.6869] }, '春水堂#台北': { at: [25.04, 121.56] }, 鹿港天后宮: { at: [24.0567, 120.4328] }, '天后宮#1': { at: [23.9, 120.58] }, '天后宮#2': { at: [24.2, 120.5] }, '鼎泰豐#信義店': { at: [25.0334, 121.5301] },
 };
 const WEB: Record<string, string> = { 阿堂鹹粥: '台南早餐吃阿堂鹹粥，西門路上，早上五點開。', 謝宅: '謝宅是台南的老屋民宿，在西市場旁邊。' };
-let llm: Awaited<ReturnType<typeof mockLLM>>, asked: { map: URL[]; web: string[] } = { map: [], web: [] }, down: boolean | number = false, broke = 0; const real = globalThis.fetch; // down 是數字就只斷那幾次
+let llm: Awaited<ReturnType<typeof mockLLM>>, asked: { map: URL[]; web: string[]; /** 在背景查幾點開的，框很小 */ hours: string[] } = { map: [], web: [], hours: [] }, down: boolean | number = false, broke = 0; const real = globalThis.fetch; // down 是數字就只斷那幾次
 test.before(async () => {
   llm = await mockLLM([], { fallback: body => ({ text: /在地圖上登記的名字/.test(JSON.stringify(body.messages.at(-1))) ? '1. สยามพารากอน｜Siam Paragon\n2. 不知道' : '好' }) }); Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_POLISH: 'off', OSRM_URL: 'off', NOMINATIM_URL: 'http://map.test', SEARXNG_URL: 'http://searx.test' });
   mock.method(globalThis, 'fetch', async (u: string | URL | Request, init?: RequestInit) => {
     const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); if (down) { broke++; if (typeof down === 'number') down--; throw new Error('fetch failed'); } const q = url.searchParams.get('q')!;
     if (url.hostname === 'searx.test') { asked.web.push(q); return Response.json({ results: Object.entries(WEB).filter(([k]) => q.includes(k)).map(([title, content]) => ({ title, url: 'https://a.tw', content })) }); }
-    asked.map.push(url); const [x0, y1, x1, y0] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [-180, 90, 180, -90], bits = [...q.replace(/台南|台北(?!車站)|台中(?!車站)|彰化|\s/g, '')];
+    const [x0, y1, x1, y0] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [-180, 90, 180, -90]; if (x1 - x0 < 0.3) asked.hours.push(q); else asked.map.push(url); const bits = [...q.replace(/台南|台北(?!車站)|台中(?!車站)|彰化|\s/g, '')];
     return Response.json(Object.entries(MAP).filter(([k, m]) => bits.every(c => (k + Object.values(m.also ?? {}).join('')).includes(c)) && m.at[0] > y0 && m.at[0] < y1 && m.at[1] > x0 && m.at[1] < x1).map(([k, m]) => [k.split('#')[0], m] as const).map(([name, m]) => ({ name, display_name: name + ', 某市', lat: String(m.at[0]), lon: String(m.at[1]), type: m.type ?? 'attraction', category: m.road ? 'highway' : 'tourism', namedetails: { name, ...m.also }, boundingbox: (m.box ?? [m.at[0] - 0.0005, m.at[0] + 0.0005, m.at[1] - 0.0005, m.at[1] + 0.0005]).map(String) })));
   });
 });
@@ -25,7 +25,7 @@ test.after(() => llm.close());
 const at = (name: string, lat?: number, lng?: number) => ({ name, ...(lat !== undefined && { lat, lng }) }), base = (trip: Partial<Trip> = {}): Trip => ({ destination: '台南', startDate: '2027-03-12', days: [], ...trip });
 /** 對一天，回哪些位置改了、哪些查不到 */
 async function look(slots: object[], o: { dining?: object[]; trip?: Trip; heard?: string; /** 問地圖上登記的名字時，模型回什麼 */ says?: string | Error } = {}) {
-  const { checker } = await import('../server/verify.ts'), turn = new Turn(o.trip ?? base()); turn.heard = o.heard ?? ''; turn.apply({ set: 'day', n: 1, value: { slots, ...(o.dining && { dining: o.dining }) } }); asked = { map: [], web: [] };
+  const { checker } = await import('../server/verify.ts'), turn = new Turn(o.trip ?? base()); turn.heard = o.heard ?? ''; turn.apply({ set: 'day', n: 1, value: { slots, ...(o.dining && { dining: o.dining }) } }); asked = { map: [], web: [], hours: [] };
   const c = checker(turn), r = await c.day(turn.trip!.days[0]); if (r.day) turn.apply({ set: 'day', n: 1, value: r.day }); const said: string[] = []; await c.again(async p => { said.push(p); if (o.says instanceof Error) throw o.says; return o.says ?? ''; }); const m = c.mark(); if (m) turn.apply(m); return { turn, c, said, lost: r.lost, moved: !!r.day, slots: turn.trip!.days[0].slots };
 }
 
@@ -65,7 +65,7 @@ test('目的地有好幾個城市就都找；和歌山不是「和」歌山', as
 test('地圖和網路上都沒有的記在行程上；使用者自己講的、原本就有的、不是地方的不懷疑', async () => {
   const fake = at('海風老宅咖啡館', 22.99, 120.2); let r = await look([at('赤崁樓', 22.9975, 120.2025), fake, at('回飯店休息', 22.99, 120.2)], { dining: [{ place: '阿堂鹹粥' }, { place: '巷口沒有這家' }] });
   assert.deepEqual(r.lost, ['海風老宅咖啡館', '巷口沒有這家']); assert.deepEqual(r.turn.trip!.doubt, r.lost); assert.deepEqual(asked.web, ['海風老宅咖啡館 台南', '阿堂鹹粥 台南', '巷口沒有這家 台南']);
-  assert.deepEqual((await look([fake], { heard: '我想去海風老宅咖啡館，再排兩站' })).lost, []); assert.deepEqual((await look([fake], { trip: base({ days: [{ slots: [fake] }] }) })).lost, []); assert.equal(asked.map.length, 0, '原本就在的不用再查');
+  assert.deepEqual((await look([fake], { heard: '我想去海風老宅咖啡館，再排兩站' })).lost, []); assert.deepEqual((await look([fake], { trip: base({ days: [{ slots: [fake] }] }) })).lost, []); assert.equal(asked.map.length, 0, '原本就在的不用再查'); assert.deepEqual(asked.hours, ['海風老宅咖啡館'], '只在背景查一次它幾點開');
   // 換掉就不用再提醒；沒換的留著
   r = await look([fake, at('神農街', 22.9977, 120.1962)]); assert.equal(r.c.mark(), null, '沒有變就不用再送'); assert.equal(applyOp(r.turn.trip, { set: 'title', value: '台南' })!.trip.doubt!.length, 1); assert.equal(applyOp(r.turn.trip, { set: 'day', n: 1, value: { slots: [at('神農街', 22.9977, 120.1962)] } })!.trip.doubt, undefined);
 });

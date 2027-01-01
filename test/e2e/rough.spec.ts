@@ -92,7 +92,7 @@ test('第一次上傳失敗，等它再試的時候又加了一天：只會多�
   await plan(p); await idle(p); await ask(p, '再加一天'); await idle(p); await p.clock.install(); go(); await expect.poll(async () => { await p.clock.fastForward(16_000); return n; }).toBe(2); await stored(p); await expect.poll(() => above(p)).toBe('3/3/3/1，6 句'); await p.reload(); await tab(p, '行程'); await expect(p.locator('.day')).toHaveCount(4); await c.close();
 });
 test('登入了、開兩個分頁，正在改的那一頁還沒把修改送出去就被關掉：另一頁接著收，那個修改也在', async ({ browser }) => {
-  const { c, p } = await ready(browser), q = await beside(c, p); await expect(q.locator('.day')).toHaveCount(3); await p.bringToFront(); await p.route('**/ops', r => r.abort()); await tab(p, '對話'); await ask(p, '再加一天'); await expect.poll(() => p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:run:') && JSON.parse(localStorage[k]).n === 1))).toBe(true); await p.close();
+  const { c, p } = await ready(browser), q = await beside(c, p); await expect(q.locator('.day')).toHaveCount(3); await p.bringToFront(); await p.route('**/ops', r => r.abort()); await tab(p, '對話'); await ask(p, '再加一天'); await expect.poll(() => p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:run:') && JSON.parse(localStorage[k]).n >= 1))).toBe(true); await p.close();
   await expect(q.locator('.banner')).toHaveCount(0); await idle(q); await expect(q.locator('.day')).toHaveCount(4); await stored(q); await expect.poll(() => above(q)).toBe('3/3/3/1，6 句'); await q.reload(); await tab(q, '行程'); await expect(cards(q)).toHaveCount(10); await c.close();
 });
 test('開兩個分頁，修改卡在路上的時候旁邊那頁重新整理：兩邊都會送，主機只算一次，舊的也不會蓋掉新的', async ({ browser }) => {

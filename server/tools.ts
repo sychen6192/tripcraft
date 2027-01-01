@@ -80,7 +80,7 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
   const nudge = (r: object) => { const next = ('ERROR' in r ? '先把上面的 ERROR 修好。' : '') + turn.next; return next ? { ...(Array.isArray(r) ? { results: r } : r), NEXT: next } : r; };
   /** 套用、通知畫面，然後把檢核結果直接還給模型，讓它自己接著修 */
   const run = (...raw: Op[]) => settle(put(...raw), raw);
-  const record = () => { const mark = atlas.mark(); if (mark && turn.apply(mark)) emit.op(mark); };
+  const record = () => { const mark = atlas.mark(); for (const o of [...(mark ? [mark] : []), ...atlas.proven()]) if (turn.apply(o)) emit.op(o); };
   /** 查不到的跟模型說，附上可以換成什麼。同一天、同一塊只提醒一次，不然小模型會一直換來換去 */
   const unsure = async (at: number | string, lost: string[]) => {
     if (!lost.length || hinted.has(at)) return {}; hinted.add(at); const near = typeof at === 'number' ? turn.trip?.days[at - 1] : undefined, more: string[] = []; for (const x of lost.slice(0, 3)) { const s = await atlas.instead(x, near); if (s) more.push(`「${x}」${s}`); }

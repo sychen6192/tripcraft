@@ -9,20 +9,20 @@ import { mockLLM, type Mock } from './mock-llm.ts';
 import { shopSite, TAINAN } from './shop-site.ts';
 
 // 從真的店家清單挑：清單是假的資料站（見 shop-site.ts），地圖只認得三個地方
-let llm: Mock, site: Awaited<ReturnType<typeof shopSite>>, dir = '', map: string[] = []; const real = globalThis.fetch, MAP: Record<string, [number, number]> = { 台南: [22.9975, 120.2025], 赤崁樓: [22.9975, 120.2025], 安平古堡: [23.0016, 120.1608] };
+let llm: Mock, site: Awaited<ReturnType<typeof shopSite>>, dir = '', map: string[] = [], /** 在背景查幾點開的，框很小 */ hours: string[] = []; const real = globalThis.fetch, MAP: Record<string, [number, number]> = { 台南: [22.9975, 120.2025], 赤崁樓: [22.9975, 120.2025], 安平古堡: [23.0016, 120.1608] };
 const at = (name: string, lat = TAINAN.lat, lng = TAINAN.lng) => ({ name, lat, lng }), base = (trip: Partial<Trip> = {}): Trip => ({ destination: '台南', startDate: '2027-03-12', days: [], ...trip });
 test.before(async () => {
   llm = await mockLLM([], { fallback: body => { const q = JSON.stringify(body.messages.at(-1)); return { text: /在地圖上登記的名字/.test(q) ? '1. 不知道\n2. 不知道' : /這趟行程裡有幾家/.test(q) ? '1. 留著\n2. 六千牛肉湯' : '好。' }; } }); site = await shopSite(); dir = mkdtempSync(join(tmpdir(), 'pick-')); Object.assign(process.env, { LLM_BASE_URL: llm.url, LLM_MODELS: 'mock', LLM_POLISH: 'off', OSRM_URL: 'off', WEATHER_URL: 'off', NOMINATIM_URL: 'http://map.test' }); mock.method(console, 'log', () => {});
-  mock.method(globalThis, 'fetch', async (u: string | URL | Request, init?: RequestInit) => { const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); const q = url.searchParams.get('q')!; map.push(q); return Response.json(Object.entries(MAP).filter(([k]) => q.endsWith(k)).map(([name, [lat, lon]]) => ({ name, display_name: name, lat: String(lat), lon: String(lon), type: 'attraction' }))); });
+  mock.method(globalThis, 'fetch', async (u: string | URL | Request, init?: RequestInit) => { const url = new URL(u instanceof Request ? u.url : u); if (url.hostname === '127.0.0.1') return real(u, init); const q = url.searchParams.get('q')!, [x0, , x1] = url.searchParams.get('viewbox')?.split(',').map(Number) ?? [0, 0, 9]; (x1 - x0 < 0.3 ? hours : map).push(q); return Response.json(Object.entries(MAP).filter(([k]) => q.endsWith(k)).map(([name, [lat, lon]]) => ({ name, display_name: name, lat: String(lat), lon: String(lon), type: 'attraction' }))); });
   (await import('../server/shops.ts')).openShops(site.url, dir);
 });
-test.beforeEach(() => { map = []; });
+test.beforeEach(() => { map = []; hours = []; });
 test.after(async () => { await (await import('../server/shops.ts')).closeShops(); llm.close(); site.close(); rmSync(dir, { recursive: true, force: true }); });
 const atlas = async (trip: Trip | null, heard = '') => { const turn = new Turn(trip); turn.heard = heard; return { turn, c: (await import('../server/verify.ts')).checker(turn) }; };
 const FAKE = { theme: '老城', slots: [at('赤崁樓'), at('阿堂鹹粥', 22.97, 120.22), at('赤崁老宅冰室', 22.9973, 120.2021)], dining: [{ meal: '午餐', place: '老城阿嬤的牛肉湯', time: '12:00', note: '開了五十年，人很多', dishes: [{ name: '牛肉湯', price: '180 元' }] }, { meal: '晚餐', place: '福泰飯桌' }] };
 
 test('真的小店不再說查不到，也不用去地圖排隊；編的才說。位置寫錯的換成清單上的', async () => {
-  const { turn, c } = await atlas(base()); turn.apply({ set: 'day', n: 1, value: FAKE }); const r = await c.day(turn.trip!.days[0]); assert.deepEqual(r.lost, ['赤崁老宅冰室', '老城阿嬤的牛肉湯']); assert.ok(!map.some(q => /阿堂|福泰/.test(q)), map.join());
+  const { turn, c } = await atlas(base()); turn.apply({ set: 'day', n: 1, value: FAKE }); const r = await c.day(turn.trip!.days[0]); assert.deepEqual(r.lost, ['赤崁老宅冰室', '老城阿嬤的牛肉湯']); assert.ok(!map.some(q => /阿堂|福泰/.test(q)), map.join()); await c.settled(2000); assert.deepEqual(hours, ['阿堂鹹粥', '福泰飯桌'], '真的有的，在背景查它幾點開；查不到的不用');
   const moved = r.day!.slots[1]; assert.ok(Math.abs(moved.lat! - 22.9939) < 0.01, `${moved.lat}`);
   // 換成什麼：附近真的有的，寫著賣什麼、多遠；賣一樣東西的在前面
   const say = await c.instead('老城阿嬤的牛肉湯', turn.trip!.days[0]); assert.match(say, /^(?:名字像的有.+；)?附近真的有的：\S*牛肉湯（/); assert.match(say, /公尺）/);
