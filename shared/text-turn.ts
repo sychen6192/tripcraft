@@ -14,8 +14,8 @@ export interface Out {
   source(url: string, title: string): void;
 }
 
-export interface Left { missing: string[]; errors: string[]; rest: string[]; /** 條件沒照做的 */ wish: string[] }
-/** 收尾：還沒寫完、有衝突、條件沒照做、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次；條件只提一次，有的本來就湊不出來。facts 是每天都寫了之後，先去對地點和營業時間：那天沒開的也算衝突 */
+export interface Left { missing: string[]; errors: string[]; rest: string[]; /** 條件沒照做的 */ wish: string[]; /** 改了出發日，還照原本的日子寫的 */ late: string[] }
+/** 收尾：還沒寫完、有衝突、條件沒照做、出發日改了內文沒跟上、只說沒做、或只顧著想沒有回答，就再叫模型一次。有進展才繼續，最多三次；條件和內文只提一次，有的本來就湊不出來、不用改。facts 是每天都寫了之後，先去對地點和營業時間：那天沒開的也算衝突 */
 export async function finish(turn: Turn, asked: string, said: () => string, again: (kind: 'nudge' | Left, status: string) => Promise<boolean>, all = false, facts?: () => Promise<void>) {
   const mute = !said().trim(), has = !!turn.trip?.days.length, told = turn.told; turn.idle = false; if (turn.noted && !turn.touched.length) return;
   if (!turn.touched.length && (mute || claims(said(), asked, has, told)) && !(await again('nudge', mute ? 'AI 沒有回答，再問一次' : '行程還沒真的更新，再做一次'))) return;
@@ -23,10 +23,10 @@ export async function finish(turn: Turn, asked: string, said: () => string, agai
   for (let k = 0, seen = '', once = false; k < 3; k++) {
     if (facts && !turn.todo().missing.length) await facts();
     // 缺的區塊等每天都寫完再提；只有一步步呼叫工具的才需要提，一次寫完整份的不會漏
-    const todo = turn.todo(), left: Left = { ...todo, rest: all && !todo.missing.length ? turn.rest : [], wish: once || todo.missing.length ? [] : turn.wishes() }, mark = `${turn.trip?.days.length}|${left.errors.length}|${left.rest.length}`;
-    if (!(left.missing.length + left.errors.length + left.rest.length + left.wish.length) || (mark === seen && !left.wish.length)) return;
-    seen = mark; once ||= left.wish.length > 0;
-    if (!(await again(left, left.missing.length ? '還有幾天沒寫，接著寫' : left.errors.length ? `檢查到 ${left.errors.length} 個衝突，正在修` : left.rest.length ? '每天都排好了，把剩下的補完' : `有 ${left.wish.length} 項條件沒照做，正在改`))) return;
+    const todo = turn.todo(), left: Left = { ...todo, rest: all && !todo.missing.length ? turn.rest : [], wish: once || todo.missing.length ? [] : turn.wishes(), late: once || todo.missing.length ? [] : turn.late }, asks = left.wish.length + left.late.length, mark = `${turn.trip?.days.length}|${left.errors.length}|${left.rest.length}`;
+    if (!(left.missing.length + left.errors.length + left.rest.length + asks) || (mark === seen && !asks)) return;
+    seen = mark; once ||= asks > 0;
+    if (!(await again(left, left.missing.length ? '還有幾天沒寫，接著寫' : left.errors.length ? `檢查到 ${left.errors.length} 個衝突，正在修` : left.rest.length ? '每天都排好了，把剩下的補完' : left.wish.length ? `有 ${left.wish.length} 項條件沒照做，正在改` : `內文還有 ${left.late.length} 句是舊的日子，正在改`))) return;
   }
 }
 

@@ -83,7 +83,7 @@ export const empty = (s: string): string[] => [...new Set(EMPTY.flatMap(r => s.m
 
 // —— 潤稿 ——
 /** 行程裡寫給人看的欄位。名字、時間、價格、營業時間不在這裡 */
-const PROSE = new Set(['review', 'theme', 'summary', 'note', 'tips', 'reason', 'alerts', 'entry', 'payment', 'ticketTip', 'seasonal', 'packing', 'item', 'label', 'apps']);
+export const PROSE = new Set(['review', 'theme', 'summary', 'note', 'tips', 'reason', 'alerts', 'entry', 'payment', 'ticketTip', 'seasonal', 'packing', 'item', 'label', 'apps']);
 /** 一兩個詞的，照樣換成台灣的說法。「打車」不換的話，地圖也認不得是開車 */
 const WORDS = new Set(['mode']);
 /** 必填的，太空也不能整格拿掉 */

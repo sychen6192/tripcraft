@@ -253,6 +253,13 @@ export function spoken(lines: Line[]): string[] { const by = new Map<string, num
 /** 沒做到的，一個條件一句。給模型看，也給他請 AI 改的時候用。only 有給就只留那幾句 */
 export const unmet = (t: Trip | null, only: (l: Line, of: Of) => boolean = () => true): string[] => met(t).terms.flatMap(m => { const a = m.lines.filter(l => l.miss && only(l, m.of!)); return a.length ? [`${m.ask}：${spoken(a).join('；')}`] : []; });
 
+/** 面板上的按鈕替他說的話：開頭一行，下面一行一個，抄檢查的結果、行程上的字。開頭只用這幾句，才認得出哪幾行不是他自己講的 */
+export const HEAD = { clash: '幫我把這些衝突修好', lack: '幫我把這些補好', doubt: '幫我把查不到的換成查得到的，其他看看要不要調整', shut: '幫我把可能沒開的換成別的，其他看看要不要調整', look: '幫我看看這些要不要調整', wish: '這幾項沒照我說的條件做，幫我改好', late: '出發日改過了，這幾句還照原本的日子寫，幫我改好' };
+export const order = (h: keyof typeof HEAD, a: string[]) => (a.length ? `${HEAD[h]}：\n${a.map(s => '- ' + s).join('\n')}` : '');
+const COPIED = new RegExp(`((?:${Object.values(HEAD).join('|')})：)(?:\\n- .*)+`, 'g');
+/** 他自己講的。抄過去的那幾行拿掉：「三月比台北少雨」不是他要改去台北，「高鐵票」也不是他說訂好了 */
+export const his = (s: string) => s.replace(COPIED, '$1');
+
 const SWITCH = /[改換](?:成|為|去|到|排|玩|走|個|做)*/, ONE_DAY = /第\s*[\d一二兩三四五六七八九十]+\s*[天站晚]|最後一[天晚]|[那隔當]天|[早午晚]餐/, NOT_GO = /(?:不|別|沒)(?:想|要|用|打算)?再?[去排玩]|取消|放棄|跳過|不要了/, OTHER = /(?:別的?|其他|另外?一?個?|一?個)(?:地方|城市|縣市|國家|地點)/;
 /** 他要換去別的地方，哪些條件還算數。為那裡點名的、說不去的、看過說這樣就好的，到了別的地方都不算，這次又講到的才留；人、步調、吃的照舊。
  *  還是同一個地方（「整個重排」）就原封不動。said 是他說過的話，一則一個，最後一則是現在這句；只往回看三則 */

@@ -70,7 +70,7 @@ export function makeTrips(db: DB) {
   const hands = new Map<string, string>();
   /** 動手之前先留一份，改壞了換得回來。請 AI 改的一輪一份；自己改的隔一陣子一份，AI 剛寫好的也先留；換旅伴動手的時候也留，不然他一站一站拿掉，每次都不到一半，就沒有一份是完整的；整份換掉、一次少掉一半以上的一定留。一模一樣的只留新的，最上面那份永遠是剛剛被改掉的 */
   function keep(r: Row, old: Trip, ops: (Op & { k?: string })[], user: string, now: Trip) {
-    const last = s.past.get(r.id) as { at: number; ai: number; user: string | null } | undefined, ago = Date.now() - (last?.at ?? 0), round = (op: { k?: string }) => ROUND.exec(op.k ?? '')?.[1], big = ops.filter(op => !('set' in op && ['brief', 'doubt', 'proof', 'theme'].includes(op.set)));
+    const last = s.past.get(r.id) as { at: number; ai: number; user: string | null } | undefined, ago = Date.now() - (last?.at ?? 0), round = (op: { k?: string }) => ROUND.exec(op.k ?? '')?.[1], big = ops.filter(op => !('set' in op && ['brief', 'doubt', 'drift', 'proof', 'theme'].includes(op.set)));
     const ai = ops.some(op => { const x = round(op); return x && !` ${r.took}`.includes(` ${x}:`); }), whole = ops.some(op => 'reset' in op && !op.on) || stops(now) * 2 < stops(old), hand = big.some(op => !round(op));
     if (old.days.length && (ai || whole || (hand && (!last || last.ai)) || (last && big.length > 0 && (ago > GAP || (user !== r.owner && hands.get(r.id) !== user))))) stash(r, r.data, old, user, ai);
     if (big.length) hands.set(r.id, user);

@@ -3,16 +3,18 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Brief } from '../shared/brief.ts';
 import { engine } from '../shared/engine.ts';
 import { dated, retune } from '../shared/ask.ts';
+import { order } from '../shared/met.ts';
 import { todayISO, validISO, type Op, type Trip } from '../shared/trip.ts';
+import { behind } from '../shared/when.ts';
 import { Conditions } from './Ask.tsx';
 import { Before } from './Before.tsx';
-import { Check } from './Check.tsx';
+import { Check, verdict } from './Check.tsx';
 import { fileName, tripPage } from './export.ts';
 import { saveFile } from './platform.ts';
 import { Share } from './Share.tsx';
 import { Sheet } from './Sheet.tsx';
 import { useStore } from './store.ts';
-import { Icon, PickWhen, type Say } from './ui.tsx';
+import { Dot, Icon, PickWhen, type Say } from './ui.tsx';
 
 export type Pop = '' | 'check' | 'out' | 'look' | 'past';
 /** 每種顏色叫什麼、在畫面上是哪個色（跟 shared/look.css 的主色同一組） */
@@ -35,16 +37,19 @@ export function Panels(p: Omit<Parameters<typeof Check>[0], 'onClose' | 'onTerms
   return null;
 }
 
-/** 改了日期，後面的天跟著挪就好；條件變了要重新排，所以多給一顆按鈕 */
+/** 改了日期，後面的天和待辦會跟著挪，程式看不出該怎麼換的幾句要請 AI 改；條件變了要重新排。按哪一顆都一起講。
+ *  改完怎麼了就寫在日期下面，不跳提示：提示三秒就走，手機上還會蓋住下面的按鈕 */
 function Look(p: Parameters<typeof Panels>[0]) {
-  const rec = useStore().list.find(r => r.id === p.id), { trip } = p, theme = trip.theme || engine.pickTheme(trip.title), now: Brief = trip.brief ?? {}, [was] = useState(now), line = retune(was, now), set = (value: Brief) => p.onEdit({ set: 'brief', value });
+  const rec = useStore().list.find(r => r.id === p.id), { trip } = p, theme = trip.theme || engine.pickTheme(trip.title), now: Brief = trip.brief ?? {}, [was] = useState(now), [from] = useState(trip.startDate), moved = trip.startDate !== from, v = verdict(trip, p.example), clash = moved ? v.clash.length : 0, look = [clash && `${clash} 處衝突`, v.rebook.length && `${v.rebook.length} 筆要改期`].filter(Boolean).join('，'), line = retune(was, now), old = behind(trip), ask = () => { p.set(''); p.onAsk([line, order('late', old)].filter(Boolean).join('\n')); }, set = (value: Brief) => p.onEdit({ set: 'brief', value });
   // 電腦上一個字一個字打的時候，年份會先經過 0002、0202。打的等他停下來、離開這一格才存，用選的馬上存
   const [day, setDay] = useState(trip.startDate ?? ''), typing = useRef(false), timer = useRef(0), keep = (v: string) => { clearTimeout(timer.current); if (validISO(v) && v >= '2000') { if (v !== trip.startDate) p.onEdit({ set: 'startDate', value: v }); } else setDay(trip.startDate ?? ''); };
   useEffect(() => { setDay(trip.startDate ?? ''); }, [trip.startDate]);
   return <Sheet title="日期和條件" onClose={() => p.set('')} corner><div className="form">
     <fieldset disabled={p.busy}><div className="rows"><PickWhen label="出發日" text={trip.startDate ? dated(trip.startDate, todayISO()) : '挑日期'} value={day} onKeyDown={() => { typing.current = true; }} onChange={e => { const v = e.target.value; setDay(v); clearTimeout(timer.current); if (typing.current) timer.current = window.setTimeout(keep, 1200, v); else keep(v); }} onBlur={() => { keep(day); typing.current = false; }} />
-      <Conditions b={now} set={set} /></div>
-      {line && <button type="button" className="btn main" onClick={() => { p.set(''); p.onAsk(line); }}>請 AI 照這樣調</button>}</fieldset>
+      {look && <button type="button" className="open" onClick={() => p.set('check')}><Dot n={clash ? 'clash' : 'lack'} /><span className="t">{look}</span><Icon n="next" /></button>}
+      {old.length > 0 && <button type="button" className="open do" onClick={ask}><Icon n="chat" /><span className="t">請 AI 把 {old.length} 句舊日期改掉</span></button>}
+      <Conditions b={now} set={set} /></div><p className="sr" role="status">{moved && ['出發日改好了', look, old.length && `${old.length} 句舊日期`].filter(Boolean).join('，')}</p>
+      {line && <button type="button" className="btn main" onClick={ask}>請 AI 照這樣調</button>}</fieldset>
     <div><h3>行程頁的顏色</h3><div className="dots" role="group" aria-label="行程頁的顏色">{Object.entries(COLORS).map(([k, [n, c]]) => <button key={k} type="button" aria-label={n} aria-pressed={k === theme} disabled={p.busy} style={{ '--k': c } as CSSProperties} onClick={() => p.onEdit({ set: 'theme', value: k })} />)}</div></div>
     {!__ARTIFACT__ && !p.example && !!rec?.rev && rec.role !== 'edit' && <ul className="rows"><li><button type="button" className="open" onClick={() => p.set('past')}><span className="t">換回之前的樣子</span><Icon n="next" /></button></li></ul>}
   </div></Sheet>;
