@@ -1,6 +1,6 @@
 // 不順的時候：匯入壞掉的檔案、開兩個分頁、登入過期、主機剛好壞掉、沒有網路、次數用完、這台存不下
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { again, ask, cards, cloud, device, done, dozy, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, sleep, stored, tab, trip } from './helpers.ts';
+import { again, ask, cards, cloud, deaf, device, done, dozy, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, stored, tab, trip } from './helpers.ts';
 
 const put = (p: Page, x: unknown) => p.locator('#file').setInputFiles({ name: 'trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) });
 const list = (p: Page) => p.locator('#list .open'), sums = (p: Page) => p.locator('.sums'), note = (p: Page) => p.locator('.sheet .lead'), shut = (p: Page) => p.getByRole('button', { name: '取消' }).click();
@@ -31,8 +31,8 @@ test('換一台登入，跟雲端拿行程那一次剛好沒拿到：講一聲�
 test('這一頁改了、聊了、記了，還沒送出去就被關掉；旁邊的分頁還沒聽到，剛好也存了一次：三樣都不能被它蓋掉', async ({ browser }) => {
   const { c, p, email } = await ready(browser), b = await device(browser), names = async (x: Page) => (await cloud(x)).days[0].slots.map(s => s.name); await signIn(b.p, email); await list(b.p).click(); const q = await c.newPage(); await quiet(q); await dozy(q); await q.goto(p.url()); await tab(q, '行程'); await expect(cards(q)).toHaveCount(9); await tab(q, '記帳');
   // 這一頁：修改、對話、帳都送不出去
-  await sleep(q); for (const x of ['ops', 'chat', 'money']) await p.route(`**/api/trips/*/${x}`, r => (r.request().method() === 'GET' ? r.fallback() : r.abort())); await tab(p, '對話'); await ask(p, '早餐吃什麼'); await idle(p); await tab(p, '行程'); await edit(p, '赤崁樓'); await tab(p, '記帳'); await spend(p, 60, '這頁記的');
-  // 另一台也改、也記、也聊。睡著的那頁從主機聽到，跟著存
+  await deaf(q); for (const x of ['ops', 'chat', 'money']) await p.route(`**/api/trips/*/${x}`, r => (r.request().method() === 'GET' ? r.fallback() : r.abort())); await tab(p, '對話'); await ask(p, '早餐吃什麼'); await idle(p); await tab(p, '行程'); await edit(p, '赤崁樓'); await tab(p, '記帳'); await spend(p, 60, '這頁記的');
+  // 另一台也改、也記、也聊。還沒聽到的那頁從主機聽到，跟著存
   await tab(b.p, '記帳'); await spend(b.p, 70, '別台記的'); await tab(b.p, '對話'); await ask(b.p, '晚餐吃什麼'); await idle(b.p); await tab(b.p, '行程'); await edit(b.p, '林百貨'); await stored(b.p); await sent(b.p);
   await expect(q.locator('.day-c button', { hasText: '別台記的' })).toBeVisible(); await tab(q, '行程'); await expect(q.locator('.stop__name', { hasText: '林百貨' })).toHaveCount(0); await q.evaluate(() => dispatchEvent(new Event('online'))); await expect.poll(() => q.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:chat:') && localStorage[k].includes('晚餐吃什麼')))).toBe(true); await p.close();
   // 都關掉再打開：三樣都在，也都送上去了

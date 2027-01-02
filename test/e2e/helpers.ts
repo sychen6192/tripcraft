@@ -88,9 +88,9 @@ export const dozy = (p: Page) => p.addInitScript(() => {
   addEventListener('storage', e => { if (on) { e.stopImmediatePropagation(); told.push(e); } }, true);
   window.setTimeout = ((f: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) => { const n = naps, id = later(() => { if (on && n < naps) held.push(() => { if (!off.has(id)) f(...a); }); else f(...a); }, ms); return id; }) as typeof setTimeout; window.clearTimeout = id => { off.add(id as number); cut(id); };
   window.fetch = (...a) => { const n = naps; return net(...a).finally(() => (on && n < naps ? new Promise<void>(ok => held.push(ok)) : undefined)); };
-  Object.assign(window, { sleep() { on = true; naps++; }, wake() { on = false; for (const { key, oldValue, newValue } of told.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); for (const f of held.splice(0)) f(); } });
+  Object.assign(window, { sleep(whole: boolean) { on = true; if (whole) naps++; }, wake() { on = false; for (const { key, oldValue, newValue } of told.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); for (const f of held.splice(0)) f(); } });
 });
-export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep()), wake = (p: Page) => p.evaluate(() => (window as any).wake());
+export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep(true)), /** 醒著，只是還沒聽到旁邊的分頁說了什麼。自己的照常跑，也聽得到主機 */ deaf = (p: Page) => p.evaluate(() => (window as any).sleep(false)), wake = (p: Page) => p.evaluate(() => (window as any).wake());
 /** 各有各的位址：同一個位址一分鐘內只能登入幾次。整套跑完會用到好幾百個，只在最後一格數會變成不合法的，大家就又共用一個 */
 const spot = () => `10.${7 + (process.pid % 200)}.${++n >> 8}.${n & 255}`;
 /** LAG=300 npm run test:e2e：假裝網路慢，送出去的最多晚這麼多毫秒，回來的再晚 60 到 560，順序就會跟平常不一樣。真的沒網路的時候照樣斷 */
