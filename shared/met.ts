@@ -198,17 +198,21 @@ function from(x: Look, k: string, own: boolean): Term | null {
   const me = area(flat(k)), side = (r: Obj) => { const [a = '', b = ''] = String(r.label ?? '').normalize('NFKC').replace(/\d{4}[-/.年]\s*\d{1,2}[-/.月]\s*\d{1,2}\s*[日號]?|\d{1,2}\s*[-/.月]\s*\d{1,2}\s*[日號]?|\d{1,2}:\d{2}(?:\s*[-–—~～至到]\s*\d{1,2}:\d{2})?|[(（][一二三四五六日][)）]/g, ' ').trim().split(/→|➔|->|⇒|[–—~～-]|到|至|往|飛(?!機|往|到)|回(?!程|到)/).map(flat), near = (s: string) => s.includes(flat(k)) || (me >= 0 && area(s) === me); if (near(a)) return 'go'; if (near(b)) return 'back'; if (r.kind !== 'flight' && me >= 0 && area(a) >= 0 && area(b) >= 0) return ''; return r.date && r.date === last && first !== last ? 'back' : r.date === first ? 'go' : ''; }, go = both || t.some(r => side(r) === 'go'), back = both || t.some(r => side(r) === 'back');
   return { ask, good: go && back ? '去程、回程都寫了' : '', lines: go && back ? [] : [{ n: 0, say: go ? '還沒寫怎麼回來' : back ? '還沒寫怎麼去' : '還沒寫怎麼去、怎麼回', miss: true }] };
 }
-const ABROAD = '日[圓幣元]|円|美[元金]|歐元|英鎊|韓[元幣圜]|泰銖|泰幣|港[幣元]|人民幣|越南盾|新幣|usd|jpy|krw|thb|hkd|eur|cny|rmb|(?:us|hk|s|a)\\$|[¥￥€£₩฿₫]';
+/** 外幣 */
+export const ABROAD = '日[圓幣元]|円|美[元金]|歐元|英鎊|韓[元幣圜]|泰銖|泰幣|港[幣元]|人民幣|越南盾|新幣|usd|jpy|krw|thb|hkd|eur|cny|rmb|(?:us|hk|s|a)\\$|[¥￥€£₩฿₫]';
 /** 「一個人五千」「2 萬以內」「3-5 萬」最多是多少台幣；看不出來是 null。each 是一個人的還是全部的，沒說就沒有 */
 export function sumOf(s: string): { most: number; each?: boolean } | null {
-  const x = s.normalize('NFKC').replace(/,/g, ''), each = /一個人|一人|每個?人|[/／]\s*人/.test(x) || (/總共|一共|全部|全家|加起來|[二兩三四五六七八九\d]\s*個?人/.test(x) ? false : undefined), body = x.replace(/[一二兩三四五六七八九十\d]+\s*個?人|每個?人/g, '').replace(/[二兩三四五六七八](?=[三四五六七八九]\s*[萬千百])/g, ''); if (new RegExp(ABROAD, 'i').test(x)) return null;
+  const x = s.normalize('NFKC').replace(/,/g, ''), each = /(?<!十)一個?人|每個?人|人均|[/／]\s*人/.test(x) || (/總共|一共|全部|全家|加起來|[二兩三四五六七八九\d]\s*個?人/.test(x) ? false : undefined), body = x.replace(/(?<!十)一個?人|每個?人/g, '|').replace(/[一二兩三四五六七八九十\d]+\s*個?人/g, '|').replace(/[二兩三四五六七八](?=[三四五六七八九]\s*[萬千百])/g, ''); if (new RegExp(ABROAD, 'i').test(x) || /[一每][天日晚]|\/\s*[天日晚]/.test(x)) return null; /* 「一天三千」只講一天的，不知道包不包機票、住哪，不乘 */
   // 「3-5 萬」「一萬五到兩萬」看最多的那一頭
   const most = Math.max(0, ...body.split(/[-–—~～至到]/).map(part)); return most > 0 ? { most, ...(each !== undefined && { each }) } : null;
 }
+/** 「1 萬 2」「1 萬 2500」「一萬兩千五以內」是多少。最後單獨一個數字是下一位 */
 function part(body: string): number {
-  const m = /(\d+(?:\.\d+)?)\s*(萬|千|k)?\s*(\d)?(?=\D|$)/i.exec(body), unit = { 萬: 10_000, 千: 1000, k: 1000, 百: 100 } as Record<string, number>; if (m) { const u = unit[(m[2] ?? '').toLowerCase()] ?? 1; return +m[1] * u + (m[2] && m[3] ? (+m[3] * u) / 10 : 0); }
-  let n = 0, hit = false, rest = body; for (const [k, v] of [['萬', 10_000], ['千', 1000], ['百', 100]] as const) { const r = new RegExp(`([一二兩三四五六七八九十]+)\\s*${k}`).exec(rest); if (r) { n += count(r[1]) * v; hit = true; rest = rest.slice(r.index + r[0].length); } } const tail = /^([一二三四五六七八九])(?!\S)/.exec(rest); if (hit && tail) n += count(tail[1]) * (/萬/.test(body) && !/千/.test(body) ? 1000 : /千/.test(body) && !/百/.test(body) ? 100 : 10);
-  return hit && n > 0 ? n : 0;
+  const m = /(\d+(?:\.\d+)?)\s*(?:([萬千k])\s*(?:(\d{4})(?!\d)|(\d)\s*千\s*(\d{3}|\d)?(?!\d)|(\d{3}|\d)(?!\d))?)?/i.exec(body), low = (x = '', u: number) => (x.length === 1 ? (+x * u) / 10 : +x); if (m) { const u = m[2] === '萬' ? 10_000 : m[2] ? 1000 : 1; return +m[1] * u + +(m[3] ?? 0) + +(m[4] ?? 0) * 1000 + low(m[5], 1000) + low(m[6], u); }
+  let all = 0, some = 0, last = 0, unit = 10; for (const c of /[零一二兩三四五六七八九十]*[百千萬][零一二兩三四五六七八九十百千萬]*/.exec(body.replace(/\s/g, ''))?.[0] ?? '') {
+    const d = '零一二三四五六七八九'.indexOf(c === '兩' ? '二' : c), u = { 十: 10, 百: 100, 千: 1000, 萬: 10_000 }[c]; if (!u) { last = d; if (!d) unit = 10; } else { if (c === '萬') { all += (some + last) * u; some = 0; } else some += (last || 1) * u; last = 0; unit = u; }
+  }
+  return all + some + (last * unit) / 10;
 }
 /** 一串數字，兩頭共用後面的單位：「1.5–2.2 萬」是一萬五到兩萬二。寫外幣的不算 */
 const AMOUNT = new RegExp(`(${ABROAD})?\\s*(?:nt\\$|ntd|twd|\\$)?\\s*(\\d+(?:\\.\\d+)?)\\s*(萬|千)?(?:\\s*元)?(?:\\s*[-–—~～至到]\\s*(?:nt\\$|\\$)?\\s*(\\d+(?:\\.\\d+)?)\\s*(萬|千)?)?\\s*(${ABROAD})?`, 'gi'), amounts = (s: string) => [...s.replace(/(\d+(?:\.\d+)?)\s*萬\s*(\d)\s*千?(?![\d.萬])/g, (_, a, b) => String(a * 10_000 + b * 1000)).matchAll(AMOUNT)].flatMap(([, a, x, u, y, v, b]) => { const by = (k?: string) => (k === '萬' ? 10_000 : k === '千' ? 1000 : 1); return a || b ? [] : [+x * by(u ?? v), ...(y ? [+y * (v ? by(v) : +y < 100 ? by(u) : 1)] : [])]; }).filter(n => n >= 100);
