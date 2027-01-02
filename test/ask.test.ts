@@ -99,6 +99,29 @@ test('預算「一萬兩千」要聽完，後面的幾個人、幾天不是錢�
   ] as [string, string?, number?, number?][]) { const got = h(`京都，${s}`); assert.deepEqual([got.budget, got.people, got.days], [budget, people, days], s); }
   const b: Brief = { people: 2, budget: '兩萬' }; assert.equal(amend(b, '預算改成一萬兩千', T)!.budget, '一萬兩千'); assert.equal(amend(b, '預算差不多三萬', T)!.budget, '三萬'); for (const s of ['預算再多 5000', '預算少一萬', '機票預算一萬', '住宿預算一晚 3000']) assert.equal(amend(b, s, T), null, `${s}：不是整趟改成這樣`);
 });
+test('數字旁邊空了一格也一樣：「跟 3 個朋友」不是另外一天，「3 月 5 天」不是 3/5；真的有兩天可以選的還是兩天', () => {
+  const cases: [string, Heard][] = [
+    ['3/12 跟 3 個朋友去京都五天', { where: '京都', start: '2027-03-12', days: 5, people: 4, who: ['朋友'] }],
+    ['3/12 和 2 位同事去台南', { where: '台南', start: '2027-03-12', people: 3, who: ['同事'] }],
+    ['3/12跟3歲的兒子去宜蘭', { where: '宜蘭', start: '2027-03-12', who: ['小孩'] }],
+    ['12 號跟 3 個朋友去京都', { where: '京都', start: '2027-01-12', people: 4, who: ['朋友'] }],
+    ['3/12、9:30 出發去台南', { where: '台南', start: '2027-03-12' }],
+    ['12 月 3 個人去京都', { where: '京都', when: '12 月', people: 3 }],
+    ['3月5天4夜去京都', { where: '京都', when: '3 月', days: 5 }],
+    ['2027 年 3 月 5 天去京都', { where: '京都', when: '3 月', days: 5 }],
+    ['4 月 2 大 1 小去沖繩', { where: '沖繩', when: '4 月', people: 3, who: ['小孩'] }],
+    // 後面接的字剛好也能拿來數東西
+    ['3/12 或 3/19 天氣好就去台南', { where: '台南', when: '3/12 或 3/19' }],
+    ['3/5或3/12大阪五天', { where: '大阪', when: '3/5 或 3/12', days: 5 }],
+    ['3/12 或 13 名古屋三天', { where: '名古屋', when: '3/12 或 3/13', days: 3 }],
+    ['3 月 12 晚上出發去京都', { where: '京都', start: '2027-03-12' }],
+    ['3/12天氣好就去台南', { where: '台南', start: '2027-03-12' }],
+    // 一段日子後面講回來，說的是最後一天
+    ['3/12-3/15 晚上回來，去京都', { where: '京都', start: '2027-03-12', days: 4 }],
+    ['3/12 到 3/15 回來', { start: '2027-03-12', days: 4 }],
+  ];
+  for (const [s, want] of cases) assert.deepEqual(all(s), want, s);
+});
 test('幾天也會用回來那天講：週三到五、週六日、3/15 回來；不用開車不是要開車；四口就是四個人', () => {
   const cases: [string, Heard][] = [
     ['下週三到五去台南出差', { where: '台南', start: '2027-01-06', days: 3 }],
