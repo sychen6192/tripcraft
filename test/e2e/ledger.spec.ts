@@ -20,6 +20,13 @@ test('手動記：只要打金額，其他照行程先帶好；分帳、結清�
   await p.getByRole('button', { name: '改', exact: true }).click(); await p.getByLabel('¥1 等於幾元台幣').fill('0.22'); await p.getByLabel('之前記的 1 筆').check(); await save(p); await expect(row(p, '岸本食堂')).toContainText('NT$1,188'); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await again(p); await p.locator('.home .open', { hasText: '沖繩' }).first().click(); await tab(p, '記帳'); await expect(rows(p)).toHaveCount(1); await expect(p.locator('.rates')).toContainText('你填的'); expect(errors).toEqual([]); await c.close();
 });
+test('每個人不一樣，後來只剩一個人分：記得下來，不會說加起來還差，又沒有格子可以填', async ({ browser }) => {
+  const { p, c, errors } = await device(browser, HOME, PHONE, NOON), who = (s: string) => p.locator('.ck', { hasText: s }); await open(p); await p.getByRole('button', { name: '加人' }).click(); await p.getByLabel('一起分帳的人的名字').fill('阿美'); await p.getByRole('button', { name: '加入' }).click();
+  await add(p); await amount(p, 1000); await item(p, '門票'); await p.getByLabel('每個人不一樣').check(); await p.getByLabel('你出多少').fill('300'); await p.getByLabel('阿美出多少').fill('700');
+  // 勾回來，填過的還在；真的差多少照樣擋
+  await who('你').click(); await expect(p.locator('.sheet input.part')).toHaveCount(0); await who('你').click(); await expect(p.getByLabel('你出多少')).toHaveValue('300'); await p.getByLabel('阿美出多少').fill('600'); await save(p); await expect(p.locator('.sheet .bad')).toHaveText('加起來還差 ¥100');
+  await who('你').click(); await save(p); await expect(row(p, '門票')).toContainText('幫阿美付'); expect(errors).toEqual([]); await c.close();
+});
 test('用講的記：秀出記了什麼，能復原；問花了多少，答案是算的', async ({ page }) => {
   const errors = await quiet(page); await page.goto(HOME); await plan(page, '台南三天兩夜'); await idle(page); await ask(page, '晚餐 1200 我付'); await idle(page); const card = page.locator('.did.cost'); await expect(card).toContainText('記好了：晚餐 NT$1,200'); await expect(page.locator('.did')).toHaveCount(2); await card.getByRole('button', { name: '看帳' }).click(); await expect(rows(page)).toHaveCount(1);
   await tab(page, '對話'); await ask(page, '剛剛那筆改成 900'); await idle(page); await expect(card.last()).toContainText('改好了：晚餐 NT$900'); await ask(page, '花了多少'); await idle(page); await expect(card.last()).toContainText('你花了 NT$900'); await expect(card.last().getByRole('button', { name: '復原' })).toHaveCount(0);
