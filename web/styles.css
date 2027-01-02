@@ -233,7 +233,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 
 /* 面板 */
 /* 底色留 1/255 的透明：完全不透明的話，Chrome 會以為圓角外面也被蓋住，不畫後面的畫面，角落就破一塊。深色時面板比後面高一層，灰階各往上提一階 */
-.sheet,.drop{border:0;padding:0;color:var(--ink);--ground:light-dark(#f2f2f7fe,#1c1c1efe);--soft:var(--ground);--card:light-dark(#fff,#2c2c2e);--dim:light-dark(#6c6c70,#a4a4ab);--link:light-dark(#0062eb,#4fa6ff);--red:light-dark(#d70015,#ff8078);--edge:light-dark(#86868b,#8e8e93);background:var(--ground);max-width:none}
+.sheet,.drop{border:0;padding:0;color:var(--ink);--ground:light-dark(#f2f2f7fe,#1c1c1efe);--soft:var(--ground);--card:light-dark(#fff,#2c2c2e);--dim:light-dark(#6c6c70,#a4a4ab);--link:light-dark(#0062eb,#5eaeff);--red:light-dark(#d70015,#ff8078);--edge:light-dark(#86868b,#8e8e93);background:var(--ground);max-width:none}
 @media(prefers-contrast:more){.sheet,.drop{--dim:light-dark(#3c3c43,#ebebf5);--edge:light-dark(#3c3c43,#ebebf5);--link:light-dark(#0039c4,#8cc4ff);--red:light-dark(#a8000f,#ffa09b)}}
 .sheet::backdrop,.drop::backdrop{background:light-dark(#00000052,#0000008f);animation:dim .25s ease-out}
 /* 位置都自己寫好：關掉時滑出去的影子（.ghost）是普通的 div，沒有 dialog 自帶的那些 */
