@@ -107,6 +107,15 @@ test('檢核訊息給人看的時候沒有欄位名稱', () => {
   assert.ok(said.some(x => /^第 1 天「丁」離其他點最近也有 \d+ 公里，確認沒查錯城市$/.test(x)), said.join('\n'));
   for (const x of [...all, ...said]) assert.doesNotMatch(x, /\[\d|openingHours|closedDays|leadDays|preTrip|days\b|reminders|transport|candidates|opens|researchedAt|destination|\bdate\b|\btime\b|座標|使用者/, x);
 });
+test('每一格輪流沒寫、寫錯，檢查的面板講的都是人話，不會露出欄位名稱', () => {
+  const full = () => ({ title: '台南 1 天', destination: '台南', startDate: '2027-03-12', researchedAt: '2027-01-01', timezone: 'Asia/Taipei', tips: ['帶傘'], dataSources: [{ name: '官網', scope: '時間' }], reminders: [{ item: '訂住宿', leadDays: 20 }], budget: { items: [{ label: '住宿', amount: 'NT$2,000' }], total: 'NT$5,000' },
+    preTrip: { weather: '涼', passes: [{ name: '一日券', price: 'NT$100' }], emergency: [{ name: '報案', phone: '110' }] }, transport: { booked: [{ label: '高鐵', kind: 'hsr', date: '2027-03-12', time: '08:00–09:45' }], candidates: [{ label: '台鐵', kind: 'tra', date: '2027-03-12' }] }, hotelAreas: [{ area: '中西區', options: [{ name: '小旅館', priceRange: 'NT$2,000' }] }],
+    days: [{ date: '2027-03-12', theme: '古蹟', alternatives: [{ label: '雨天', summary: '室內' }], slots: [{ name: '赤崁樓', period: 'morning', time: '10:00–11:00', openingHours: '09:00–17:00', closedDays: '無休', lat: 22.9971, lng: 120.2025, rating: 4.3, photo: 'File:Chihkan.jpg', photoCredit: '王小明 / CC BY-SA 4.0', transport: { mode: '公車', minutes: 10 } }], dining: [{ meal: '午餐', place: '牛肉湯', time: '11:30–12:30', hours: '05:00–13:00', dishes: [{ name: '牛肉湯', price: 'NT$150' }] }], stay: { name: '小旅館', note: '近車站' } }] }) as any;
+  const cells = (v: unknown, p: string[] = []): string[][] => (v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [[...p, k], ...cells(x, [...p, k])]) : []), all = new Set<string>(), see = (t: any, why: string) => { const c = check(tidy(t), '2027-01-01'); for (const x of [...c.errors, ...c.warnings].map(plain)) { all.add(x); assert.doesNotMatch(x.replace(/「[^」]*」/g, ''), /[a-z]/i, `${why}：${x}`); } };
+  for (const p of cells(full())) for (const v of [undefined, null, '', '亂寫', 9999, -5, {}, []]) { const t = full(), o = p.slice(0, -1).reduce((x, k) => x[k], t), k = p.at(-1)!; if (v === undefined) delete o[k]; else o[k] = v; see(t, `${p.join('.')} = ${JSON.stringify(v)}`); }
+  see({ ...full(), title: '台南 3 天 2 夜' }, '標題寫的天數不一樣'); see({ ...full(), days: [{ ...full().days[0], timezone: 'Tokyo' }] }, '那天的時區寫錯');
+  for (const x of ['行程還沒取名字', '標題寫 3 天，排了 1 天', '第 1 天還沒寫住哪裡', '第 1 天有一餐還沒寫吃哪家', '第 1 天有一道菜還沒寫名字', '第 1 天有一站還沒有名稱', '第 1 天「赤崁樓」還沒有地圖位置', '有一間住宿還沒寫名字', '預算有一項還沒寫多少', '有一筆交通還沒寫是哪一班', '交通「高鐵」沒寫種類', '緊急電話「報案」還沒寫號碼', '時區「亂寫」認不得', '第 1 天的時區「Tokyo」認不得', '第 1 天「赤崁樓」的評分寫 9999，要在 0 到 5 之間', '第 1 天「赤崁樓」的地圖位置不對，經緯度可能寫反了', '第 1 天「赤崁樓」的照片放不上去：「亂寫」', '照片還沒標作者與授權：赤崁樓']) assert.ok(all.has(x), `${x}\n${[...all].join('\n')}`);
+});
 test('OpsStream：任意切點都一樣，標籤不會閃出來，沒收尾的也能用', () => {
   const full = '排好了。\n<trip-ops>\n{"set":"title","value":"有 { 和 \\" 的標題"}\n{"set":"day","n":1,"value":{"slots":[]}}\n</trip-ops>';
   for (const step of [1, 7, 40, 999]) {

@@ -203,17 +203,25 @@ export const lacking = (e: string) => e.startsWith('缺 ');
 
 const FIELD: Record<string, string> = { lat: '地圖位置', lng: '地圖位置', name: '名稱', period: '時段', openingHours: '營業時間', closedDays: '公休日', leadDays: '提前天數', timezone: '時區', kind: '種類' };
 const LACK: Record<string, string> = { destination: '還沒填目的地，地圖連結可能找不到店', researchedAt: '沒標資料是哪天整理的', preTrip: '還沒有行前須知', transport: '還沒寫怎麼去、怎麼回', hotelAreas: '還沒有住宿建議', tips: '還沒有實用提醒' };
+/** 少填了哪一格，給人看的說法。是哪一天、叫什麼名字的，plain 會補在前面 */
+const GAP: Record<string, string> = {
+  title: '行程還沒取名字', startDate: '還沒填出發日', 'preTrip.passes.name': '有一張票券還沒寫名字', 'preTrip.emergency.name': '有一支緊急電話還沒寫是哪裡的', 'preTrip.emergency.phone': '有一支緊急電話還沒寫號碼', 'transport.booked.label': '有一筆交通還沒寫是哪一班', 'transport.candidates.label': '有一筆交通還沒寫是哪一班',
+  'hotelAreas.area': '有一區住宿還沒寫在哪裡', 'hotelAreas.options.name': '有一間住宿還沒寫名字', 'budget.items.label': '預算有一項還沒寫是什麼', 'budget.items.amount': '預算有一項還沒寫多少', 'dataSources.name': '有一筆資料沒寫是哪裡來的',
+  'days.stay.name': '還沒寫住哪裡', 'days.dining.place': '有一餐還沒寫吃哪家', 'days.dining.dishes.name': '有一道菜還沒寫名字', 'days.alternatives.label': '有一個備案還沒寫名字',
+};
 /** validate.js 的訊息帶欄位路徑，給模型看剛好；給使用者看要換成人話 */
 export const plain = (s: string) => s
-  .replace(TELL, '').replace(WARN, '').replace(SWAP, '').replace(OLD, '').replace(/」 /g, '」').replace(/^缺 startDate$/, '還沒填出發日').replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
+  .replace(TELL, '').replace(WARN, '').replace(SWAP, '').replace(OLD, '').replace(/」 /g, '」').replace(/^缺 ((?:days\[(\d+)\])?[\w.[\]]+?)(?:（「(.+)」）)?$/, (all, path, i, name) => { const x = GAP[path.replace(/\[\d+\]/g, '')]; return x ? (i ? `第 ${+i + 1} 天` : '') + (name ? x.replace(/^有一\S(.+?)還沒/, `$1「${name}」還沒`) : x) : all; }).replace(/^缺 days\[(\d+)\]\.\w+\[\d+\]\.(\w+)(?:（「(.+)」）)?$/, (_, i, k, name) => `第 ${+i + 1} 天${name ? `「${name}」` : '有一站'}還沒有${FIELD[k] ?? k}`)
   .replace(/^沒寫 (\w+)（.+）$/, (all, k) => LACK[k] ?? all).replace(/^沒寫 openingHours 或 closedDays：(.+?)。.*$/, '還沒查營業時間：$1').replace(/^沒寫哪天公休：(.+?)。.*$/, '還沒查哪天公休：$1')
+  .replace(/，days 卻有 (\d+) 天$/, '，排了 $1 天').replace(/^(?:days\[(\d+)\]\.)?timezone「(.*)」不是 IANA .*$/, (_, i, z) => `${i ? `第 ${+i + 1} 天的` : ''}時區「${z}」認不得`).replace(/ ?rating 用 5 分制，現在是 (\S+)$/, '的評分寫 $1，要在 0 到 5 之間')
+  .replace(/ ?(?:lat|lng) 越界(（.+）)?：\S+$/, (_, x) => `的地圖位置不對${x ? '，經緯度可能寫反了' : ''}`).replace(/ ?photo 要是 https .*?現在是/, '的照片放不上去：').replace(/^Wikimedia 照片沒寫 photoCredit（(.+?)）：(.+)。多數.*$/, '照片還沒標$1：$2')
   .replace(/days\[(\d+)\](?:\.(?:slots|dining)\[\d+\])?/g, (_, i) => `第 ${+i + 1} 天`).replace(/transport\.(?:booked|candidates)\[\d+\]/g, '交通').replace(/reminders\[\d+\]/g, '待辦')
   .replace(/needsBooking 是 true 但缺數字 leadDays/, '要預約，但沒寫要提前幾天').replace(/leadDays 要寫 (\d+)/, '要改成提前 $1 天').replace(/，頁面只會標「交通」。.*$/, '').replace(/，補上 "opens": true.*$/, '，要標成「開放」，不是期限')
   .replace(/，補上 "time": "00:00".*$/, '').replace(/。只在外面看看的話.*$/, '').replace(/；不是從上一站出發就補上.*$/, '').replace(/但 reminders 沒提到它.*$/, '但待辦沒提到它').replace(/出國行程沒寫 preTrip\.entry（(.+)）/, '還沒寫入境要準備什麼（$1）')
   // 後半句是教模型怎麼改的，人只要知道哪裡怪
   .replace(/的截止日 \d+-(\d+)-(\d+) 已經過了.*$/, (_, m, d) => `要在 ${+m}/${+d} 前做，已經過了`).replace(/沒寫 date，/, '還沒寫日期，').replace(/是回程票，補上 date.*$/, '是回程票，還沒寫哪天搭').replace(/time「(.*?)」看不懂.*$/, '的時間「$1」看不懂').replace(/(?:date |內文)寫 (\S+?)，不在行程期間。.*$/, '的日期 $1 不在行程期間').replace(/^(內文寫的是 .+」(?:等 \d+ 句)?)。.*$/, '$1')
   .replace(/座標 \S+ 太粗.*$/, '的位置抓得很粗，可能差到一公里').replace(/座標離群：(.+?)（[-\d.,]+）$/, '$1').replace(/座標一模一樣，其中一個多半抄錯了$/, '標在同一個位置，其中一個多半標錯了')
-  .replace(/出國行程沒寫 timezone，(.+?)；.*$/, '還沒填當地時區，$1').replace(/\b(openingHours|closedDays|leadDays|period|timezone|kind)\b/g, k => FIELD[k]);
+  .replace(/出國行程沒寫 timezone，(.+?)；.*$/, '還沒填當地時區，$1').replace(/ ?\b(openingHours|closedDays|leadDays|period|timezone|kind)\b/g, (_, k) => FIELD[k]);
 
 /** 使用者說過訂好了、買好了，或講得出班次、時刻，才准把東西標成「已預訂」 */
 const BOOKED = /[訂買](好|了|完|到)|已經?[訂買]|[車機船]票|車次|班次|航班|班機|(高鐵|台鐵|自強|普悠瑪|太魯閣|[搭坐]).{0,6}\d{3,4}|\b[A-Z]{2}\s?\d{2,4}|\d{1,2}:\d{2}/;
