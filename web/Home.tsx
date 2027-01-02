@@ -5,6 +5,7 @@ import { engine } from '../shared/engine.ts';
 import { clockOf } from '../shared/today.ts';
 import { due, todayISO, type Trip } from '../shared/trip.ts';
 import { samples } from './files.ts';
+import { feel, still } from './feel.tsx';
 import { progress } from './follow.ts';
 import { drawable, Route } from './Route.tsx';
 import { useStore, type Rec } from './store.ts';
@@ -55,7 +56,7 @@ const FEW = 4;
 let was = { top: 0, all: false };
 /** composer：電腦上輸入框直接接在標題下面。note：清單底下要講的一句話 */
 export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec): void; onDrop(r: Rec): void; onImport(): void; note?: string; composer?: ReactNode; /** 有問題找誰 */ reach?: string; /** 登入了，雲端的還沒拿到 */ missed?: boolean }) {
-  const list = sorted(useStore().list), [edit, setEdit] = useState(false), [all, setAll] = useState(was.all), box = useRef<HTMLDivElement>(null), swipe = useSwipe<HTMLUListElement>(); useFlow(() => box.current, '#list>li,.cols>section,.fine');
+  const list = sorted(useStore().list), [edit, setEdit] = useState(false), [all, setAll] = useState(was.all), [off, setOff] = useState(still.on), box = useRef<HTMLDivElement>(null), swipe = useSwipe<HTMLUListElement>(); useFlow(() => box.current, '#list>li,.cols>section,.fine');
   useLayoutEffect(() => { const b = box.current!; b.scrollTop = was.top; return () => { was.top = b.scrollTop; }; }, []); was.all = all;
   return <div className="home scroll-y" ref={box}><div className="page">
     <h1 tabIndex={-1}>這次想去哪？</h1>
@@ -72,6 +73,6 @@ export function Home(p: { onAsk(t: string): void; onPaste(): void; onOpen(r: Rec
         <ul className="rows"><li><button className="open do" type="button" onClick={p.onPaste}><span className="t">貼上現成的行程</span><Icon n="write" /></button></li><li><button className="open do" type="button" onClick={p.onImport}><span className="t">匯入行程檔</span><Icon n="file" /></button></li></ul></section>
       <section><h2>範例</h2><ul className="rows">{examples.map((r, i) => <li key={r.id}><button className="open" type="button" onClick={() => p.onOpen(r)}><Pic trip={r.trip} /><span className="t"><b>{r.trip!.title}</b><small>{samples[i].note}</small></span><Icon n="next" /></button></li>)}</ul></section>
     </div>
-    {!__ARTIFACT__ && <p className="fine"><a className="link" href="./privacy">隱私權</a><a className="link" href="./terms">使用條款</a>{p.reach && <a className="link" href={p.reach}>聯絡</a>}</p>}
+    {(!__ARTIFACT__ || still.can) && <p className="fine">{!__ARTIFACT__ && <><a className="link" href="./privacy">隱私權</a><a className="link" href="./terms">使用條款</a>{p.reach && <a className="link" href={p.reach}>聯絡</a>}</>}{still.can && <button className="link" type="button" onClick={() => { still.set(!off); setOff(!off); feel('tick'); }}>{off ? '打開震動' : '關掉震動'}</button>}</p>}
   </div></div>;
 }

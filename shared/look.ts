@@ -44,5 +44,29 @@ export const ROW = `(function () {
     try { if (e.target.matches(':focus-visible') && e.target.parentNode.matches('.nav__in, .map-days')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (x) {}
   });
 })();`;
+/** 手上震一下，有幾種感覺、各是幾毫秒。一種只有一個意思，app 裡的見 web/feel.tsx */
+export const SHAKE = {
+  /** 定了一格：勾起來、切開關、打卡、拖過一站、處理掉一件 */ tick: [12],
+  /** 抓住了；或滑到這裡，放手就會做 */ hold: [20],
+  /** 存好了、寫完了、整張勾完了 */ done: [14, 90, 22],
+  /** 沒填好、沒寫完 */ no: [28, 60, 28, 60, 28],
+};
+/** 分享頁、匯出檔：勾待辦、打卡的時候震一下，最後一個震得不一樣。iPhone 借系統的開關，手指要按在它的 label 上才會震，所以格子讓開、打卡的按鈕裡放一塊。app 裡的在 trip-view.ts */
+export const FEEL = `(function () {
+  var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function all(s, b) { return Array.prototype.slice.call((b || document).querySelectorAll(s)); }
+  function on(x) { return x.checked || x.getAttribute('aria-pressed') === 'true'; }
+  function feel(box, s) { if (navigator.vibrate && !still) navigator.vibrate(all(s, box).every(on) ? ${JSON.stringify(SHAKE.done)} : ${JSON.stringify(SHAKE.tick)}); }
+  function knob(x) { x.type = 'checkbox'; x.setAttribute('switch', ''); return x; }
+  document.addEventListener('change', function (e) { if (e.target.matches('.tick input')) feel(e.target.closest('ul'), 'input'); });
+  document.addEventListener('click', function (e) { var b = e.target.closest('.done-btn'); if (b) feel(b.closest('.day'), '.done-btn'); });
+  if (navigator.vibrate || !('switch' in HTMLInputElement.prototype)) return;
+  all('.tick input').forEach(function (x) { knob(x).setAttribute('role', 'checkbox'); x.style.pointerEvents = 'none'; });
+  if (!still) all('.done-btn').forEach(function (b) {
+    var l = b.appendChild(document.createElement('label')), x = l.appendChild(knob(document.createElement('input')));
+    l.className = 'feel'; l.setAttribute('aria-hidden', 'true'); x.hidden = true; x.tabIndex = -1;
+    x.addEventListener('click', function (e) { e.stopPropagation(); });
+  });
+})();`;
 /** 分享頁、匯出檔自己是整頁，1rem 要自己設成系統的內文大小。app 裡面是外殼的 styles.css 在管 */
 export const ROOT = 'html { font-size: 106.25%; }\n@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }\n';

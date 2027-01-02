@@ -7,13 +7,14 @@ import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
 import { flat } from '../shared/merge.ts';
 import { adopt, sure, type Row as Fact } from '../shared/proof.ts';
 import { act, applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
-import { rebook } from '../shared/when.ts';
+import { rebook, strike } from '../shared/when.ts';
 import { AskCard } from './Ask.tsx';
 import { Before } from './Before.tsx';
 import type { Choice } from './Check.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
+import { feel } from './feel.tsx';
 import { halt, hold, newRun, turn } from './follow.ts';
 import { useGov } from './gov.ts';
 import { lookUp } from './hours.ts';
@@ -24,7 +25,7 @@ import { Panels, type Pop } from './Panels.tsx';
 import { heed, newId, store, type Rec, type Run, type Was } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
-import { calm, Empty, land, main, tap, type Say } from './ui.tsx';
+import { calm, Empty, land, main, type Say } from './ui.tsx';
 
 export type Session = { /** 是哪一次打開的 */ key: string; id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void; /** 還沒得到回答、也還沒有行程可以存的那句話 */ left: string };
 export type Tab = 'chat' | 'trip' | 'money';
@@ -87,7 +88,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       const b = look.current.fresh ? null : blockOf(d.data);
       if (b && look.current.at?.sel !== '.day') { look.current.at = b; if (b.sel === '.day') lookAt(b); }
     },
-    onFinish: ({ message, messages, isError }) => {
+    onFinish: ({ message, messages, isError, isAbort }) => {
       if (away.current) return; // 人先離開，主機還在寫
       const total = run.current?.expect ?? 0; run.current = null; free.current?.();
       setExpect(0); setStatus(''); setLost(false);
@@ -100,12 +101,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       }
       // 整趟一起排的，還沒排完就停了：講清楚排到哪，接著排的那句也先寫好，按一下就送
       const t = live.current, whole = look.current.fresh && !!t, done = didOf(message), part = whole ? reach(t, total, !done) : done || notes(touched.current, old.trip?.days.length ?? 0); if (whole) offer(part, !isError);
+      if (isError) feel('no'); else if (!isAbort && (touched.current.length || n.back.size)) feel('done'); // 只是回答問題、自己按停止的不用
       if (props.current.hidden) setTimeout(() => props.current.onDone(id.current, !isError)); if (!touched.current.length) { save(messages); return; }
       if (!mixed.current) undo.current.set(message.id, before.current); // 混著別人改的，退回去會連別人的一起退掉
       // 中途停止或斷線時伺服器來不及寫摘要，用畫面這邊記到的補上
       const ms = part === done ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-did'), { type: 'data-did' as const, data: part }] } : m));
       if (ms !== messages) tell(ms);
-      setDot(true); save(ms); if (!isError) tap(12);
+      setDot(true); save(ms);
     },
   });
   const busy = chat.status === 'submitted' || chat.status === 'streaming', /** 現在不能改 */ held = busy || apart;
@@ -136,7 +138,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const theirs = useRef(''), shut = useRef(new AbortController());
   const wait = (run: string) => {
     if (theirs.current === run) return; theirs.current = run; setApart(true); const { signal } = shut.current;
-    void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
+    void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; store.hear(id.current); /* 它最後存的那一筆，通知可能還在路上 */ if (theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
   };
   const same = useRef((_talk: boolean, _theirs: Edit[], _took: string[]) => {}); same.current = (talk, theirs, took) => {
     if (away.current) return; const r = store.get(id.current); if (!r) return p.onGone('這份行程在另一個分頁刪掉了'); const l = link.current, on = !!l?.rev, now = (r.rev && !on && l?.join(r)) || r.trip; /* 旁邊的分頁剛傳好：這邊 AI 還在寫也要接上，後面寫的才記得到 */ if (run.current) return; if (r.run) wait(r.run.id);
@@ -159,7 +161,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   /** was 是動手之前的樣子，復原會回到這裡。more 是接著排：總共要排幾天，0 是還不知道 */
   const begin = (was = live.current, more: number | null = null) => { const have = live.current?.days.length ?? 0; noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example, chips: state.current.chips }; mixed.current = false; touched.current = []; look.current.fresh = !have || more !== null; look.current.at = null; setChips([]); setDot(false); setCut(false);
     const expect = more ?? (have ? 0 : live.current?.goal ?? live.current?.brief?.days ?? 0); setExpect(expect);
-    const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id).then(f => { free.current = f; });
+    const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id, true).then(f => { if (run.current === r && !away.current) free.current = f; else f?.(); }); // 輪到的時候已經寫完、走了，就馬上放
   };
   const say = (text: string) => { asked.current = text; setPick(null); setDraft(''); void chat.sendMessage({ text }); }, talk = (text: string) => { begin(); say(text); };
   /** 該問的問完了。條件和出發日先記進行程再開始排，模型才不會忘記，也不會自己改 */
@@ -236,8 +238,8 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   };
   /** 沒照條件做的那幾句，他看過說這樣就好：不再提，也跟模型講。回怎麼反悔 */
   const onFine = (says: string[]) => { const put = (f: (a: string[]) => string[]) => { const b = live.current?.brief; if (b) edit({ set: 'brief', value: { ...b, fine: f(b.fine ?? []) } }); }; if (cur.current.held) return null; put(a => [...a, ...says]); return () => put(a => a.filter(x => !says.includes(x))); };
-  /** 還照原本的日子寫的那一句，他看過說這樣就好：記成是照現在這一天寫的。訂好的說改好期了（moved），就把寫的日子換過去。回怎麼反悔 */
-  const onLate = (s: string, moved = false) => { const t = live.current, was = t?.drift?.[s]; if (!t || !was || cur.current.held) return null; const op = moved && rebook(t, s)?.op(); /* 「13 號」搬到下個月還是 13 號，字不用換，不再提就好 */ if (op) return byHand([op]) ? back : null; edit({ set: 'drift', value: { [s]: [t.startDate, null, false] } }); return () => edit({ set: 'drift', value: { [s]: was } }); };
+  /** 還照原本的日子寫的那一句，他看過說這樣就好：記成是照現在這一天寫的。訂好的說改好期了（move），就把寫的日子換過去；那天拿掉了，這一條也不要了（drop），就整條拿掉。回怎麼反悔 */
+  const onLate = (s: string, how?: 'move' | 'drop') => { const t = live.current, was = t?.drift?.[s]; if (!t || !was || cur.current.held) return null; const r = how === 'move' ? rebook(t, s) : null, op = r ? r.op() : how === 'drop' ? strike(t, s) : null, ok: Op = { set: 'drift', value: { [s]: t.startDate ? [t.startDate, null, false] : null } }; /* 「13 號」搬到下個月還是 13 號，字不用換，不再提就好 */ if (op) return byHand(r?.same ? [op, ok] : [op]) ? back : null; edit(ok); return () => edit({ set: 'drift', value: { [s]: was } }); };
   /** 正在去地圖上查：查完幾處、總共幾處。面板關掉照樣查，AI 開始改、離開這一份就停 */
   const [looking, setLooking] = useState<[number, number] | null>(null), onLook = async () => { if (__ARTIFACT__ || looking) return; const why = await lookUp({ now: () => live.current, stop: () => away.current || cur.current.held, put: edit, step: (n, all) => setLooking([n, all]) }); if (away.current) return; setLooking(null); if (why) p.toast(why); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;

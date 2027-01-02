@@ -9,10 +9,10 @@ const free = async (p: Page) => !(await p.locator('.wait').count()) && !(await p
 const SECS = +(process.env.SECS ?? 25), SEED = +(process.env.SEED ?? Date.now() % 100_000), nap = (ms: number) => new Promise(ok => setTimeout(ok, ms));
 /** 改出發日。AI 剛好開始寫，那一格是鎖著的，就算了。回改成哪一天 */
 const leave = async (p: Page, rnd: () => number) => { const d = ['2027-03-12', '2027-03-19', '2027-03-31', '2027-04-16', '2027-07-09'][Math.floor(rnd() * 5)]; await tab(p, '行程'); await p.getByRole('button', { name: '改日期和條件' }).click(); const ok = await p.locator('.sheet').getByLabel('出發日').fill(d, { timeout: 2000 }).then(() => true, () => false); await done(p); await expect(p.locator('dialog.sheet')).toHaveCount(0); return ok ? d : ''; };
-/** 出發日、每一天、待辦、記著沒跟上的那幾句，這台和雲端要一樣，待辦寫的也要是去程、回程那兩天。不對就回兩邊各是什麼 */
-const agree = ([mine, cloud]: any[]) => { const say = (t: any) => [t.startDate, t.days.map((d: any) => d.date).join(), t.reminders.map((r: any) => r.item).join(), JSON.stringify(t.drift)], md = (i: number) => `${+mine.days[i].date.slice(5, 7)}/${+mine.days[i].date.slice(8)}`; if (!cloud) return '雲端沒有'; return (JSON.stringify(say(mine)) === JSON.stringify(say(cloud)) && mine.startDate === mine.days[0].date && mine.reminders.some((r: any) => r.item === `高鐵 ${md(0)} 去程、${md(2)} 回程（早鳥票限量）`)) || [say(mine), say(cloud)]; };
+/** 出發日、每一天、待辦、記著沒跟上的那幾句，這台和雲端要一樣，待辦寫的也要是去程、回程那兩天：加了一天、拿掉一天，回程都是最後一天。不對就回兩邊各是什麼 */
+const agree = ([mine, cloud]: any[]) => { const say = (t: any) => [t.startDate, t.days.map((d: any) => d.date).join(), t.reminders.map((r: any) => r.item).join(), JSON.stringify(t.drift)], md = (i: number) => `${+mine.days[i].date.slice(5, 7)}/${+mine.days[i].date.slice(8)}`; if (!cloud) return '雲端沒有'; return (JSON.stringify(say(mine)) === JSON.stringify(say(cloud)) && mine.startDate === mine.days[0].date && mine.reminders.some((r: any) => r.item === `高鐵 ${md(0)} 去程、${md(mine.days.length - 1)} 回程（早鳥票限量）`)) || [say(mine), say(cloud)]; };
 for (let k = 0; k < +(process.env.N ?? 3); k++) test(`種子 ${SEED + k}`, async ({ browser }) => {
-  test.setTimeout(SECS * 1000 + 240_000); let s = SEED + k; const h = await frail(), rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, start = Date.now(), log: string[] = [], note = (x: string) => log.push(`${((Date.now() - start) / 1000).toFixed(1)} ${x}`);
+  test.setTimeout(SECS * 1000 + 240_000); let s = SEED + k; const h = await frail(), rnd = () => (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, start = Date.now(), log: string[] = [], note = (x: string) => log.push(`${((Date.now() - start) / 1000).toFixed(1)} ${x}`);
   const errors: string[] = [], hear = (p: Page) => { p.on('pageerror', e => errors.push(e.stack ?? String(e))); p.setDefaultTimeout(6000); }, shown = (p: Page) => expect(p.getByRole('tab', { name: '行程' })).toBeVisible();
   const a = await device(browser, h.url), email = await signUp(a.p, '小明'); await plan(a.p); await idle(a.p); await stored(a.p); const url = a.p.url(), id = await a.p.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!.slice(9));
   const open = async () => { const p = await a.c.newPage(); hear(p); await quiet(p); await dozy(p); await p.goto(url); await shown(p); return p; }; let beside = await open(); await dozy(a.p); await a.p.reload(); const b = await device(browser, h.url); await signIn(b.p, email); await b.p.goto(url); await b.p.reload(); [a.p, b.p].forEach(hear); for (const p of [a.p, b.p]) await shown(p);
@@ -58,7 +58,7 @@ for (let k = 0; k < +(process.env.N ?? 3); k++) test(`種子 ${SEED + k}`, async
       else if (x < .7) { off[n] = !off[n]; await dev[n].setOffline(off[n]); note(`${n} ${off[n] ? '斷線' : '連上'}`); }
       else if (x < .8) { if (off[n]) continue; await page[n].bringToFront(); await page[n].reload(); await shown(page[n]); note(n + ' 重新整理'); }
       else if (x < .9) { if (off.A) continue; await page.A.close(); note('A 直接關掉'); await nap(rnd() * 1500); page.A = await open(); note('A 又打開'); }
-      else if (rounds < 4 && !off[n] && (await free(page[n]))) { rounds++; const p = page[n]; await p.bringToFront(); await tab(p, '對話'); await ask(p, `再加一天，第 ${rounds} 次`); days++; note(`${n} 請 AI 加一天，第 ${rounds} 次`); }
+      else if (rounds < 4 && !off[n] && (await free(page[n]))) { rounds++; const p = page[n], here = await p.evaluate(id => JSON.parse(localStorage['tpw:trip:' + id]).trip.days.length, id), cut = days > 3 && here === days && rnd() < .4; /* 別台加的那天還沒到，這台看不到第四天，不會有人說要拿掉 */ await p.bringToFront(); await tab(p, '對話'); await ask(p, `${cut ? '拿掉第四天' : '再加一天'}，第 ${rounds} 次`); days += cut ? -1 : 1; note(`${n} 請 AI ${cut ? '拿掉' : '加'}一天，第 ${rounds} 次`); }
       await nap(rnd() * 500);
     }
     calm = true; for (const n of ['A', 'B'] as const) await dev[n].setOffline(false); note('都連上了'); const all = [page.A, beside, page.B]; await rise(beside); const good = [...want.map(x => [...x].sort().join(',')), ...Array(days - 2).fill('')].join(' / ') + ` 共 ${days} 天`, said = Array.from({ length: rounds }, (_, i) => `第 ${i + 1} 次`).join(), money = [...paid].sort().join(); for (const p of all) { await p.bringToFront(); await idle(p); }
@@ -68,7 +68,7 @@ for (let k = 0; k < +(process.env.N ?? 3); k++) test(`種子 ${SEED + k}`, async
   console.log(`種子 ${SEED + k} 沒問題：改出發日 ${moves} 次，分頁睡著 ${naps} 次，登出又登入 ${ins} 次${hurt}`); await a.c.close(); await b.c.close(); await h.stop();
 });
 for (let k = 0; k < +(process.env.N ?? 3); k++) test(`第一次登入，還在傳的時候 種子 ${SEED + k}`, async ({ browser }) => {
-  test.setTimeout(300_000); let s = SEED + k; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, one = <T,>(x: T[]) => x[Math.floor(rnd() * x.length)], did = { 改: 0, 出發日: 0, AI: 0, 傳的時候: 0 };
+  test.setTimeout(300_000); let s = SEED + k; const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, one = <T,>(x: T[]) => x[Math.floor(rnd() * x.length)], did = { 改: 0, 出發日: 0, AI: 0, 少一天: 0, 傳的時候: 0 };
   for (let round = 1; round <= 3; round++) {
     const { c, p } = await device(browser), start = Date.now(), log: string[] = [], note = (x: string) => log.push(`${((Date.now() - start) / 1000).toFixed(1)} ${x}`), errors: string[] = [], email = `first${start}-${SEED + k}-${round}@example.com`; await dozy(p); await p.reload(); await plan(p); await idle(p); const url = p.url(), id = await p.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('tpw:trip:'))!.slice(9));
     let calm = false, up = 0; await c.route('**/api/places?**', r => r.fulfill({ json: [] })); await c.route(/\/api\/trips\/\w+(\/ops|\/chat|\/money)?$/, async r => {
@@ -89,7 +89,7 @@ for (let k = 0; k < +(process.env.N ?? 3); k++) test(`第一次登入，還在�
           await tab(x, '行程'); const i = rnd() < .5 ? 0 : 1, box = x.locator('#add-stop'), sheet = x.locator('dialog.sheet'); await x.getByRole('button', { name: '自己排' }).nth(i).click(); await expect(box.or(sheet.locator('.lead', { hasText: 'AI 正在改' }))).toBeVisible();
           if (await box.count()) { const all = (await x.locator('.stops .card b').allTextContents()).filter(t => /站\d/.test(t)), old = rnd() < .3 && one(all); did.改++; if (old) { await x.getByRole('button', { name: `拿掉「${old}」`, exact: true }).click(); want[i].delete(old); gone.add(old); note(`${name} 拿掉 ${old}`); } else { const t = `${name}站${++n}`; await box.fill(t); await x.getByRole('button', { name: '找地點' }).click(); await x.getByRole('button', { name: `直接加「${t}」` }).click(); await expect(x.locator('.stops .card b', { hasText: t })).toBeVisible(); want[i].add(t); note(`${name} 第 ${i + 1} 天加了 ${t}`); } }
           await x.getByRole('button', { name: '完成' }).click(); await expect(sheet).toHaveCount(0);
-        } else if (roll < .7 && days < 5) { await tab(x, '對話'); await ask(x, `再加一天，第 ${days - 2} 次`).catch(async e => { note(`${name} 那句沒送出去 ${JSON.stringify(await Promise.all(Object.values(tabs).map(face)))}`); throw e; }); days++; did.AI++; note(`${name} 請 AI 加一天`); if (rnd() < .5) await idle(x); }
+        } else if (roll < .7 && days < 5) { const cut = days > 3 && rnd() < .5; await tab(x, '對話'); did.AI++; await ask(x, `${cut ? '拿掉第四天' : '再加一天'}，第 ${did.AI} 次`).catch(async e => { note(`${name} 那句沒送出去 ${JSON.stringify(await Promise.all(Object.values(tabs).map(face)))}`); throw e; }); days += cut ? -1 : 1; did.少一天 += +cut; note(`${name} 請 AI ${cut ? '拿掉' : '加'}一天`); if (rnd() < .5) await idle(x); }
         else if (roll < .84) { const d = await leave(x, rnd); if (d) { did.出發日++; note(`${name} 改成 ${d} 出發`); } }
         else if (roll < .93) { await x.reload(); await expect(x.getByRole('tab', { name: '行程' })).toBeVisible(); note(name + ' 重新整理'); }
         else { await sleep(other); note((name === '甲' ? '乙' : '甲') + ' 睡著'); }
@@ -100,5 +100,5 @@ for (let k = 0; k < +(process.env.N ?? 3); k++) test(`第一次登入，還在�
       for (const x of Object.values(tabs)) { await x.bringToFront(); await tab(x, '行程'); await expect(x.locator('.day')).toHaveCount(days); for (const [list, n] of [[want.flatMap(x => [...x]), 1], [[...gone], 0]] as const) for (const t of list) await expect(x.locator('.stop__name', { hasText: new RegExp(`^\\s*${t}\\s*$`) })).toHaveCount(n); } expect(errors).toEqual([]);
     } catch (e) { console.log(`種子 ${SEED + k} 第 ${round} 輪壞了\n${errors.join('\n')}\n${log.join('\n')}`); throw e; } await c.close();
   }
-  console.log(`種子 ${SEED + k} 沒問題：改了 ${did.改} 次，改出發日 ${did.出發日} 次，請 AI 加了 ${did.AI} 天，其中 ${did.傳的時候} 次動手的時候還在傳`);
+  console.log(`種子 ${SEED + k} 沒問題：改了 ${did.改} 次，改出發日 ${did.出發日} 次，請 AI 改了 ${did.AI} 次天數（${did.少一天} 次是拿掉），其中 ${did.傳的時候} 次動手的時候還在傳`);
 });

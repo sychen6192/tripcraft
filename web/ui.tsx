@@ -1,4 +1,5 @@
 import { createContext, Fragment, useCallback, useEffect, useRef, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { feel } from './feel.tsx';
 
 const PATHS = {
   back: 'm15 5-7 7 7 7', next: 'm9 5 7 7-7 7', write: 'M12 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-5M18.1 3.9a1.5 1.5 0 0 1 2.1 2.1l-8 8-3 .9.9-3z', plus: 'M12 5v14M5 12h14', send: 'M12 19V5M6 11l6-6 6 6', down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
@@ -42,17 +43,23 @@ export const Said = createContext('');
 /** 跳一句提示。帶 undo 的話後面多一顆「復原」 */
 export type Say = (s: string, undo?: () => void) => void;
 
-/** 欄位底下的錯誤。跟欄位分開放（不要包在 label 裡），再用 wrong() 接起來，讀螢幕的軟體才知道是哪一格。跳出來的時候游標會過去 */
+/** 欄位底下的錯誤。跟欄位分開放（不要包在 label 裡），再用 wrong() 接起來，讀螢幕的軟體才知道是哪一格。
+    跳出來的時候游標會過去；什麼都沒改又送一次，就再過去一次，不然看起來像沒按到 */
 export function Bad({ id, say }: { id: string; say?: string | null | false }) {
-  const p = useRef<HTMLParagraphElement>(null); useEffect(() => { if (!say) return; document.querySelector<HTMLElement>(`input[aria-describedby="${id}"]`)?.focus(); p.current!.scrollIntoView({ block: 'nearest' }); }, [say]); // 剛好在看不到的地方就捲過去
+  const p = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!say) return; const at = () => { if (!p.current) return; feel('no'); document.querySelector<HTMLElement>(`input[aria-describedby="${id}"]`)?.focus(); p.current.scrollIntoView({ block: 'nearest' }); }; // 剛好在看不到的地方就捲過去
+    const again = () => setTimeout(at), form = p.current!.closest('form'); at(); form?.addEventListener('submit', again); return () => form?.removeEventListener('submit', again);
+  }, [say]);
   return say ? <p className="bad" id={id} role="alert" ref={p}>{say}</p> : null;
 }
 /** 有錯的那一格要加的屬性 */
 export const wrong = (id: string, say?: string | null | false) => (say ? { 'aria-invalid': true, 'aria-describedby': id } as const : {});
 /** 剛按的那顆做完就不見了，焦點會掉到最外面，用鍵盤和讀螢幕的人就不知道自己在哪。畫好之後放到 f 指的那一個；焦點自己去了別的地方就不動。
- *  忙的時候不是下一格就畫好，所以多看幾格：那顆還在就等它，放過去的又被換掉就再放一次 */
+ *  忙的時候不是下一格就畫好，所以多看幾格：那顆還在就等它，放過去的又被換掉就再放一次。連按的時候只聽最後那一次：前一次等的那一列已經不見了，會把焦點搶去標題 */
+let landing = 0;
 export const land = (f: () => HTMLElement | null | undefined) => {
-  let mine = document.activeElement, n = 0; const look = () => { const at = document.activeElement; if (!at || at === document.body) { mine = f() ?? null; (mine as HTMLElement | null)?.focus({ preventScroll: true }); } else if (at !== mine) return; if (++n < 20) requestAnimationFrame(look); }; requestAnimationFrame(look);
+  const me = ++landing; let mine = document.activeElement, n = 0; const look = () => { if (me !== landing) return; const at = document.activeElement; if (!at || at === document.body) { mine = f() ?? null; (mine as HTMLElement | null)?.focus({ preventScroll: true }); } else if (at !== mine) return; if (++n < 20) requestAnimationFrame(look); }; requestAnimationFrame(look);
 };
 /** 換了一頁、或問答卡收起來之後：電腦上留在輸入框可以接著打，手機上不要把鍵盤叫出來，放在標題 */
 export const main = () => document.querySelector<HTMLElement>(matchMedia('(pointer:fine)').matches ? '#msg' : 'h1');
@@ -66,8 +73,6 @@ export const center = (row: HTMLElement | null, glide = false) => { const x = ro
 export const whole = (e: Event) => { const n = e.composedPath()[0], row = n instanceof HTMLElement && n.matches('button:focus-visible') ? n.parentElement : null; if (row && row.scrollWidth > row.clientWidth + 1) (n as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
 /** 跟 styles.css 的 --quick、--glide 同一組，給程式自己動的東西用 */
 export const QUICK = { duration: 200, easing: 'cubic-bezier(.32,.72,0,1)' } as const;
-/** 手上輕輕震一下：拿起來、換了一格、記好了。Android 才有，網頁叫不動 iPhone 的；減少動態的人也不震 */
-export const tap = (ms = 8) => { if (navigator.userActivation?.hasBeenActive && !calm()) navigator.vibrate?.(ms); };
 /** 新進來的東西從底下一點點浮上來。掛在 ref 上：這一塊剛打開時本來就有的不動，後來才多的才動 */
 export function useRise() {
   const live = useRef(false); useEffect(() => { live.current = true; }, []);

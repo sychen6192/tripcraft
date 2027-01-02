@@ -1,4 +1,5 @@
 import { useCallback, useContext, useLayoutEffect, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { early, Felt } from './feel.tsx';
 import { calm, covered, Said } from './ui.tsx';
 
 /** 面板。手機從底下滑上來，往下拉就關；電腦上預設在正中間，corner 的貼在右上角，像從按鈕長出來的。
@@ -13,7 +14,7 @@ export function Sheet(p: { title: string; onClose(): void; children: ReactNode; 
   useLayoutEffect(() => { const el = d.current!; el.showModal(); (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector('h2'))?.focus(); el.dataset.in = ''; return () => { away(el); el.close(); }; }, []);
   useBoard(d); usePull(d, want);
   return <dialog className={`sheet${p.corner ? ' corner' : ''}${p.tall ? ' tall' : ''}`} ref={d} aria-label={p.title} onCancel={e => { if (e.target === d.current) { e.preventDefault(); want(); } }} onClose={e => e.target === d.current && p.onClose()} onClick={e => e.target === d.current && want()}><div className="in">
-    <header><span className="l">{p.go || p.step ? <button type="button" onClick={want}>取消</button> : p.side}</span><h2 tabIndex={-1}>{p.title}</h2><span className="r">{p.go ? <button type="submit" form={p.go.form}>{p.go.label}</button> : !p.step && <button type="button" onClick={want}>完成</button>}</span></header>{p.children}
+    <header><span className="l">{p.go || p.step ? <button type="button" onClick={want}>取消</button> : p.side}</span><h2 tabIndex={-1}>{p.title}</h2><span className="r">{p.go ? <button type="submit" form={p.go.form} onClick={early}>{p.go.label}<Felt /></button> : !p.step && <button type="button" onClick={want}>完成</button>}</span></header>{p.children}
   </div><p className="sr" role="status">{said}</p>{ask && <Drop say="還沒存，要丟掉嗎？" no="繼續填" yes="丟掉" onNo={() => setAsk(false)} onYes={shut} />}</dialog>;
 }
 

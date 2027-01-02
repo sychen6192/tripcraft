@@ -254,9 +254,11 @@ export function spoken(lines: Line[]): string[] { const by = new Map<string, num
 export const unmet = (t: Trip | null, only: (l: Line, of: Of) => boolean = () => true): string[] => met(t).terms.flatMap(m => { const a = m.lines.filter(l => l.miss && only(l, m.of!)); return a.length ? [`${m.ask}：${spoken(a).join('；')}`] : []; });
 
 /** 面板上的按鈕替他說的話：開頭一行，下面一行一個，抄檢查的結果、行程上的字。開頭只用這幾句，才認得出哪幾行不是他自己講的 */
-export const HEAD = { clash: '幫我把這些衝突修好', lack: '幫我把這些補好', doubt: '幫我把查不到的換成查得到的，其他看看要不要調整', shut: '幫我把可能沒開的換成別的，其他看看要不要調整', look: '幫我看看這些要不要調整', wish: '這幾項沒照我說的條件做，幫我改好', late: '出發日改過了，這幾句還照原本的日子寫，幫我改好' };
+export const HEAD = { clash: '幫我把這些衝突修好', lack: '幫我把這些補好', doubt: '幫我把查不到的換成查得到的，其他看看要不要調整', shut: '幫我把可能沒開的換成別的，其他看看要不要調整', look: '幫我看看這些要不要調整', wish: '這幾項沒照我說的條件做，幫我改好', late: '日子改過了，這幾句還照原本的寫，幫我改好' };
 export const order = (h: keyof typeof HEAD, a: string[]) => (a.length ? `${HEAD[h]}：\n${a.map(s => '- ' + s).join('\n')}` : '');
-const COPIED = new RegExp(`((?:${Object.values(HEAD).join('|')})：)(?:\\n- .*)+`, 'g');
+/** 換過說法的，以前送出去的也要認得 */
+const WAS = ['出發日改過了，這幾句還照原本的日子寫，幫我改好'];
+const COPIED = new RegExp(`((?:${[...Object.values(HEAD), ...WAS].join('|')})：)(?:\\n- .*)+`, 'g');
 /** 他自己講的。抄過去的那幾行拿掉：「三月比台北少雨」不是他要改去台北，「高鐵票」也不是他說訂好了 */
 export const his = (s: string) => s.replace(COPIED, '$1');
 

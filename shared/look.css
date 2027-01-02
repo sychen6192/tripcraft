@@ -141,6 +141,9 @@ small, .fine { font-size: 14px; }
 .stop__name { font-size: 20px; font-weight: 700; line-height: 1.35; }
 .stop__review { margin-top: 6px; font-size: 16px; }
 .facts { color: var(--text-dim); }
+/* iPhone 的網頁要手指按在系統開關的 label 上才會震，所以按鈕裡蓋一塊看不見的。見 web/feel.tsx */
+.done-btn:has(> .feel) { position: relative; }
+.feel { position: absolute; inset: 0; cursor: inherit; }
 .done-btn { border: 1.5px solid var(--rail); }
 /* 去過的：變淡會看不清楚，改成換顏色 */
 .is-done .card { opacity: 1; }

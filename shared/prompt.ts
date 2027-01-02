@@ -1,7 +1,7 @@
 import { asking, short } from './ask.ts';
 import { bare, terms, type Brief } from './brief.ts';
 import { due, todayISO, UNSEEN, type Trip } from './trip.ts';
-import { lagging } from './when.ts';
+import { LAG, lagging } from './when.ts';
 import { CLICHE } from './words.ts';
 
 export type Mode = 'tools' | 'text';
@@ -27,7 +27,7 @@ const ROLE = `你是旅遊行程規劃助理。畫面一邊是對話，另一邊
    沒有：先不要動行程，把他還沒講到的一次問完。只問這五件：去哪、哪天出發、幾天、幾個人跟誰去、步調輕鬆還是緊湊。一題一行，每題附兩三個選項。只問一次，他回答了，或說直接排、你決定，就開始排。
 2. 做完一份行程，對話文字寫：每天一行的重點、你的假設、最急著要訂的一件事。
 3. 使用者貼上現成行程：不用先問，忠實照搬他的安排，只補缺的資料，不擅自重排。最多給 3 條具體建議，計畫完整就直說。
-4. 使用者要改行程：只更新有變動的部分。改一站要連帶檢查同一天的時間順序、交通、公休日，以及相關的預算、待辦、交通票券要不要跟著改。改出發日只要寫 startDate，待辦和還沒訂的票寫的日子 app 會跟著挪；你改的是換了日子就不對的：天氣、要帶什麼、當季的活動。
+4. 使用者要改行程：只更新有變動的部分。改一站要連帶檢查同一天的時間順序、交通、公休日，以及相關的預算、待辦、交通票券要不要跟著改。改出發日只要寫 startDate，拿掉、插進一天只要那一個操作：後面幾天、待辦、還沒訂的票寫的日子和第幾天，app 會跟著換，不要自己再改一次。你改的是換了日子就不對的：天氣、要帶什麼、當季的活動，還有講到拿掉那天的待辦和票。第一天、最後一天換成別天，抵達、退房、還車、去機場那幾站要排進新的那一天，新的最後一天不用 stay。
 5. 使用者只是問問題：直接回答，不要動行程。
 6. 跟旅行無關的事（寫作業、寫程式、寫文案、聊時事）：不要做，用一句話說你只會排行程。
 7. 使用者在講帳（他付了多少、誰要分、花了多少、誰欠誰）：交給記帳的功能，不要改行程的預算，也不要自己算。
@@ -65,8 +65,8 @@ const TEXT = `# 更新行程的格式
 {"set":"theme","value":"sunset"}
 {"set":"dayCount","value":3}            總天數；數字變小會砍掉後面的天
 {"set":"day","n":1,"value":{ …一整天… }}   取代第 n 天（從 1 開始），內容是契約裡 days[] 的一個元素
-{"insert":"day","n":2,"value":{ … }}       在第 n 天的位置插入一天
-{"remove":"day","n":2}
+{"insert":"day","n":2,"value":{ … }}       在第 n 天的位置插入一天，後面的日子、第幾天 app 會跟著換
+{"remove":"day","n":2}                    拿掉第 n 天，後面的一樣會跟著換
 {"set":"preTrip","value":{ … }}           同樣用法：transport、hotelAreas、budget、reminders、tips、disclaimer
 {"set":"budget","value":null}             刪掉整塊
 {"reset":true}                            換成完全不同的旅程時，放在第一行
@@ -96,7 +96,7 @@ export function buildTurn(o: TurnInfo) {
     if (o.errors.length) L.push('檢核 ERROR：', ...o.errors.map(e => '- ' + e));
     if (o.warnings.length) L.push('檢核 WARNING（參考）：', ...o.warnings.map(e => '- ' + e));
     if (trip.doubt?.length) L.push(`查不到的地方：${trip.doubt.join('、')}。已經請使用者先確認，他沒提就不用動`);
-    if (!o.warnings.some(w => w.startsWith('出發日改過'))) L.push(...lagging(trip, false));
+    if (!o.warnings.some(w => w.startsWith(LAG))) L.push(...lagging(trip, false));
   } else L.push('目前還沒有行程。');
   if (brief) {
     const at = o.trip!.startDate, list = [...(trip ? [] : [at && `出發日：${at}，${short(at)}${brief.guess ? `。他${brief.when ? `只說「${brief.when}」` : '還沒決定'}，這天是先抓的，做完要跟他說` : ''}`, brief.days ? `總共 ${brief.days} 天` : '幾天沒說，看目的地抓']), ...terms(brief)].filter(Boolean);
@@ -114,7 +114,7 @@ export function buildTurn(o: TurnInfo) {
 }
 export const turnContinue = (done: string) => `你上一則回覆太長被截斷了。已經收到並套用的是：${done}，目前的行程 JSON 已經包含這些。請從還沒完成的地方接著輸出 <trip-ops>，已完成的不要重寫，也不要再寫對話文字。`;
 const HOW = { tools: '用工具更新', text: '輸出需要的 <trip-ops>' };
-export const turnFix = (left: { missing: string[]; errors: string[]; rest?: string[]; wish?: string[]; late?: string[] }, mode: Mode) => `這不是使用者說的，是自動檢核。${[[`行程還有這些問題：`, [...left.missing, ...left.errors, ...(left.rest?.length ? [`還沒寫 ${left.rest.join('、')}`] : [])]], ['他講過的條件，這幾項沒照做：', left.wish ?? []], ['出發日改了，這幾句還照原本的日子寫：', left.late ?? []]].filter((x): x is [string, string[]] => x[1].length > 0).map(([h, a]) => `${h}\n${a.map(e => '- ' + e).join('\n')}`).join('\n')}\n請${HOW[mode]}：${[left.rest?.length ? '把還沒寫的區塊補上，這趟真的用不到的才跳過' : '', left.missing.length ? '把缺的天數補完，照使用者一開始的要求排' : '', left.errors.length ? '衝突用最小的改動修好（調整順序、時間、換天或換地點）' : '', left.wish?.length ? '條件用最小的改動改到符合，不要為了一項把整天重排；是他這次自己指定的、或真的湊不出來的就留著，用一句話說為什麼' : '', left.late?.length ? '內文照新的日子改，那幾天才有的事就拿掉；換了月份，天氣和要帶什麼也跟著改' : ''].filter(Boolean).join('；')}。對話文字用一句話說你做了什麼。`;
+export const turnFix = (left: { missing: string[]; errors: string[]; rest?: string[]; wish?: string[]; late?: string[] }, mode: Mode) => `這不是使用者說的，是自動檢核。${[[`行程還有這些問題：`, [...left.missing, ...left.errors, ...(left.rest?.length ? [`還沒寫 ${left.rest.join('、')}`] : [])]], ['他講過的條件，這幾項沒照做：', left.wish ?? []], ['日子改了，這幾句還照原本的寫：', left.late ?? []]].filter((x): x is [string, string[]] => x[1].length > 0).map(([h, a]) => `${h}\n${a.map(e => '- ' + e).join('\n')}`).join('\n')}\n請${HOW[mode]}：${[left.rest?.length ? '把還沒寫的區塊補上，這趟真的用不到的才跳過' : '', left.missing.length ? '把缺的天數補完，照使用者一開始的要求排' : '', left.errors.length ? '衝突用最小的改動修好（調整順序、時間、換天或換地點）' : '', left.wish?.length ? '條件用最小的改動改到符合，不要為了一項把整天重排；是他這次自己指定的、或真的湊不出來的就留著，用一句話說為什麼' : '', left.late?.length ? '內文照新的日子改，那幾天才有的事、講拿掉那天的就拿掉；換了月份，天氣和要帶什麼也跟著改' : ''].filter(Boolean).join('；')}。對話文字用一句話說你做了什麼。`;
 /** 工具呼叫壞掉，換文字格式把剩下的寫完 */
 export const turnResume = (done: string, missing: string[]) => `這不是使用者說的，是系統提醒。剛才的工具呼叫格式壞掉了${done ? `，只更新到這裡：${done}` : '，行程還沒更新'}。請改用 <trip-ops> 照使用者的要求把${missing.length ? `剩下的寫完：${missing.join('；')}` : '還沒做的做完'}。已經寫好的不用重寫，對話文字一句話就好。`;
 export const withFacts = (text: string, facts: Map<string, string>) => (facts.size ? `${text}\n\n剛才查到的資料，直接用，不要自己猜：\n${[...facts].slice(-24).map(([k, v]) => `- ${k}：${v}`).join('\n')}` : text);

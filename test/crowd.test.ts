@@ -52,10 +52,11 @@ test('很大的行程：一次改兩百個還算得完，一直改就請他等�
   for (let i = 0; i < 3; i++) assert.equal((await call(await signUp('路人' + i), 'POST', '/api/trips/sync', { known: {} })).status, 200);
 });
 
-test('每一句都塞滿日子、月份的大行程：改一次出發日要看過全部的字，一直改也不會卡住大家', async () => {
-  for (const [who, text] of [['日明', '3/12 去程、'], ['月明', '三月到'], ['週明', '週六下午場、']]) {
+test('每一句都塞滿日子、月份、第幾天的大行程：改一次出發日、拿掉一天都要看過全部的字，一直改也不會卡住大家', async () => {
+  const day = { slots: [slot(1)] }, move = (i: number) => ({ set: 'startDate', value: i % 2 ? '2027-03-12' : '2027-08-02' }), swap = (i: number) => (i % 2 ? { insert: 'day', n: 2, value: day } : { remove: 'day', n: 2 });
+  for (const [who, text, op] of [['日明', '3/12 去程、', move], ['月明', '三月到', move], ['週明', '週六下午場、', move], ['天明', '第 3 天晚上煙火，第 1–4 天住那霸。', move], ['日拿', '3/12 去程、', swap], ['天拿', '第 3 天晚上煙火，第 1–4 天住那霸。', swap]] as [string, string, (i: number) => object][]) {
     const me = await signUp(who), url = '/api/trips/dates-' + me.id.slice(0, 6), t = { ...big(40, 30), startDate: '2027-03-12', tips: Array.from({ length: 20 }, () => text.repeat(90)) }; for (const d of t.days) for (const s of d.slots) s.review = text.repeat(20).slice(0, 110);
-    assert.equal((await call(me, 'PUT', url, { trip: t })).status, 200); assert.ok((await ms(() => call(me, 'POST', url + '/ops', { base: 1, ops: Array.from({ length: 100 }, (_, i) => ({ set: 'startDate', value: i % 2 ? '2027-03-12' : '2027-08-02' })) }))) < 5000, who);
+    assert.equal((await call(me, 'PUT', url, { trip: t })).status, 200); assert.ok((await ms(() => call(me, 'POST', url + '/ops', { base: 1, ops: Array.from({ length: 100 }, (_, i) => op(i)) }))) < 5000, who);
   }
 });
 test('打開行程就對一次觀光署的資料：再大的一份也很快；一直送就請他等，別人照樣能用', async t => {

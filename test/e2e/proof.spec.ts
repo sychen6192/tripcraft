@@ -78,7 +78,10 @@ test('自己加一站：從地圖上挑的，幾點開就有根據；範例不�
 });
 test('AI 正在改的時候不顯示、不能按；電腦、深色、字放到最大，都不會撐破', async ({ browser }) => {
   for (const at of [{ width: 1280, height: 800 }, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
-    const { c, p, errors } = await device(browser, HOME, at); await p.emulateMedia({ colorScheme: 'dark' }); await plan(p); if (at.width < 900) await tab(p, '行程'); await expect(p.locator('.stop').first()).toBeVisible(); await expect(p.locator('.src')).toHaveCount(0); await idle(p); await expect(stop(p, '赤崁樓').locator('.src')).toBeVisible();
+    const { c, p, errors } = await device(browser, HOME, at); await p.emulateMedia({ colorScheme: 'dark' });
+    // 從頭看到尾，記下還在寫的時候最多有幾站、幾個「對過」。自己去看一眼的話，機器忙的時候它早就寫完了
+    await p.evaluate(() => { const w = window as any; w.saw = [0, 0]; setInterval(() => { const r = document.querySelector('.wait') && document.querySelector('#p-trip .scroll-y')?.firstElementChild?.shadowRoot; if (r) ['.stop', '.src'].forEach((s, i) => { w.saw[i] = Math.max(w.saw[i], r.querySelectorAll(s).length); }); }, 10); });
+    await plan(p); if (at.width < 900) await tab(p, '行程'); await idle(p); await expect(stop(p, '赤崁樓').locator('.src')).toBeVisible(); const [most, early] = await p.evaluate(() => (window as any).saw as number[]); expect(most).toBeGreaterThan(0); expect(early).toBe(0);
     await p.addStyleTag({ content: 'html{font-size:200%!important}' }); await chip(p).click(); await expect(line(p, '藍晒圖')).toBeVisible(); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(at.width); expect(await box(p).evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0); expect(errors).toEqual([]); await c.close();
   }
 });

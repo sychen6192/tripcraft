@@ -4,10 +4,11 @@ import { LONG, SHORT } from '../shared/fit.ts';
 import type { Proof } from '../shared/proof.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
+import { feel, Felt } from './feel.tsx';
 import { useFlow } from './flow.ts';
 import { drawable, Route } from './Route.tsx';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Icon, land, Pick, PickWhen, tap, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Icon, land, Pick, PickWhen, wrong, type Say } from './ui.tsx';
 
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
 const long = (m: number) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`);
@@ -25,16 +26,16 @@ function useIds(names: string[], day: number): number[] {
 function useSort(ul: RefObject<HTMLUListElement | null>, flow: ReturnType<typeof useFlow>, done: (from: number, to: number) => void) {
   const grab = (e: Drag<HTMLElement>, i: number) => {
     if (e.button) return; e.preventDefault(); const grip = e.currentTarget, rows = [...ul.current!.querySelectorAll<HTMLElement>('li.row')], row = rows[i], box = ul.current!.closest('.sheet')!, y0 = e.clientY, s0 = box.scrollTop;
-    const at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top, mid: b.top + b.height / 2, h: b.height }; }); let to = i, y = y0; grip.setPointerCapture(e.pointerId); row.classList.add('lift'); tap();
+    const at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top, mid: b.top + b.height / 2, h: b.height }; }); let to = i, y = y0; grip.setPointerCapture(e.pointerId); row.classList.add('lift'); feel('hold');
     const draw = () => {
-      const dy = y - y0 + box.scrollTop - s0, mid = at[i].mid + dy, was = to; to = i; at.forEach((r, k) => { if (k < i && mid < r.mid) to = Math.min(to, k); if (k > i && mid > r.mid) to = Math.max(to, k); }); if (to !== was) tap(4);
+      const dy = y - y0 + box.scrollTop - s0, mid = at[i].mid + dy, was = to; to = i; at.forEach((r, k) => { if (k < i && mid < r.mid) to = Math.min(to, k); if (k > i && mid > r.mid) to = Math.max(to, k); }); if (to !== was) feel('tick');
       const step = i + 1 < at.length ? at[i + 1].top - at[i].top : i ? at[i].top - at[i - 1].top : 0;
       rows.forEach((r, k) => { r.style.transform = k === i ? `translateY(${dy}px)` : k > i && k <= to ? `translateY(${-step}px)` : k < i && k >= to ? `translateY(${step}px)` : ''; });
     };
     // 拖到邊邊時自己捲
     const roll = setInterval(() => { const b = box.getBoundingClientRect(), d = y < b.top + 70 ? -8 : y > b.bottom - 70 ? 8 : 0; if (d) { box.scrollTop += d; draw(); } }, 16);
     const move = (v: PointerEvent) => { y = v.clientY; draw(); };
-    const end = (v: PointerEvent) => { clearInterval(roll); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); flow.hold(); row.classList.remove('lift'); rows.forEach(r => (r.style.transform = '')); if (v.type === 'pointerup' && to !== i) done(i, to); requestAnimationFrame(flow.settle); };
+    const end = (v: PointerEvent) => { clearInterval(roll); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); flow.hold(); row.classList.remove('lift'); rows.forEach(r => (r.style.transform = '')); if (v.type === 'pointerup' && to !== i) { feel('tick'); done(i, to); } requestAnimationFrame(flow.settle); };
     grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
   };
   return grab;
@@ -70,7 +71,7 @@ export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的
       </div>
       {open === k && <Fields s={s} trip={trip} n={n} at={i} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onMove={to => { move(i, to); requestAnimationFrame(() => ul.current?.querySelector<HTMLElement>('[data-nth]')?.focus()); }} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
     </li>; })}</ul>
-    {!p.busy && <Add near={trip.destination ?? ''} on={day.date} onAdd={(s, proof) => { const ops = addSlot(trip, n, s); act(proof && ops.length ? [...ops, { set: 'proof', value: { [s.name!]: proof } }] : ops); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
+    {!p.busy && <Add near={trip.destination ?? ''} on={day.date} onAdd={(s, proof) => { const ops = addSlot(trip, n, s); act(proof && ops.length ? [...ops, { set: 'proof', value: { [s.name!]: proof } }] : ops); feel('done'); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
     <p className="sr" role="status">{say}</p>
   </Sheet>;
 }
@@ -104,7 +105,7 @@ function Add(p: { near: string; /** 哪天要去：分季節的營業時間才�
   };
   return <form className="add" onSubmit={e => void go(e)}>
     <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} maxLength={80} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { turn.current++; setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
-    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }), ...(x.closedDays && { closedDays: x.closedDays }) }, x.proof)}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{[x.address, x.proof?.hold && `觀光署的資料寫「${x.proof.hold[1]}」`].filter(Boolean).join('・')}</small></span></button></li>)}
-      <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><Dot n="plus" /><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span></button></li></ul>}
+    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }), ...(x.closedDays && { closedDays: x.closedDays }) }, x.proof)}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{[x.address, x.proof?.hold && `觀光署的資料寫「${x.proof.hold[1]}」`].filter(Boolean).join('・')}</small></span><Felt /></button></li>)}
+      <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><Dot n="plus" /><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span><Felt /></button></li></ul>}
   </form>;
 }
