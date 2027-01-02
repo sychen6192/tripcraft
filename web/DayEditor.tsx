@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent as Drag, type RefObject } from 'react';
 import { addSlot, dayLabel, editSlot, fitDay, moveSlot, removeSlot, span, timeText } from '../shared/edit.ts';
 import { LONG, SHORT } from '../shared/fit.ts';
+import type { Proof } from '../shared/proof.ts';
 import type { Day, Op, Slot, Trip } from '../shared/trip.ts';
 import { api } from './cloud.ts';
 import { useFlow } from './flow.ts';
@@ -11,7 +12,7 @@ import { Bad, Dot, Icon, land, Pick, PickWhen, tap, wrong, type Say } from './ui
 const STAY = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360];
 const long = (m: number) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`);
 const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-interface Found { name: string; address: string; lat: number; lng: number; openingHours?: string }
+interface Found { name: string; address: string; lat: number; lng: number; openingHours?: string; closedDays?: string; /** 幾點開是哪裡查來的 */ proof?: Proof }
 
 /** 每一站一個固定的代號。改了名字、換了順序都還是同一列：離開名稱那一格就會存，那一列要是跟著重畫，手指正要按的那顆就不見了，等於沒按到 */
 function useIds(names: string[], day: number): number[] {
@@ -69,7 +70,7 @@ export function DayEditor(p: { trip: Trip; /** 現在的那一份。等路線的
       </div>
       {open === k && <Fields s={s} trip={trip} n={n} at={i} onPatch={x => act(editSlot(trip, n, i, x, s.name))} onMove={to => { move(i, to); requestAnimationFrame(() => ul.current?.querySelector<HTMLElement>('[data-nth]')?.focus()); }} onDay={d => { act(moveSlot(trip, n, i, trip.days[d - 1].slots.length, d), [n, d]); setOpen(null); p.toast(`搬到第 ${d} 天了`); }} />}
     </li>; })}</ul>
-    {!p.busy && <Add near={trip.destination ?? ''} onAdd={s => { act(addSlot(trip, n, s)); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
+    {!p.busy && <Add near={trip.destination ?? ''} on={day.date} onAdd={(s, proof) => { const ops = addSlot(trip, n, s); act(proof && ops.length ? [...ops, { set: 'proof', value: { [s.name!]: proof } }] : ops); p.toast(s.lat === undefined ? '加好了，還沒有地圖位置' : '加好了'); }} />}
     <p className="sr" role="status">{say}</p>
   </Sheet>;
 }
@@ -94,16 +95,16 @@ function Fields(p: { s: Slot; trip: Trip; n: number; at: number; onPatch(x: Part
   </div>;
 }
 
-function Add(p: { near: string; onAdd(s: Slot): void }) {
+function Add(p: { near: string; /** 哪天要去：分季節的營業時間才知道講哪一季 */ on?: string; onAdd(s: Slot, proof?: Proof): void }) {
   const [q, setQ] = useState(''), [list, setList] = useState<Found[] | null>(null), [busy, setBusy] = useState(false), [bad, setBad] = useState(''), /** 改了字就加一：晚回來的是上一個字的結果 */ turn = useRef(0);
-  const add = (s: Slot) => { p.onAdd(s); setQ(''); setList(null); setBad(''); };
+  const add = (s: Slot, proof?: Proof) => { p.onAdd(s, proof); setQ(''); setList(null); setBad(''); };
   const go = async (e: FormEvent) => {
     e.preventDefault(); const name = q.trim(); if (!name) return setBad('先填景點或店名'); if (__ARTIFACT__) return add({ name });
-    const at = ++turn.current; let found: Found[] = [], why = ''; setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : ''; let r = await api<Found[]>('places?q=' + encodeURIComponent(name + near)); if (!r.length && near) r = await api<Found[]>('places?q=' + encodeURIComponent(name)); found = r; } catch (x) { why = (x as Error).message; } setBusy(false); if (at === turn.current) { setList(found); setBad(why); }
+    const at = ++turn.current; let found: Found[] = [], why = ''; setBusy(true); setBad(''); try { const near = p.near && !name.includes(p.near) ? ' ' + p.near : '', ask = (q: string) => api<Found[]>('places?' + new URLSearchParams({ q, ...(p.on && { on: p.on }) })); let r = await ask(name + near); if (!r.length && near) r = await ask(name); found = r; } catch (x) { why = (x as Error).message; } setBusy(false); if (at === turn.current) { setList(found); setBad(why); }
   };
   return <form className="add" onSubmit={e => void go(e)}>
     <h3><label htmlFor="add-stop">加一站</label></h3><div className="find"><span className="search"><Icon n="find" /><input id="add-stop" value={q} maxLength={80} enterKeyHint={__ARTIFACT__ ? 'done' : 'search'} autoComplete="off" onChange={e => { turn.current++; setQ(e.target.value); setList(null); setBad(''); }} placeholder="景點或店名" {...wrong('add-bad', bad)} /></span><button disabled={busy}>{busy ? '正在找' : __ARTIFACT__ ? '加進來' : '找地點'}</button></div><Bad id="add-bad" say={bad} />
-    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }) })}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{x.address}</small></span></button></li>)}
+    {list && <ul className="rows hits">{list.map((x, i) => <li key={i}><button type="button" className="open" onClick={() => add({ name: x.name, lat: x.lat, lng: x.lng, ...(x.openingHours && { openingHours: x.openingHours }), ...(x.closedDays && { closedDays: x.closedDays }) }, x.proof)}><Dot n="plus" /><span className="t"><b>{x.name}</b><small>{[x.address, x.proof?.hold && `觀光署的資料寫「${x.proof.hold[1]}」`].filter(Boolean).join('・')}</small></span></button></li>)}
       <li><button type="button" className="open" onClick={() => add({ name: q.trim() })}><Dot n="plus" /><span className="t"><b>直接加「{q.trim()}」</b>{!list.length && <small>找不到位置</small>}</span></button></li></ul>}
   </form>;
 }

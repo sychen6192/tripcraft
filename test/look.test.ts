@@ -39,7 +39,7 @@ test('系統字調大：行程頁每個字級都跟著變大，圓圈裡和地�
 });
 test('行程頁的顏色：六種主色、每天的號碼，深淺色都過 WCAG AA', () => {
   const css = read('shared/look.css'), base = colors(css, 'html[data-theme]');
-  for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base); check(c, ['text bg', 'text bg-card', 'text-dim bg', 'text-dim bg-card', 'text fill', 'accent bg', 'accent bg-card', 'accent fill', 'accent-ink accent', 'text lift', 'text-dim lift', 'accent lift', 'ok bg', 'warn bg-card', 'warn warn-soft', 'ok ok-soft', ...[1, 2, 3, 4, 5, 6, 7].map(n => `day-ink d${n}`)], 4.5, t + ' '); assert.equal(new Set([1, 2, 3, 4, 5, 6, 7].map(n => c[0]['--d' + n])).size, 7, t + ' 每天的顏色不能重複'); }
+  for (const t of engine.THEMES) { const c = colors(css, `html[data-theme="${t}"]`, base); check(c, ['text bg', 'text bg-card', 'text-dim bg', 'text-dim bg-card', 'text fill', 'accent bg', 'accent bg-card', 'accent fill', 'accent-ink accent', 'text lift', 'text-dim lift', 'accent lift', 'ok bg', 'ok bg-card', 'warn bg-card', 'warn warn-soft', 'ok ok-soft', ...[1, 2, 3, 4, 5, 6, 7].map(n => `day-ink d${n}`)], 4.5, t + ' '); assert.equal(new Set([1, 2, 3, 4, 5, 6, 7].map(n => c[0]['--d' + n])).size, 7, t + ' 每天的顏色不能重複'); }
 });
 test('路線圖：一天一個顏色，跟行程頁的號碼是同一個；畫在哪種底色上都看得清楚', () => {
   const css = read('shared/look.css'), shell = read('web/styles.css'), base = colors(css, 'html[data-theme]'), root = colors(shell, ':root'), sheet = colors(shell, '.sheet,.drop', root), tile = colors(shell, 'span.tile').map(c => c['--at']); assert.ok(tile.every(Boolean), '首頁小方塊的底色換了寫法');

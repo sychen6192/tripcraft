@@ -4,12 +4,14 @@ import { readFileSync } from 'node:fs';
 import { history, leaked, textOf, unthink, type Msg, type Plain } from '../shared/chat.ts';
 import { aboutMoney, talk, type Scene } from '../shared/money-talk.ts';
 import { buildRules, buildTurn, todayLabel, turnFix, turnNudge, turnResume, withFacts, type Mode } from '../shared/prompt.ts';
+import { aboutTerms } from '../shared/ask.ts';
 import { finish, textTurn, type Call } from '../shared/text-turn.ts';
-import { check, defer, tidy, Turn, type Day, type Op, type Trip } from '../shared/trip.ts';
+import { defer, tidy, Turn, wrote, type Day, type Op, type Trip } from '../shared/trip.ts';
 import { polish } from '../shared/words.ts';
 import { canSearch, config, hosted } from './config.ts';
 import { quick, reason } from './model.ts';
 import { timed } from './route.ts';
+import { shopsOn } from './shops.ts';
 import { makeTools } from './tools.ts';
 import { checker, type Checker } from './verify.ts';
 
@@ -27,6 +29,9 @@ const GARBLED = /XML syntax|pars(e|ing).{0,40}tool|tool.{0,20}call.{0,40}(pars|m
 const stuck = (steps: { toolCalls: { invalid?: boolean }[] }[]) => steps.length >= 3 && steps.slice(-3).every(s => s.toolCalls.length > 0 && s.toolCalls.every(c => c.invalid));
 const NO_TOOLS = /does not support tools|tools? (is|are) not supported|tool.?choice|--jinja|tool-call-parser/i;
 
+/** 模型自己的問題：不會叫工具、工具呼叫寫壞。不是連線斷了 */
+export const itsOwn = (e: unknown) => { const why = reason(e); return NO_TOOLS.test(why) || GARBLED.test(why); };
+
 /** 跑一輪對話，回傳 UI message stream：文字、工具進度，加上 data-op（畫面照著改行程） */
 export function runAgent({ model, messages, trip: raw, signal, mode = config.mode, today = todayLabel(), enter, money }: RunInput) {
   const trip = raw ? tidy(raw) : null, last = messages.at(-1), text = last ? textOf(last) : '', past = history(messages.slice(0, -1));
@@ -36,7 +41,17 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
     execute: async ({ writer }) => {
       const op = defer(trip, data => writer.write({ type: 'data-op', data, transient: true }));
       let shown = ''; const status = (data: string) => { if (data && data === shown) return; shown = data || shown; writer.write({ type: 'data-status', data, transient: true }); }; // 空的是心跳，照送
-      let spoke = false, errored = false, atlas: Checker | undefined; // 這輪有沒有說出半個字、有沒有報過錯；地圖上對過什麼
+      let spoke = false, errored = false, atlas: Checker | undefined, seen = { at: 0, had: trip?.days.length ?? 0 }; const upTo = (t: Turn) => void (seen = { at: t.touched.length, had: t.trip?.days.length ?? 0 }); // 這輪有沒有說出半個字、有沒有報過錯；地圖上對過什麼、對到 touched 的第幾個、那時候有幾天
+      /** 對過的記在行程上：查不到的、營業時間是哪裡查的 */
+      const jot = (t: Turn) => { for (const o of atlas ? [atlas.mark(), ...atlas.proven()] : []) if (o && t.apply(o)) op(o); };
+      /** 營業時間有的在背景查，等它們回來再檢核 */
+      const wait = async (t: Turn) => { if (atlas?.waiting() && !signal?.aborted) { status('正在對營業時間'); await atlas.settled(8000); } jot(t); };
+      /** 文字模式寫的時候沒辦法查，寫完再一起對地點、路線、營業時間。用工具寫的當場就對過了 */
+      const verify = async (t: Turn) => {
+        if (signal?.aborted || !atlas) return; const fresh = t.touched.slice(seen.at), days = wrote(fresh, seen.had).filter(n => t.trip?.days[n - 1]); if (days.length) status('正在對地點和路線');
+        for (const n of days) for (const fix of [(d: Day) => atlas!.day(d, signal), (d: Day) => timed(d, signal)]) { const got = await fix(t.trip!.days[n - 1]), o: Op | null = got?.day ? { set: 'day', n, value: got.day } : null; if (o && t.apply(o)) op(o); jot(t); }
+        if (t.trip && fresh.includes('住宿')) await atlas.hotels(signal); await wait(t); upTo(t);
+      };
       const source = (url: string, title: string) => writer.write({ type: 'source-url', sourceId: url, url, title });
 
       /** 聽懂了就交給畫面去寫 */
@@ -47,11 +62,11 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 
       /** tool calling：模型一步步呼叫工具。回傳 null 代表這個模型用不了工具 */
       const withTools = async (): Promise<Turn | null> => {
-        const turn = new Turn(trip, today.slice(0, 10)); turn.hear(past, text);
-        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }, (atlas = checker(turn))), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
+        const turn = new Turn(trip, today.slice(0, 10)); turn.hear(past, text, aboutTerms(text, today.slice(0, 10))); atlas = checker(turn); void atlas.warm(text, signal).catch(() => {}); // 他還在想的時候先去抓
+        const agent = new ToolLoopAgent({ model, instructions: rules('tools'), tools: makeTools(turn, { op, source, ...(book && { money: async t => (await book(t)) && (turn.noted = true) }) }, atlas), stopWhen: [isStepCount(config.maxSteps), ({ steps }) => stuck(steps)], maxOutputTokens: config.maxOutputTokens, onError: () => {} /* 下面的 explain 會記 */ });
         let said = '';
         const pass = async (t: string, before: Plain[] = past): Promise<'ok' | 'failed' | 'no-tools' | 'garbled'> => {
-          const content = buildTurn({ today, web: canSearch, trip: turn.trip, ...check(turn.trip), text: t, mode: 'tools' });
+          const content = buildTurn({ today, web: canSearch, trip: turn.trip, brief: turn.brief, ...turn.review, ...(t === text && { wish: turn.wish, now: turn.strict }), text: t, mode: 'tools', off: atlas!.shutNow(text) });
           const r = await agent.stream({ messages: [...before, { role: 'user', content }], abortSignal: signal });
           // onError 連工具參數寫壞都會叫到，那種模型自己會補救；只有 error 這種 chunk 才是整輪失敗
           let latest: unknown, failed = false;
@@ -75,7 +90,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           if (signal?.aborted) return false;
           status(note); writer.write({ type: 'data-pass', data: 1 }); said += '\n';
           return (await pass(kind === 'nudge' ? turnNudge('tools', turn.told) : turnFix(kind, 'tools'), [...past, { role: 'user', content: text }, { role: 'assistant', content: unthink(said).trim().slice(0, 2000) || '（行程更新到一半）' }])) === 'ok';
-        }, true);
+        }, true, () => wait(turn)); upTo(turn);
         // 工具呼叫一直寫壞，或講了半天還是沒寫進行程：這個模型叫不動工具。剩下的改用文字格式請它寫，剛才講過、查過的都帶著
         const left = turn.todo().missing;
         if (!signal?.aborted && (first === 'garbled' || (first === 'ok' && (turn.idle || left.length)))) {
@@ -96,9 +111,10 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           if (error) throw error;
           return { text: full, truncated: !signal?.aborted && (await r.finishReason) === 'length' };
         };
-        const block = generateId(); let sent = ''; wrote = true;
+        const fresh = half?.turn ?? new Turn(trip, today.slice(0, 10)); if (!half) atlas = checker(fresh); if (shopsOn()) status('正在找附近真的有的店'); const shops = await atlas!.menu(half?.asked ?? text, signal).catch(() => ''); if (shown) status('正在想');
+        const block = generateId(); let sent = ''; told = true;
         writer.write({ type: 'text-start', id: block });
-        const turn = await textTurn({ call, rules: rules('text'), past, text, ...half, trip, web: false, today, ...(book && { money: book }), aborted: () => !!signal?.aborted, out: {
+        const turn = await textTurn({ call, rules: rules('text'), past, text, turn: fresh, shops, off: atlas!.shutNow(half?.asked ?? text), ...half, trip, facts: () => verify(fresh), web: false, today, ...(book && { money: book }), aborted: () => !!signal?.aborted, out: {
           op, status, source, text: full => { spoke ||= !!full.trim(); if (full.startsWith(sent) && full.length > sent.length) { writer.write({ type: 'text-delta', id: block, delta: full.slice(sent.length) }); sent = full; } },
         } });
         writer.write({ type: 'text-end', id: block });
@@ -107,7 +123,7 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
 
       writer.write({ type: 'start' });
       // 地端模型讀長 prompt 時會安靜很久，Cloudflare Tunnel 這類代理 100 秒沒動靜就斷線
-      const beat = setInterval(() => status(''), 20_000); let leave = () => {}, wrote = false;
+      const beat = setInterval(() => status(''), 20_000); let leave = () => {}, told = false;
       try {
         leave = (await enter?.(status)) ?? leave; if (shown) status('正在想'); // 輪到了就把排隊那句換掉，不然寫完之前都掛著
         if (book && aboutMoney(text) && (await book(text))) return void writer.write({ type: 'finish' });
@@ -117,19 +133,17 @@ export function runAgent({ model, messages, trip: raw, signal, mode = config.mod
           turn = await withText();
         }
         const put = (o: Op | null) => { if (o && turn!.apply(o)) op(o); };
-        // 文字模式寫的時候沒辦法查地點和路線，寫完再一起對。用工具寫的當場就對過了
-        if (wrote && !signal?.aborted) {
-          atlas = checker(turn); const days = [...new Set(turn.touched)].map(l => Number(/第 (\d+) 天/.exec(l)?.[1])).filter(n => turn!.trip?.days[n - 1]); if (days.length) status('正在對地點和路線');
-          for (const n of days) for (const fix of [(d: Day) => atlas!.day(d, signal), (d: Day) => timed(d, signal)]) { const got = await fix(turn.trip!.days[n - 1]); if (got?.day) put({ set: 'day', n, value: got.day }); put(atlas.mark()); }
-          if (turn.trip && turn.touched.includes('住宿')) await atlas.hotels(signal);
-        }
-        if (atlas) { await atlas.again(prompt => { status('正在對地點'); return quick(model, [{ role: 'user', content: prompt }], signal); }, signal); put(atlas.mark()); }
+        if (told) await verify(turn);
+        if (atlas) { await atlas.again(prompt => { status('正在對地點'); return quick(model, [{ role: 'user', content: prompt }], signal); }, signal); jot(turn); }
+        // 還是查不到的店，換成附近真的有的。換過的那幾天，走路的時間重算
+        const swap = await atlas?.swap(prompt => { status('把查不到的店換成真的有的'); return quick(model, [{ role: 'user', content: prompt }], signal); }, signal);
+        if (swap?.ops.length && !signal?.aborted) { for (const o of swap.ops) put(o); for (const o of swap.ops) { const n = 'set' in o && o.set === 'day' ? o.n! : 0, fix = n ? await timed(turn.trip!.days[n - 1], signal) : null; if (fix) put({ set: 'day', n, value: fix.day }); } await wait(turn); }
         if (config.polish) await polish(turn, prompt => quick(model, [{ role: 'user', content: prompt }], signal), { op, status }, () => !!signal?.aborted);
-        if (turn.did) writer.write({ type: 'data-did', data: turn.did }); const lost = atlas?.lost(); if (lost?.length) writer.write({ type: 'data-doubt', data: lost });
+        if (turn.did) writer.write({ type: 'data-did', data: turn.did }); if (swap?.pairs.length && !signal?.aborted) writer.write({ type: 'data-swap', data: swap.pairs }); const lost = atlas?.lost(); if (lost?.length) writer.write({ type: 'data-doubt', data: lost });
         const bad = !spoke && !turn.touched.length && !turn.noted ? 'AI 只顧著想，沒有回答，再送一次。' + (hosted ? '' : '常這樣的話，在主機的 LLM_EXTRA_BODY 把思考關掉。') : turn.shortfall;
         if (bad && !signal?.aborted && !errored) writer.write({ type: 'error', errorText: bad });
         writer.write({ type: 'finish' });
-      } finally { clearInterval(beat); leave(); }
+      } finally { atlas?.close(); clearInterval(beat); leave(); }
     },
   });
 }

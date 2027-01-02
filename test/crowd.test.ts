@@ -1,9 +1,13 @@
 // 一台主機很多人用：一個人不能拖住大家，被請出去的人不能再改，旅伴毀不掉建立的人留著的東西
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { before } from 'node:test';
 import { act, applyOp, sum, type Op, type Trip } from '../shared/trip.ts';
 import { mockLLM, sample, type Mock, type Step } from './mock-llm.ts';
 import { mailbox, type Mailbox } from './mailbox.ts';
+import { spot, tourSite } from './tour-site.ts';
 
 let llm: Mock, box: Mailbox, app: Awaited<ReturnType<typeof import('../server/app.ts').createApp>>, db: import('../server/db.ts').DB, tickets: import('../server/ticket.ts').Tickets;
 before(async () => {
@@ -46,6 +50,12 @@ test('很大的行程：一次改兩百個還算得完，一直改就請他等�
   // 存著的很小，送來的很大：中間套的都是大的，要照大的算次數
   const he = await signUp('小大'), at3 = '/api/trips/tiny-two', swell = { base: 1, ops: [{ reset: true, value: big(40, 45) }, ...ops.slice(0, 198), { reset: true, value: small }] }; await call(he, 'PUT', at3, { trip: small }); assert.equal((await call(he, 'POST', at3 + '/ops', swell)).status, 200); assert.equal((await call(he, 'POST', at3 + '/ops', swell)).status, 429);
   for (let i = 0; i < 3; i++) assert.equal((await call(await signUp('路人' + i), 'POST', '/api/trips/sync', { known: {} })).status, 200);
+});
+test('打開行程就對一次觀光署的資料：再大的一份也很快；一直送就請他等，別人照樣能用', async t => {
+  const { closeTour, openTour, tourReady } = await import('../server/tour.ts'), dir = mkdtempSync(join(tmpdir(), 'tour-')), site = await tourSite(Array.from({ length: 3000 }, (_, i) => spot(`景點${i}號`, [23 + i / 3000, 121], { ServiceStatus: i % 6 ? 1 : 3, Description: '因整修工程，2027年1月3日至2099年12月31日休館。', UpdateTime: new Date().toISOString() }))); t.after(async () => { await closeTour(); site.close(); rmSync(dir, { recursive: true, force: true }); }); openTour(site.url, dir, 3); assert.ok(await tourReady(20_000));
+  const trip = (n: number, name = (i: number) => `景點${i}號`) => ({ startDate: '2027-02-01', days: Array.from({ length: 40 }, (_, d) => ({ slots: Array.from({ length: n }, (_, k) => ({ name: name(d * n + k), lat: 23 + (d * n + k) / 3000, lng: 121 })) })) }), me = await signUp('小開'), ask = (who: Me, body: unknown) => call(who, 'POST', '/api/tour', body);
+  for (const [what, body] of [['四十天、每站都有公告', trip(15)], ['同一站寫幾百次', trip(16, () => '景點0號')], ['名字很長', trip(6, i => '某某國家森林遊樂區（步道）'.repeat(4) + i)]] as const) { let r: Awaited<ReturnType<typeof ask>>; assert.ok((await ms(async () => { r = await ask(me, body); })) < 1000, what); assert.equal(r!.status, 200, what); }
+  let n = 0; while (n < 40 && (await ask(me, trip(15))).status === 200) n++; assert.ok(n > 3 && n < 20, String(n)); assert.equal((await ask(await signUp('路人'), trip(15))).status, 200); assert.equal((await ask(me, { days: [], x: 'x'.repeat(70_000) })).status, 413);
 });
 test('存進去就太大的，改小、刪掉還是可以', async () => {
   const me = await signUp('舊明'), t = applyOp(null, { reset: true, value: big(40, 60, 100) })!.trip; await call(me, 'PUT', '/api/trips/was-big', { trip: { days: [{ theme: 'a', slots: [] }] } }); db.prepare('update trip set data=? where id=?').run(JSON.stringify(t), 'was-big'); assert.ok(JSON.stringify(t).length > 300_000);
@@ -127,6 +137,25 @@ test('一直讀很大的、同一個人開很多分頁：照大小算次數，�
   const all = await times(book, at2 + '/money', 100); assert.ok(all > 5 && all < 40, String(all));
   // 對話合在一起也要整份讀、整份回，送來的再小都一樣
   const chat = await signUp('合明'), at3 = '/api/trips/read-chat/chat'; await call(chat, 'PUT', '/api/trips/read-chat', { trip: sample() }); await call(chat, 'PUT', at3, { messages: talk }); let ok = 0; while (ok < 200 && (await call(chat, 'PUT', at3, { messages: [talk[0]], seen: 0 })).status === 200) ok++; assert.ok(ok > 5 && ok < 100, String(ok));
+});
+test('去地圖上查幾點開：照幾處算，一個人查太多就請他等，不會把大家排隊的那一條佔滿', async () => {
+  const a = await signUp('小明'), b = await signUp('小美'), list = Array.from({ length: 8 }, (_, i) => ({ name: `店${i}`, lat: 23, lng: 120.2 })), ask = (me: Me | null, x: unknown = list) => call(me, 'POST', '/api/proof', { city: '台南', list: x }); assert.equal((await ask(null)).status, 401); assert.equal((await ask(a, [...list, ...list])).status, 400, '一次最多八處');
+  for (let i = 0; i < 15; i++) assert.equal((await ask(a)).status, 200, String(i)); const no = await ask(a, list.slice(0, 1)); assert.equal(no.status, 429); assert.match(no.json.error, /等十分鐘/); assert.equal((await ask(b)).status, 200, '別人照樣查得到');
+});
+test('查天氣：同一帶的人共用一份，不會一直打出去；一個人亂要很多地方就請他等，已經有的照樣給', async t => {
+  const a = await signUp('天明'), b = await signUp('天美'), real = globalThis.fetch; let asked = 0; t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = (async (u: string | URL, o?: RequestInit) => { if (!/open-meteo/.test(String(u))) return real(u, o); asked++; return Response.json({ daily: { time: ['2027-01-01'], temperature_2m_max: [26], temperature_2m_min: [18], precipitation_sum: [0], wind_gusts_10m_max: [20] }, hourly: { time: [], precipitation_probability: [] } }); }) as typeof fetch;
+  const spot = (i: number) => `${(i * 0.05).toFixed(2)},120.00`, ask = (me: Me | null, from: number, n = 12) => call(me, 'POST', '/api/sky', { at: Array.from({ length: n }, (_, i) => spot(from + i)) });
+  assert.equal((await ask(null, 0)).status, 401); assert.equal((await ask(a, 0, 13)).status, 400, '一次最多十二個地方'); const one = await ask(a, 0); assert.equal(one.status, 200); assert.equal(Object.keys(one.json.sky).length, 12); assert.ok(Math.abs(one.json.now - one.json.sky[spot(0)].at) < 5000); assert.equal(asked, 12);
+  for (let i = 0; i < 30; i++) assert.equal((await ask(b, 0)).status, 200); assert.equal(asked, 12, '別人問過的不用再打出去，也不算次數');
+  for (let i = 1; i < 10; i++) assert.equal((await ask(a, i * 12)).status, 200, String(i)); const no = await ask(a, 120); assert.equal(no.status, 429); assert.match(no.json.error, /晚點再查/); assert.equal((await ask(a, 0)).status, 200); assert.equal((await ask(b, 120)).status, 200, '別人照樣查得到'); assert.equal(asked, 132);
+});
+test('查天氣：一個人用不光整個網站一天的量；那邊沒回應的時候沒打出去，就不算次數', async t => {
+  const a = await signUp('天亮'), b = await signUp('天黑'), c = await signUp('天晴'), real = globalThis.fetch; let asked = 0, down = false; t.after(() => { globalThis.fetch = real; }); t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  globalThis.fetch = (async (u: string | URL, o?: RequestInit) => { if (!/open-meteo/.test(String(u))) return real(u, o); asked++; return down ? new Response('', { status: 503 }) : Response.json({ daily: { time: ['2027-01-01'], temperature_2m_max: [26], temperature_2m_min: [18], precipitation_sum: [0], wind_gusts_10m_max: [20] }, hourly: { time: [], precipitation_probability: [] } }); }) as typeof fetch;
+  let k = 0; const ask = async (me: Me) => { const r = await call(me, 'POST', '/api/sky', { at: Array.from({ length: 12 }, () => `${((++k % 1000) * 0.05).toFixed(2)},${(-60 + Math.floor(k / 1000)).toFixed(2)}`) }); return r.status === 200 ? Object.keys(r.json.sky).length : r.status; }, hours = async (me: Me, n: number) => { for (let i = 0; i < n * 6; i++) { for (let j = 0; j < 10; j++) await ask(me); t.mock.timers.tick(601_000); } };
+  await hours(a, 2); assert.equal(asked, 396, '一天四百格'); assert.equal(await ask(a), 429); assert.equal(await ask(b), 12, '別人照樣查得到'); t.mock.timers.tick(86_400_000); assert.equal(await ask(a), 12, '隔天又可以了');
+  down = true; asked = 0; assert.equal(await ask(c), 0); for (let i = 0; i < 100; i++) assert.equal(await ask(c), 0); assert.equal(asked, 12, '剛才沒回應，先不打出去'); down = false; t.mock.timers.tick(301_000); assert.equal(await ask(c), 12);
 });
 test('很多人共用一個位址（手機網路、活動現場）：一個接一個登入都進得來；一直要信又不登入的才擋', async () => {
   const at2 = '10.5.5.5', join = async (i: number) => { const email = `cafe${i}@example.com`; if ((await call(null, 'POST', '/api/login', { email }, at2)).status !== 200) return false; return (await raw(null, 'POST', '/api/auth/mail-in', { email, code: box.last(email)!.code }, at2)).status === 200; };

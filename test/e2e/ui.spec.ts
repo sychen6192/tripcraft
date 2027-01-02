@@ -71,7 +71,7 @@ test('iPhone 的日期欄位不會凸出去：問答卡、改日期、記一筆�
   await quiet(p); await iphone(p); await p.goto(HOME); await ask(p, '我想去台南玩'); const day = p.locator('.fr:has(>input:is([type=date],[type=time])) .day');
   const inside = async (where: string) => { await expect(day).toHaveCount(1); expect(await day.evaluate(e => { const r = e.getBoundingClientRect(), row = e.closest('.fr')!.getBoundingClientRect(), box = e.closest<HTMLElement>('dialog,.log')!; return [r.left >= row.left, r.right <= row.right, row.right <= innerWidth, box.scrollWidth <= box.clientWidth]; }), where).toEqual([true, true, true, true]); };
   await expect(day).toHaveText('挑日期'); await inside('問答卡'); await p.locator('.quiz input[type=date]').fill('2027-03-12'); await expect(day).toHaveText('3/12（五）'); await p.getByRole('button', { name: '開始排' }).click(); await idle(p);
-  await tab(p, '行程'); await p.getByRole('button', { name: '改日期、人數、步調' }).click(); await expect(day).toHaveText('3/12（五）'); await inside('改日期'); await p.getByLabel('出發日').fill('2028-03-12'); await expect(day, '隔很久的要看得出是哪一年').toHaveText('2028/3/12（日）'); await p.getByLabel('出發日').fill('2027-03-12'); await done(p);
+  await tab(p, '行程'); await p.getByRole('button', { name: '改日期和條件' }).click(); await expect(day).toHaveText('3/12（五）'); await inside('改日期'); await p.getByLabel('出發日').fill('2028-03-12'); await expect(day, '隔很久的要看得出是哪一年').toHaveText('2028/3/12（日）'); await p.getByLabel('出發日').fill('2027-03-12'); await done(p);
   await p.getByRole('button', { name: '自己排' }).first().click(); await p.locator('.what').first().click(); await expect(day).toHaveText(/^\d\d:\d\d$/); await inside('幾點開始'); await done(p);
   await tab(p, '記帳'); await p.getByRole('button', { name: '記一筆' }).click(); await inside('記一筆');
 });

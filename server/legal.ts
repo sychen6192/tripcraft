@@ -6,7 +6,7 @@ import { PAST } from './trips.ts';
 import { esc, hrefOf, plain } from './page.ts';
 
 /** 哪天開始適用。改了內容就換 */
-const SINCE = '2026 年 12 月 30 日';
+const SINCE = '2027 年 1 月 2 日';
 const on = config.login !== 'off', host = (u: string) => new URL(u.replace('{profile}', 'foot')).hostname;
 /** 自己機器上的服務，資料沒有離開 */
 export const near = (h: string) => isHome(h) || /\.(ts\.net|internal)$/.test(h);
@@ -19,8 +19,8 @@ const sheet = (title: string, body: string) => plain(`${title}・TripCraft`, `<p
 
 function sentTo() {
   const llm = host(config.baseURL), asks = ([
-    [config.nominatim, '地點名稱', '對照地圖'], [config.osrm, '每一站的座標', '查走路、開車要多久'], [config.weather && (config.weather.url ?? 'https://open-meteo.com'), '座標和日期', '查天氣'], [config.rates, '幣別', '查匯率'],
-  ] as const).flatMap(([u, what, why]) => (u && !near(host(u)) ? [`${what}送到 ${host(u)}，${why}`] : [])).concat(canSearch ? `AI 想查的關鍵字送到${config.searxng ? '搜尋引擎' : ' Tavily'}，核對營業時間` : []);
+    [config.nominatim, '地點名稱', '對照地圖'], [config.shops, '要去哪一帶', '抓那裡的店家清單'], [config.osrm, '每一站的座標', '查走路、開車要多久'], [config.weather && (config.weather.url ?? 'https://open-meteo.com'), '大概在哪一帶、哪幾天', '查天氣'], [config.rates, '幣別', '查匯率'],
+  ] as const).flatMap(([u, what, why]) => (u && !near(host(u)) ? [`${what}送到 ${host(u)}，${why}`] : [])).concat(canSearch ? `行程裡的地點名稱、AI 想查的關鍵字送到${config.searxng ? '搜尋引擎' : ' Tavily'}，核對營業時間、有沒有在整修` : []);
   return list(
     `你打的字、目前的行程、這趟的條件（例如誰吃素、誰不能走太久），會交給 AI 模型。${on ? '用講的記帳時，還有帳上的名字和最近 12 筆。' : ''}${near(llm) ? '模型是自己架的，沒有交給別的公司。' : `模型在 ${llm}。`}`,
     asks.length > 0 && `查資料的時候：${asks.join('；')}。這些查詢不帶你的名字和信箱。`,
@@ -38,7 +38,7 @@ export const privacyPage = () => sheet('隱私權', `<p>${RUN}</p>
   on && `行程改過之後，之前的樣子也留著，一份行程最多 ${PAST} 份：改壞了換得回來。只有建立那份行程的人看得到，行程刪掉就一起刪。`,
   on && '登入狀態：瀏覽器裡登入用的 cookie，90 天沒來就失效。',
   on && '登入之後，用過的裝置也會留一份，沒有網路才打得開。借別人的電腦用，走之前按「登出」，那一份就會清掉；登入過期不會自己清。同一台換別的帳號登入也會清掉，還沒存上雲端的修改先收在那台裡，90 天內用原本的帳號登入會補上去，過了就刪掉。',
-  `${on ? '沒登入的話，' : ''}行程、對話和帳只存在你的瀏覽器，Safari 一個禮拜沒打開可能會自己清掉。請 AI 排的時候，主機會收到那句話和目前的行程，寫好的回覆留一天，斷線了才接得回來。`,
+  `${on ? '沒登入的話，' : ''}行程、對話和帳只存在你的瀏覽器，Safari 一個禮拜沒打開可能會自己清掉。請 AI 排的時候，主機會收到那句話和目前的行程，寫好的回覆留一天，斷線了才接得回來。${config.tour ? '打開行程的時候，主機會收到每一站的名稱、位置和日期，看觀光署有沒有寫著暫停開放，看完不留。' : ''}`,
   `每天用了幾次 AI、用掉多少 token，拿來算上限和費用${on ? '，留一年。沒登入的人記的是 IP，隔天刪掉' : '。記的是 IP，隔天刪掉'}。`,
   '畫面壞掉的時候，瀏覽器會跟主機說錯在程式的哪一行、你用的是哪種瀏覽器，才修得到。不帶行程內容，也不記是誰。',
   on && '違反使用條款被停用的信箱，不然他馬上又能開一個。',

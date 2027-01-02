@@ -14,7 +14,7 @@ export const Icon = ({ n }: { n: keyof typeof PATHS }) => <svg className="i" vie
 const LINES = { chat: '', trip: 'M8.8 8.3V6.5a2 2 0 0 1 2-2h2.4a2 2 0 0 1 2 2v1.8', money: 'M3.2 10h17.6' };
 export const TabIcon = ({ n, on }: { n: keyof typeof LINES; on: boolean }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[n]} fill={on ? 'currentColor' : undefined} />{LINES[n] && <path d={LINES[n]} className={on && n === 'money' ? 'cut' : undefined} />}</svg>;
 /** 清單編輯時左邊的圓：紅的拿掉、綠的加進來；勾起來的、還沒勾的 */
-export const Dot = ({ n }: { n: 'minus' | 'plus' | 'on' | 'off' | 'clash' | 'lack' }) => <svg className={'i dot-' + n} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r={n === 'off' ? 9.6 : 10.5} /><path d={{ minus: 'M7.5 12h9', plus: 'M7.5 12h9M12 7.5v9', on: 'm7.6 12.4 3.1 3.1 5.8-6.6', off: '', clash: 'M12 6.8v6M12 16.8v.01', lack: 'M12 6.8v6M12 16.8v.01' }[n]} /></svg>;
+export const Dot = ({ n }: { n: 'minus' | 'plus' | 'on' | 'off' | 'clash' | 'lack' | 'ok' }) => <svg className={'i dot-' + n} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r={n === 'off' ? 9.6 : 10.5} /><path d={{ minus: 'M7.5 12h9', plus: 'M7.5 12h9M12 7.5v9', on: 'm7.6 12.4 3.1 3.1 5.8-6.6', ok: 'm7.6 12.4 3.1 3.1 5.8-6.6', off: '', clash: 'M12 6.8v6M12 16.8v.01', lack: 'M12 6.8v6M12 16.8v.01' }[n]} /></svg>;
 
 /** 一列選單：左邊名稱，右邊現在的值。真的 select 透明地蓋在整列上，所以按哪裡都打得開，跳出來的是系統自己的選單 */
 export function Pick({ label, text, children, ...rest }: { label: ReactNode; /** 右邊顯示的字 */ text: ReactNode; children: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {

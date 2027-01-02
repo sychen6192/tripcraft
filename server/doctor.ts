@@ -11,6 +11,8 @@ import { getModel, listModels, pickModel } from './model.ts';
 import { searchPlace } from './places.ts';
 import { rateOf } from './rates.ts';
 import { legs } from './route.ts';
+import { closeShops, findShop, openShops } from './shops.ts';
+import { closeTour, openTour, sights, tourReady } from './tour.ts';
 import { webSearch } from './search.ts';
 import { getWeather } from './weather.ts';
 
@@ -60,7 +62,7 @@ try {
   line(ctx, '長 context', ctx ? '開頭的內容還記得' : '開頭可能被截掉了。把 context 調到 32K 以上（Ollama 是 OLLAMA_CONTEXT_LENGTH=32768）');
 } catch (e) { line(false, '長 context', human(e)); }
 const got = await hear(model, SAYINGS.slice(0, 3)), right = got.filter(x => x.ok).length; line(right === 3, '用講的記帳', `${right}/3 句聽對${right < 3 ? '。跑 npm run hear 看它聽成什麼；手動記不受影響' : ''}`);
-if (!canSearch) line(null, '上網查證', '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對');
+if (!canSearch) line(null, '上網查證', '沒設 SEARXNG_URL 或 TAVILY_API_KEY，營業時間不會上網核對，也看不出哪裡在整修');
 else try {
   const n = (await webSearch('台南 旅遊')).length;
   line(n > 0, '上網查證', n ? '查得到東西' : '連得到，但一筆都查不到，可能是搜尋引擎擋了這台。過一陣子再試，或改用 Tavily');
@@ -71,6 +73,10 @@ else try {
 
 if (!config.nominatim) line(null, '地點查詢', '關掉了，AI 寫的地點不會拿去對地圖');
 else { const n = await searchPlace('赤崁樓 台南').then(r => r.length, () => -1); line(n > 0, '地點查詢', n > 0 ? '查得到' : n ? `${new URL(config.nominatim).host} 沒有回應，AI 寫的地點不會拿去對地圖` : '連得到，但查不到赤崁樓。自架的話，看一下有沒有匯入台灣的圖資'); }
+if (!config.shops) line(null, '店家清單', '關掉了，AI 編的店和真的小店分不出來');
+else { const warn = console.warn; console.warn = () => {}; openShops(config.shops, config.dataDir, config.shopsMB); let n = null; for (const end = Date.now() + 90_000; n === null && Date.now() < end; ) { n = await findShop(['度小月擔仔麵'], { lat: 22.9925, lng: 120.2032 }); if (n === null) await new Promise(r => setTimeout(r, 2000)); } await closeShops(); console.warn = warn; line(!!n?.length, '店家清單', n?.length ? '查得到' : n ? '連得到，但查不到度小月' : `${new URL(config.shops).host} 沒有回應。小店還是會被說查不到`); }
+if (!config.tour) line(null, '觀光署的景點', '關掉了，地圖沒寫幾點開的景點查不到，也看不出哪裡暫停開放');
+else { const warn = console.warn; console.warn = () => {}; openTour(config.tour, config.dataDir); const ok = await tourReady(60_000), n = sights('赤崁樓', { lat: 22.9975, lng: 120.2025 }).length; await closeTour(); console.warn = warn; line(n > 0, '觀光署的景點', n ? '查得到' : ok ? '抓得到，但查不到赤崁樓' : `${new URL(config.tour).host} 沒有回應。地圖沒寫幾點開的景點會查不到`); }
 if (!config.weather) line(null, '天氣', '關掉了');
 else { const [near, far] = await Promise.all([3, 60].map(n => getWeather(22.99, 120.2, addDays(todayISO(), n), 1).then(() => true, () => false))); line(near && far, '天氣', near && far ? '查得到' : near ? '只查得到 16 天內的。更遠的要看去年同期，Open-Meteo 的付費版要 Professional 以上才有' : '查不到，AI 會照那個月份的氣候排'); }
 if (!config.osrm) line(null, '路線時間', '關掉了，步行和開車時間由 AI 估');

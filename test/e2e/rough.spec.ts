@@ -1,6 +1,6 @@
 // 不順的時候：匯入壞掉的檔案、開兩個分頁、登入過期、主機剛好壞掉、沒有網路、次數用完、這台存不下
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { again, ask, cards, cloud, device, done, dozy, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, sleep, stored, tab, trip } from './helpers.ts';
+import { again, ask, cards, cloud, deaf, device, done, dozy, edit, fresh, HOME, idle, mail, plan, quiet, ready, sent, signIn, signUp, stored, tab, trip } from './helpers.ts';
 
 const put = (p: Page, x: unknown) => p.locator('#file').setInputFiles({ name: 'trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) });
 const list = (p: Page) => p.locator('#list .open'), sums = (p: Page) => p.locator('.sums'), note = (p: Page) => p.locator('.sheet .lead'), shut = (p: Page) => p.getByRole('button', { name: '取消' }).click();
@@ -31,8 +31,8 @@ test('換一台登入，跟雲端拿行程那一次剛好沒拿到：講一聲�
 test('這一頁改了、聊了、記了，還沒送出去就被關掉；旁邊的分頁還沒聽到，剛好也存了一次：三樣都不能被它蓋掉', async ({ browser }) => {
   const { c, p, email } = await ready(browser), b = await device(browser), names = async (x: Page) => (await cloud(x)).days[0].slots.map(s => s.name); await signIn(b.p, email); await list(b.p).click(); const q = await c.newPage(); await quiet(q); await dozy(q); await q.goto(p.url()); await tab(q, '行程'); await expect(cards(q)).toHaveCount(9); await tab(q, '記帳');
   // 這一頁：修改、對話、帳都送不出去
-  await sleep(q); for (const x of ['ops', 'chat', 'money']) await p.route(`**/api/trips/*/${x}`, r => (r.request().method() === 'GET' ? r.fallback() : r.abort())); await tab(p, '對話'); await ask(p, '早餐吃什麼'); await idle(p); await tab(p, '行程'); await edit(p, '赤崁樓'); await tab(p, '記帳'); await spend(p, 60, '這頁記的');
-  // 另一台也改、也記、也聊。睡著的那頁從主機聽到，跟著存
+  await deaf(q); for (const x of ['ops', 'chat', 'money']) await p.route(`**/api/trips/*/${x}`, r => (r.request().method() === 'GET' ? r.fallback() : r.abort())); await tab(p, '對話'); await ask(p, '早餐吃什麼'); await idle(p); await tab(p, '行程'); await edit(p, '赤崁樓'); await tab(p, '記帳'); await spend(p, 60, '這頁記的');
+  // 另一台也改、也記、也聊。還沒聽到的那頁從主機聽到，跟著存
   await tab(b.p, '記帳'); await spend(b.p, 70, '別台記的'); await tab(b.p, '對話'); await ask(b.p, '晚餐吃什麼'); await idle(b.p); await tab(b.p, '行程'); await edit(b.p, '林百貨'); await stored(b.p); await sent(b.p);
   await expect(q.locator('.day-c button', { hasText: '別台記的' })).toBeVisible(); await tab(q, '行程'); await expect(q.locator('.stop__name', { hasText: '林百貨' })).toHaveCount(0); await q.evaluate(() => dispatchEvent(new Event('online'))); await expect.poll(() => q.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:chat:') && localStorage[k].includes('晚餐吃什麼')))).toBe(true); await p.close();
   // 都關掉再打開：三樣都在，也都送上去了
@@ -92,7 +92,7 @@ test('第一次上傳失敗，等它再試的時候又加了一天：只會多�
   await plan(p); await idle(p); await ask(p, '再加一天'); await idle(p); await p.clock.install(); go(); await expect.poll(async () => { await p.clock.fastForward(16_000); return n; }).toBe(2); await stored(p); await expect.poll(() => above(p)).toBe('3/3/3/1，6 句'); await p.reload(); await tab(p, '行程'); await expect(p.locator('.day')).toHaveCount(4); await c.close();
 });
 test('登入了、開兩個分頁，正在改的那一頁還沒把修改送出去就被關掉：另一頁接著收，那個修改也在', async ({ browser }) => {
-  const { c, p } = await ready(browser), q = await beside(c, p); await expect(q.locator('.day')).toHaveCount(3); await p.bringToFront(); await p.route('**/ops', r => r.abort()); await tab(p, '對話'); await ask(p, '再加一天'); await expect.poll(() => p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:run:') && JSON.parse(localStorage[k]).n === 1))).toBe(true); await p.close();
+  const { c, p } = await ready(browser), q = await beside(c, p); await expect(q.locator('.day')).toHaveCount(3); await p.bringToFront(); await p.route('**/ops', r => r.abort()); await tab(p, '對話'); await ask(p, '再加一天'); await expect.poll(() => p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('tpw:run:') && JSON.parse(localStorage[k]).n >= 1))).toBe(true); await p.close();
   await expect(q.locator('.banner')).toHaveCount(0); await idle(q); await expect(q.locator('.day')).toHaveCount(4); await stored(q); await expect.poll(() => above(q)).toBe('3/3/3/1，6 句'); await q.reload(); await tab(q, '行程'); await expect(cards(q)).toHaveCount(10); await c.close();
 });
 test('開兩個分頁，修改卡在路上的時候旁邊那頁重新整理：兩邊都會送，主機只算一次，舊的也不會蓋掉新的', async ({ browser }) => {
@@ -130,7 +130,7 @@ test('路線查得慢：關掉「自己排」再打開加一站，之前那次�
 test('按了又反悔，主機才回：找地點時改了字，舊的結果不冒出來；「之前的樣子」關掉了就不換', async ({ browser }) => {
   const { c, p } = await ready(browser), hold = async (url: string, json?: unknown) => { let go = () => {}, n = 0; const slow = new Promise<void>(ok => { go = ok; }); await p.route(url, async r => { n++; const x = json ? null : await r.fetch(); await slow; await r.fulfill(x ? { response: x } : { json }); n++; }); return { hit: () => expect.poll(() => n).toBe(1), go: async () => { go(); await expect.poll(() => n).toBe(2); await new Promise(ok => setTimeout(ok, 300)); } }; };
   const find = await hold('**/api/places?**', [{ name: '老的結果', address: '台南', lat: 23, lng: 120.2 }]); await p.getByRole('button', { name: '自己排' }).first().click(); await p.locator('#add-stop').fill('老街'); await p.getByRole('button', { name: '找地點' }).click(); await find.hit(); await p.locator('#add-stop').fill('老街溪'); await find.go(); await expect(p.getByText('老的結果')).toHaveCount(0); await expect(p.getByRole('button', { name: '找地點' })).toBeEnabled();
-  await p.getByRole('button', { name: '拿掉「赤崁樓」' }).click(); await p.getByRole('button', { name: '完成' }).click(); await expect(cards(p)).toHaveCount(8); await stored(p); const past = await hold('**/past/*'); await p.getByRole('button', { name: '改日期、人數、步調' }).click(); await p.getByRole('button', { name: '之前的樣子' }).click(); const box = p.getByRole('dialog', { name: '之前的樣子' }); await box.locator('.open').first().click(); await past.hit(); await p.keyboard.press('Escape'); await expect(box).toHaveCount(0); await past.go(); await expect(cards(p)).toHaveCount(8); await c.close();
+  await p.getByRole('button', { name: '拿掉「赤崁樓」' }).click(); await p.getByRole('button', { name: '完成' }).click(); await expect(cards(p)).toHaveCount(8); await stored(p); const past = await hold('**/past/*'); await p.getByRole('button', { name: '改日期和條件' }).click(); await p.getByRole('button', { name: '之前的樣子' }).click(); const box = p.getByRole('dialog', { name: '之前的樣子' }); await box.locator('.open').first().click(); await past.hit(); await p.keyboard.press('Escape'); await expect(box).toHaveCount(0); await past.go(); await expect(cards(p)).toHaveCount(8); await c.close();
 });
 test('拖著一站的時候旅伴加了一站：放手只換順序，旅伴加的還在', async ({ browser }) => {
   const { c, p, email } = await ready(browser), b = await device(browser); await signIn(b.p, email); await b.p.goto(p.url()); await b.p.reload(); await tab(b.p, '行程'); await expect(cards(b.p)).toHaveCount(9); await b.p.route('**/api/places?**', r => r.fulfill({ json: [] }));
@@ -151,7 +151,7 @@ for (const who of ['登入了', '沒登入']) test(`${who}，要換成別的地�
   await ask(p, '換成去京都兩天'); await idle(p); await tab(p, '行程'); await expect(cards(p)).toHaveCount(2); await expect(p.locator('.hero__title')).toHaveText('京都 2 天 1 夜'); await c.close();
 });
 test('改壞了、重新打開才發現：換回之前的樣子，換錯了再換回來；旅伴看不到；整份被清空也換得回來', async ({ browser }) => {
-  const { c, p, errors } = await ready(browser), look = (p: Page) => p.getByRole('button', { name: '改日期、人數、步調' }).click(), past = async () => { await look(p); await p.getByRole('button', { name: '換回之前的樣子' }).click(); }, rows = p.locator('.sheet .rows li'), back = p.locator('.toast').getByRole('button', { name: '復原' });
+  const { c, p, errors } = await ready(browser), look = (p: Page) => p.getByRole('button', { name: '改日期和條件' }).click(), past = async () => { await look(p); await p.getByRole('button', { name: '換回之前的樣子' }).click(); }, rows = p.locator('.sheet .rows li'), back = p.locator('.toast').getByRole('button', { name: '復原' });
   await past(); await expect(p.locator('.sheet .lead')).toContainText('還沒有'); await done(p); await tab(p, '對話'); await ask(p, '換成去京都兩天'); await idle(p); await stored(p); await p.reload(); await tab(p, '行程'); await expect(cards(p)).toHaveCount(2);
   await past(); await expect(rows).toHaveCount(1); await expect(rows).toHaveText(/^(今天|昨天) \d\d:\d\dAI 改之前　3 天、9 站$/); await rows.getByRole('button').click(); await expect(p.locator('.sheet')).toHaveCount(0); await expect(cards(p)).toHaveCount(9); await stored(p); expect((await cloud(p)).days).toHaveLength(3);
   await past(); await expect(rows.first()).toContainText('你改之前　2 天、2 站'); await rows.first().getByRole('button').click(); await expect(cards(p)).toHaveCount(2); await back.click(); await expect(cards(p)).toHaveCount(9); await stored(p); expect((await cloud(p)).days).toHaveLength(3);

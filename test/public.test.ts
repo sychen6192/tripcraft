@@ -1,5 +1,6 @@
 // 給別人用之前要有的：隱私權和條款、帶走資料、刪帳號、別讓一個人把大家卡住、付費的天氣
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test, { before } from 'node:test';
 import type { Cost, Row } from '../shared/money.ts';
 import { mockLLM, sample, type Mock } from './mock-llm.ts';
@@ -32,6 +33,7 @@ test('隱私權、條款：不用登入；照實際接的服務寫，自架的�
   for (const x of [p, t]) { assert.equal(x.status, 200); assert.match(x.text, /小島&#60;b&#62;旅遊經營/); assert.match(x.text, /href="mailto:hi@example\.com"/); assert.doesNotMatch(x.text, /undefined|null|false|NaN|\[object/); }
   for (const s of ['nominatim.openstreetmap.org', 'open-meteo.com', 'Tavily', 'tiles.example.com', '模型是自己架的', '下載我的資料', '刪除帳號', '只留最近 14 份']) assert.ok(p.text.includes(s), s); assert.doesNotMatch(p.text, /127\.0\.0\.1|查匯率|查走路/, '自架的沒有送出去，關掉的沒有在用');
   for (const s of ['用掉多少 token', '被停用的信箱', '看不出信箱的代號', '登出所有裝置', '用過的裝置也會留一份']) assert.ok(p.text.includes(s), s); for (const s of ['檢舉這一頁', 'href="./licenses.txt"']) assert.ok(t.text.includes(s), s); assert.doesNotMatch(t.text, /一天的上限/, '沒設上限就不寫');
+  const { config } = await import('../server/config.ts'), tour = /打開行程的時候，主機會收到每一站的名稱、位置和日期.*看完不留/; assert.doesNotMatch(p.text, tour); Object.assign(config, { tour: 'https://tour.example.com/a.zip' }); assert.match((await call(null, 'GET', '/privacy')).text, tour); Object.assign(config, { tour: undefined });
   assert.match(t.text, /AI 會寫錯/); for (const x of ['/privacy', '/terms']) assert.equal((await call(null, 'GET', x, undefined, { 'x-forwarded-host': 'share.example', 'x-forwarded-proto': 'https' })).status, 404, x);
 });
 test('安全標頭：自己的頁面只跑自己的程式、不能被框進別的網站；帳號的資料不留在快取', async () => {
@@ -111,11 +113,15 @@ test('沒登入的人只記 IP，過了那天就刪掉；登入的人次數留�
 });
 test('天氣：有金鑰就走付費版的網址，自架的走自己的；查不到就叫模型往下寫，關掉就沒有這個工具', async () => {
   const { getWeather } = await import('../server/weather.ts'), { makeTools } = await import('../server/tools.ts'), { config } = await import('../server/config.ts'), { Turn } = await import('../shared/trip.ts'), real = globalThis.fetch, seen: URL[] = []; let ok = true;
-  globalThis.fetch = (async (u: string) => { seen.push(new URL(u)); return ok ? Response.json({ daily: { temperature_2m_max: [28], temperature_2m_min: [21], precipitation_sum: [0] } }) : new Response('{}', { status: 403 }); }) as typeof fetch; const warn = console.warn; console.warn = () => {};
+  globalThis.fetch = (async (u: string) => { seen.push(new URL(u)); return ok ? Response.json({ daily: { time: [/archive/.test(u) ? '2026-08-03' : '2027-03-02'], temperature_2m_max: [28], temperature_2m_min: [21], precipitation_sum: [0] } }) : new Response('{}', { status: 403 }); }) as typeof fetch; const warn = console.warn; console.warn = () => {};
   try {
-    for (const from of [undefined, { url: undefined, key: 'abc' }, { url: 'http://sky.lan:8080', key: undefined }]) for (const day of ['2027-03-02', '2027-08-02']) await getWeather(23, 120, day, 1, '2027-03-01', from);
+    for (const from of [undefined, { url: undefined, key: 'abc' }, { url: 'http://sky.lan:8080', key: undefined }]) for (const day of ['2027-03-02', '2027-08-02']) await getWeather(from ? (from.key ? 24 : 25) : 23, 120, day, 1, '2027-03-01', from);
     assert.deepEqual(seen.map(u => u.origin + u.pathname), ['https://api.open-meteo.com/v1/forecast', 'https://archive-api.open-meteo.com/v1/archive', 'https://customer-api.open-meteo.com/v1/forecast', 'https://customer-archive-api.open-meteo.com/v1/archive', 'http://sky.lan:8080/v1/forecast', 'http://sky.lan:8080/v1/archive']); assert.deepEqual(seen.map(u => u.searchParams.get('apikey')), [null, null, 'abc', 'abc', null, null]);
     ok = false; const tools = makeTools(new Turn(sample(), '2027-03-01'), { op() {}, source() {} }) as any, run = () => tools.get_weather.execute({ lat: 23, lng: 120, startDate: '2027-08-02', days: 1 }, {}), n = seen.length; assert.match(await run(), /不用再查/); assert.match(await run(), /不用再查/); assert.equal(seen.length, n + 1, '第二次不用再問');
     const was = config.weather; config.weather = undefined; assert.equal('get_weather' in makeTools(new Turn(sample(), '2027-03-01'), { op() {}, source() {} }), false); config.weather = was;
   } finally { globalThis.fetch = real; console.warn = warn; }
+});
+test('Docker 建得起來：打包會讀的檔，.dockerignore 都有放行。少一個，更新的人就停在舊版', () => {
+  const file = (f: string) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), pass = file('.dockerignore').split('\n').filter(l => l.startsWith('!')).map(l => l.slice(1)), used = [...file('vite.config.ts').matchAll(/'((?:docs|skill)\/[\w./-]+|THIRD_PARTY_NOTICES\.md)'/g)].map(m => m[1]);
+  assert.ok(used.length >= 4); for (const f of used) { assert.ok(file(f).length > 100); assert.ok(pass.some(p => f === p || f.startsWith(p + '/')), f); }
 });

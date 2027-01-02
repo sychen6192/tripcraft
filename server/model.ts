@@ -76,8 +76,8 @@ export function getModel(id: string) {
     },
   } });
 }
-/** 另外問模型一件小事，不帶行程和規則：提示很短，小模型也聽得懂，回得也快。聽帳、改句子要照規矩做，溫度調到 0，同一句每次答得一樣 */
-export async function quick(model: LanguageModel, messages: Plain[], signal?: AbortSignal): Promise<string> {
-  let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, temperature: 0, maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
+/** 另外問模型一件小事，不帶行程和規則：提示很短，小模型也聽得懂，回得也快。聽帳、改句子要照規矩做，溫度調到 0，同一句每次答得一樣；考題不調，跟排行程的時候一樣 */
+export async function quick(model: LanguageModel, messages: Plain[], signal?: AbortSignal, cool = true): Promise<string> {
+  let full = '', error: unknown; const s = streamText({ model, messages, abortSignal: signal, ...(cool && { temperature: 0 }), maxOutputTokens: config.maxOutputTokens, onError: e => { error = e.error; } });
   for await (const d of s.textStream) full += d; if (error) throw error; return unthink(full);
 }

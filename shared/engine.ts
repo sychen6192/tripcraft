@@ -45,9 +45,19 @@ export const engine = {
   parseTimeRanges: parse.parseTimeRanges as (time: unknown) => [number, number][],
   /** 只寫了開始的，當作一個小時 */
   parseRange: parse.parseRange as (time: unknown) => [number, number] | null,
+  /** 「早餐」「午餐」大概是幾點到幾點；看不出來是 null */
+  mealWindow: parse.mealWindow as (meal: unknown) => [number, number] | null,
   /** 一天裡每一站的起訖。過了半夜的接著往上加，凌晨一點是 1500 */
   dayRanges: parse.dayRanges as (slots: { time?: string }[]) => ([number, number] | null)[],
-  parseDurationMinutes: parse.parseDurationMinutes as (s: unknown) => number | null,
+  parseDurationMinutes: parse.parseDurationMinutes as (s: unknown, /** 「1–2 小時」看比較久的那一頭 */ longest?: boolean) => number | null,
+  /** 星期幾，週日是 0 */
+  weekdayIndex: parse.weekdayIndex as (iso: string) => number | null,
+  /** 「週一休」這種字裡，哪幾天休、只開哪幾天、只提到哪幾天；看不出來是 null */
+  parseWeekdaySpec: parse.parseWeekdaySpec as (s: unknown) => { closed?: number[]; open?: number[]; listed?: number[]; holidayException?: boolean } | null,
+  /** 那個星期幾開幾點到幾點 */
+  hoursOn: parse.hoursOn as (s: unknown, weekday: number) => [number, number][],
+  /** 有沒有交代哪幾天開 */
+  saysWhichDays: parse.saysWhichDays as (s: unknown) => boolean,
 
   /** 「步行」「計程車」這些字是哪一種；看不出來是空字串 */
   travelModeOf: map.travelModeOf as (mode: unknown) => '' | 'walking' | 'driving' | 'bicycling' | 'transit',

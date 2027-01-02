@@ -25,7 +25,7 @@ const cjsEngine = (): Plugin => ({
 
 /** 打包之後，各套件自己的版權聲明都不見了，授權規定散布時要附上。Vite 列出打包進去的，這裡再接上直接寫進程式碼的那些 */
 const LICENSES = 'licenses.txt';
-const notices = (dir: string) => [join(dir, LICENSES), ...['THIRD_PARTY_NOTICES.md', 'skill/THIRD_PARTY_NOTICES.md', 'docs/apache-2.0.txt'].map(f => fileURLToPath(new URL(f, import.meta.url)))].map(f => readFileSync(f, 'utf8').trim()).join('\n\n');
+const notices = (dir: string) => [join(dir, LICENSES), ...['THIRD_PARTY_NOTICES.md', 'skill/THIRD_PARTY_NOTICES.md', 'docs/apache-2.0.txt', 'docs/cdla-permissive-2.0.txt'].map(f => fileURLToPath(new URL(f, import.meta.url)))].map(f => readFileSync(f, 'utf8').trim()).join('\n\n');
 
 // artifact 版：全部收進一個 HTML，丟給 Claude 就能發布
 const singleFile = (): Plugin => ({

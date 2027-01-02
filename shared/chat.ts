@@ -4,8 +4,8 @@ import type { Talk } from './money-talk.ts';
 import type { Op } from './trip.ts';
 import { chat } from './words.ts';
 
-/** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 是這輪改了什麼；pass 是自動檢核後又跑了一次的分界；money 是聽懂的帳（過場），cost 是畫面記好後寫上去的那幾行；ask 是排之前畫面問了哪幾題；doubt 是這輪新寫、但查不到的地方 */
-export type Data = { op: Op; status: string; /** 連線斷了，正在重接（過場，畫面這邊自己加的） */ lost: boolean; did: string; pass: number; money: Talk; cost: string; ask: Ask[]; doubt: string[] };
+/** 串流裡自訂的資料：op 和 status 是過場，不進訊息紀錄；did 是這輪改了什麼；pass 是自動檢核後又跑了一次的分界；money 是聽懂的帳（過場），cost 是畫面記好後寫上去的那幾行；ask 是排之前畫面問了哪幾題；doubt 是這輪新寫、但查不到的地方；swap 是查不到、換成附近真的有的那幾家 */
+export type Data = { op: Op; status: string; /** 連線斷了，正在重接（過場，畫面這邊自己加的） */ lost: boolean; did: string; pass: number; money: Talk; cost: string; ask: Ask[]; doubt: string[]; swap: [string, string][] };
 export type Msg = UIMessage<never, Data>;
 
 /** 思考內容偶爾會混進回覆，而且只看得到結尾的標籤：整段拿掉，只留後面真正要說的 */
@@ -37,6 +37,8 @@ export function told(did: string): string {
 }
 export const costOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-cost'); return p?.type === 'data-cost' ? p.data : ''; };
 export const doubtOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-doubt'); return p?.type === 'data-doubt' && Array.isArray(p.data) ? p.data : []; };
+/** 「查不到「甲」，換成附近真的有的「乙」」 */
+export const swapOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-swap'), a = p?.type === 'data-swap' && Array.isArray(p.data) ? p.data : []; return !a.length ? '' : a.length === 1 ? `查不到「${a[0][0]}」，換成附近真的有的「${a[0][1]}」。` : `查不到的 ${a.length} 家，換成附近真的有的：${a.map(([x, y]) => `「${x}」換成「${y}」`).join('，')}。`; };
 export const askOf = (m: Msg) => { const p = m.parts.find(p => p.type === 'data-ask'); return p?.type === 'data-ask' && Array.isArray(p.data) ? p.data : null; };
 
 /** 一份行程的對話最多留幾則 */
@@ -60,6 +62,7 @@ export function asChat(raw: unknown): Msg[] {
   const text = (x: unknown) => typeof x === 'string', part = (p: any): Msg['parts'] => {
     if (p?.type === 'text' && text(p.text)) return [{ type: 'text', text: p.text.slice(0, 20_000) }]; if ((p?.type === 'data-did' || p?.type === 'data-cost') && text(p.data)) return [{ type: p.type, data: p.data.slice(0, 2000) }];
     if (p?.type === 'data-ask' && Array.isArray(p.data)) return [{ type: 'data-ask', data: p.data.filter((x: unknown) => text(x) && Object.hasOwn(ASKED, x as string)) }]; if (p?.type === 'data-doubt' && Array.isArray(p.data)) return [{ type: 'data-doubt', data: p.data.filter(text).slice(0, 40) }];
+    if (p?.type === 'data-swap' && Array.isArray(p.data)) return [{ type: 'data-swap', data: p.data.filter((x: unknown) => Array.isArray(x) && x.length === 2 && x.every(text)).slice(0, 8) }];
     return p?.type === 'source-url' && text(p.url) && /^https?:\/\//.test(p.url) ? [{ type: 'source-url', sourceId: p.url, url: p.url, ...(text(p.title) && { title: p.title.slice(0, 200) }) }] : [];
   };
   return (Array.isArray(raw) ? raw : []).slice(-TALK).flatMap((m: any, i): Msg[] => { const parts = (m?.role === 'user' || m?.role === 'assistant') && Array.isArray(m.parts) ? m.parts.slice(0, 50).flatMap(part) : []; return parts.length ? [{ id: `old-${i}`, role: m.role, parts }] : []; });
@@ -68,7 +71,7 @@ export function asChat(raw: unknown): Msg[] {
 /** 存檔和送出時只留人看得到的東西。tool 的輸入輸出很大，行程本身已經包含結果 */
 export const slim = (ms: Msg[], keep = TALK): Msg[] => ms.slice(-keep).map(m => {
   const text = textOf(m);
-  return { id: m.id, role: m.role, parts: [...(text ? [{ type: 'text' as const, text }] : []), ...m.parts.filter(p => p.type === 'data-did' || p.type === 'data-ask' || p.type === 'data-doubt' || (p.type === 'data-cost' && p.data) || p.type === 'source-url')] };
+  return { id: m.id, role: m.role, parts: [...(text ? [{ type: 'text' as const, text }] : []), ...m.parts.filter(p => p.type === 'data-did' || p.type === 'data-ask' || p.type === 'data-doubt' || p.type === 'data-swap' || (p.type === 'data-cost' && p.data) || p.type === 'source-url')] };
 });
 
 const ASKED: Record<Ask, string> = { where: '去哪', when: '哪天出發', days: '幾天', who: '幾個人、跟誰去', pace: '步調' };

@@ -47,7 +47,7 @@ small{font-size:var(--t-foot);line-height:1.4;font-weight:400}
 .open:focus-visible,.icon:focus-visible,.act:not(.out):focus-visible,.sheet header button:focus-visible,.jump button:focus-visible,.chips button:focus-visible,.days button:focus-visible,.what:focus-visible,.sure:focus-visible,.tabs button:focus-visible,.scroll-y:focus-visible,.fr:has(select:focus-visible,.ck input:focus-visible),.cur:has(select:focus-visible){outline:2px solid var(--link);outline-offset:-3px}.open:focus-visible,.jump button:focus-visible,.what:focus-visible,.sure:focus-visible,.tabs button:focus-visible,.fr:focus-within,.cur{border-radius:14px}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 /* 圓底的小圖示：拿掉、加、勾起來、衝突、缺 */
-.i[class*=dot-]{--on:#fff;stroke:var(--on);stroke-width:2.2}.i[class*=dot-] circle{fill:currentColor;stroke:none}.dot-minus,.dot-clash{color:light-dark(#d70015,#e5372f)}.dot-plus{color:light-dark(#1d7a34,#2b8a43)}.dot-on{color:var(--blue)}.dot-lack{color:var(--c-food)}
+.i[class*=dot-]{--on:#fff;stroke:var(--on);stroke-width:2.2}.i[class*=dot-] circle{fill:currentColor;stroke:none}.dot-minus,.dot-clash{color:light-dark(#d70015,#e5372f)}.dot-plus,.dot-ok{color:light-dark(#1d7a34,#2b8a43)}.dot-on{color:var(--blue)}.dot-lack{color:var(--c-food)}
 .i.dot-off circle{fill:none;stroke:var(--edge);stroke-width:1.6}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition:none!important}.spin{animation-duration:1.6s!important}}
@@ -259,7 +259,10 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .toast:popover-open{display:flex}.toast:not(:popover-open){opacity:0;transform:translateY(12px)}
 .toast button{flex:none;min-height:44px;margin:-11px -14px -11px 4px;padding:0 14px;color:light-dark(#4fa6ff,#0062eb);font-weight:600}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
-.says li{gap:12px;align-items:flex-start;padding:11px 16px;line-height:1.4;overflow-wrap:anywhere}.says .i{color:var(--dim);margin-top:1px}.says .dot-clash{color:light-dark(#d70015,#e5372f)}.says .dot-lack{color:var(--c-food)}.says li+li::before{left:50px}
+.says li{gap:12px;align-items:flex-start;padding:11px 16px;line-height:1.4;overflow-wrap:anywhere}.says .i{color:var(--dim);margin-top:1px}.says .dot-clash{color:light-dark(#d70015,#e5372f)}.says .dot-lack{color:var(--c-food)}.says .dot-ok{color:light-dark(#1d7a34,#2b8a43)}.says li+li::before{left:50px}.says li{scroll-margin:72px 0 24px}.says li:focus{outline:0}.says li:has(>.open){padding:0}.says .open .i,.says .open .spin{width:22px;height:22px;margin:0;color:inherit}
+/* 營業時間要他看一下的：名字、這裡怎麼寫、查到的怎麼寫，下面兩顆小按鈕選一邊 */
+.says div{flex:1;min-width:0}.says b{font-weight:600}.says small{margin-left:8px;color:var(--dim);font-size:var(--t-sub);white-space:nowrap}.says p{margin-top:2px;color:var(--dim);font-size:var(--t-sub)}.says p a{color:var(--link);text-decoration:none}
+.picks{display:flex;flex-wrap:wrap;gap:10px 8px;margin:10px 0 5px}.picks>*{position:relative;display:inline-flex;align-items:center;min-height:34px;padding:4px 14px;border-radius:999px;background:var(--fill);color:var(--link);font-size:var(--t-sub);text-decoration:none}.picks>*::after{content:"";position:absolute;inset:-5px 0}.picks>:disabled{color:var(--dim)}.picks>:active:not(:disabled){opacity:.55}
 .dots{display:grid;grid-template-columns:repeat(6,1fr);justify-items:center;padding:8px;border-radius:var(--r);background:var(--card)}
 .dots button{width:44px;height:44px;border-radius:50%;display:grid;place-items:center}.dots button::before{content:"";width:30px;height:30px;border-radius:50%;background:var(--k)}.dots [aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--k)}
 

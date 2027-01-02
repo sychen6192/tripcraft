@@ -5,17 +5,21 @@ import { askOf, didOf, fold, slim, textOf, type Msg } from '../shared/chat.ts';
 import { clean, costs, type Gone, type Row } from '../shared/money.ts';
 import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
 import { flat } from '../shared/merge.ts';
+import { adopt, sure, type Row as Fact } from '../shared/proof.ts';
 import { act, applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
 import { AskCard } from './Ask.tsx';
 import { Before } from './Before.tsx';
+import { verdict, type Choice } from './Check.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
 import { halt, hold, newRun, turn } from './follow.ts';
+import { useGov } from './gov.ts';
+import { lookUp } from './hours.ts';
 import { Ledger } from './Ledger.tsx';
 import { Log } from './Log.tsx';
 import { fillRates, myId, newCard, put, rowsOf } from './money.ts';
-import { Panels, verdict, type Pop } from './Panels.tsx';
+import { Panels, type Pop } from './Panels.tsx';
 import { heed, newId, store, type Rec, type Run, type Was } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
@@ -35,11 +39,11 @@ function blockOf(op: Op): Omit<Focus, 'at'> | null {
 }
 /** 還沒有行程可以存的時候：問到一半的那張卡，或第一句就沒寫成。重新整理、切出去再回來都還在 */
 export interface Quiz { messages: Msg[]; form: Heard; /** 問到的條件 */ trip?: Trip }
-export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 上次那張卡填到哪裡 */ form?: Heard; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast: Say; bar(o: Chrome): ReactNode; /** 手機最下面的分頁列 */ foot(o: Chrome): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; /** 這一頁不能再開著了。why 是要跟他講的話，空的就不用講。stay：存在這台的那份留著，不是刪掉 */ onGone(why?: string, stay?: boolean): void; /** 照這台存的重新打開這一份 */ onAgain(id: string): void; /** 存不好的時候，掛在最上面講的 */ warn: ReactNode; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab; ask?: Quiz }): void }) {
+export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 人先去看別的，留在背後把這輪寫完 */ hidden: boolean; /** 在背後寫完了。ok 是 false 就是寫到一半出錯，留著等他回來看 */ onDone(id: string, ok: boolean): void; rec: Rec; first?: string; draft?: string; /** 上次那張卡填到哪裡 */ form?: Heard; /** 重新整理之前在看哪一頁 */ tab?: Tab; wide: boolean; model: string; web: boolean; canSave: boolean; /** 主機接了地圖，查得到幾點開 */ canLook: boolean; /** 主機接了天氣 */ canSky: boolean; /** 主機有觀光署的景點資料 */ canGov: boolean; extras: Pick<ComposerProps, 'web' | 'models'>; toast: Say; bar(o: Chrome): ReactNode; /** 手機最下面的分頁列 */ foot(o: Chrome): ReactNode; /** 要登入才能用、又還沒登入時，打開登入畫面並回 true */ locked(): boolean; onLogin(why: string): void; /** 這一頁不能再開著了。why 是要跟他講的話，空的就不用講。stay：存在這台的那份留著，不是刪掉 */ onGone(why?: string, stay?: boolean): void; /** 照這台存的重新打開這一份 */ onAgain(id: string): void; /** 存不好的時候，掛在最上面講的 */ warn: ReactNode; session: { current: Session | null }; onState(s: { id: string | null; draft: string; tab: Tab; ask?: Quiz }): void }) {
   const [trip, setTripState] = useState<Trip | null>(() => (p.rec.trip ? tidy(structuredClone(p.rec.trip)) : null));
   const [chips, setChips] = useState(p.rec.chips), [example, setExample] = useState(!!p.rec.example || !!p.rec.run?.example), [status, setStatus] = useState(''), [lost, setLost] = useState(false), [cut, setCut] = useState(false), [expect, setExpect] = useState(p.rec.run?.expect ?? 0);
   const [tab, setTab] = useState<Tab>(p.tab ?? (p.rec.trip?.days.length && !p.first && !p.draft && !p.rec.run ? 'trip' : 'chat')), [dot, setDot] = useState(false), [coin, setCoin] = useState(false);
-  const [pop, setPop] = useState<Pop>(''), [draft, setDraft] = useState(p.draft ?? ''), [pick, setPick] = useState<string | null>(null), [focusKey, setFocus] = useState(0), [form, setForm] = useState<Heard>(p.form ?? {}), /** 另一個分頁正在請 AI 改這一份 */ [apart, setApart] = useState(false);
+  const [pop, setPop] = useState<Pop>(''), /** 檢查的面板先看哪一處 */ [seek, setSeek] = useState(''), [draft, setDraft] = useState(p.draft ?? ''), [pick, setPick] = useState<string | null>(null), [focusKey, setFocus] = useState(0), [form, setForm] = useState<Heard>(p.form ?? {}), /** 另一個分頁正在請 AI 改這一份 */ [apart, setApart] = useState(false);
 
   // 串流的回呼要讀寫「現在」的行程，不能等 React 重畫，所以真正的狀態放在 ref，畫面跟著它走
   const id = useRef(p.rec.example ? newId() : p.rec.id), live = useRef(trip), /** 這輪動過什麼，照順序 */ touched = useRef<string[]>([...(p.rec.run?.did ?? [])]), undo = useRef(new Map<string, Was>()), before = useRef<Was>(p.rec.run?.before ?? { trip, example }), /** AI 在寫的時候別人也改了 */ mixed = useRef(false);
@@ -104,6 +108,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     },
   });
   const busy = chat.status === 'submitted' || chat.status === 'streaming', /** 現在不能改 */ held = busy || apart;
+  /** 拿來看的：疊上觀光署現在怎麼寫。要改的時候改 live 那一份 */ const shown = useGov(id.current, trip, p.canGov && !held && !example && !p.hidden);
   /** 現在的對話、現在能不能改。等主機的時候畫面重畫過好幾次，晚到的路線手上拿的是舊的那一次：照舊的存，別台剛聊的、剛送出去的就不見了 */
   const cur = useRef({ said: chat.messages, held }); cur.current = { said: chat.messages, held };
   const tell = (m: Msg[]) => { cur.current.said = m; chat.setMessages(m); }, swap = (m: Msg[], c: string[]) => { tell(m); state.current.chips = c; setChips(c); };
@@ -159,12 +164,12 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   /** 該問的問完了。條件和出發日先記進行程再開始排，模型才不會忘記，也不會自己改 */
   const go = (h: Heard, text: string) => { const was = live.current, ops = settle(h, todayISO()); setTrip(ops.reduce<Trip | null>((t, op) => applyOp(t, op)?.trip ?? t, was)); begin(was); ops.forEach(op => link.current?.push(op)); say(text); };
   const quiz = !trip?.days.length && !trip?.brief ? chat.messages.findLast(m => askOf(m)) : undefined;
-  /** on 是針對哪一天、哪一站。不是從輸入框送的（行程頁、面板上的按鈕）講的是整趟，傳 null */
-  const send = (t: string, on = pick) => {
+  /** on 是針對哪一天、哪一站。不是從輸入框送的（行程頁、面板上的按鈕）講的是整趟，傳 null；那幾句是程式寫的，不從裡面聽條件 */
+  const send = (t: string, on = pick, his = true) => {
     if (apart) return p.toast('等另一個分頁改完再送'); if (busy || p.locked()) return; const text = on ? `（針對${on}）${t}` : t, today = todayISO(), now = live.current;
     // 排好了：整趟的條件變了（多一個人、有人吃素）就記著，其他交給模型
     if (now?.days.length) {
-      const value = amend(now.brief ?? {}, text, today), more = resume(text, now), ops: Op[] = [...(value ? [{ set: 'brief', value }] : []), ...(more && more !== now.goal ? [{ set: 'dayCount', value: more }] : [])]; // 以前的行程沒記總共幾天，聽出來就記著
+      const value = his ? amend(now.brief ?? {}, text, today) : null, more = resume(text, now), ops: Op[] = [...(value ? [{ set: 'brief', value }] : []), ...(more && more !== now.goal ? [{ set: 'dayCount', value: more }] : [])]; // 以前的行程沒記總共幾天，聽出來就記著
       if (ops.length) { also(ops); setTrip(ops.reduce<Trip>((t, op) => applyOp(t, op)?.trip ?? t, now)); ops.forEach(op => link.current?.push(op)); } begin(now, more); return say(text);
     }
     const got = listen(text, today), told = rush(text) || (!asking(text) && Object.values(got).some(x => x !== ''));
@@ -203,14 +208,14 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
     p.toast('已復原');
   };
   /** 復原是把整份換回去。中間改過的條件、出發日、配色不是那一步的事，記著的那幾份也跟著改，不然會一起退掉。
-   *  天數只記說好幾天，不能把那一份排好的砍掉；「查不到」只拿掉他剛說有的那幾個 */
+   *  天數只記說好幾天，不能把那一份排好的砍掉；「查不到」只拿掉他剛說有的那幾個；哪一天的內容就是那一步，不動 */
   const also = (ops: Op[]) => {
-    const now = live.current?.doubt ?? [], to = (t: Trip) => ops.reduce((t, op) => { if (!('set' in op) || (op.set === 'dayCount' && t.days.length > Number(op.value))) return t; const had = op.set === 'doubt' && now.filter(x => !(op.value as string[]).includes(x)); return applyOp(t, had ? { set: 'doubt', value: (t.doubt ?? []).filter(x => !had.includes(x)) } : op)?.trip ?? t; }, t);
+    const now = live.current?.doubt ?? [], to = (t: Trip) => ops.reduce((t, op) => { if (!('set' in op) || op.set === 'day' || (op.set === 'dayCount' && t.days.length > Number(op.value))) return t; const had = op.set === 'doubt' && now.filter(x => !(op.value as string[]).includes(x)); return applyOp(t, had ? { set: 'doubt', value: (t.doubt ?? []).filter(x => !had.includes(x)) } : op)?.trip ?? t; }, t);
     past.current = past.current.map(to); undo.current.forEach(u => { if (u.trip?.days.length) u.trip = to(u.trip); });
   };
-  /** 不經過 AI 的修改（出發日、配色），走的是同一個 applyOp */
+  /** 不經過 AI 的修改（出發日、配色、幾點開），走的是同一個 applyOp */
   const edit = (op: Op) => {
-    const r = live.current && !cur.current.held ? applyOp(live.current, op) : null; if (!r) return; also([op]);
+    const r = live.current && !cur.current.held ? act(live.current, op) : null; if (!r) return; also([op]);
     setTrip(r.trip); setExample(false); state.current.example = false; link.current?.push(op); save();
     if ('set' in op && op.set === 'startDate') { const n = verdict(r.trip).clash.length; p.toast(n ? `改好了，但有 ${n} 處衝突` : '出發日改好了'); }
   };
@@ -224,8 +229,17 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const back = () => { if (cur.current.held) return; const t = past.current.pop(), on = sum(live.current); if (!t) return; setSteps(past.current.length); setTrip(t); link.current?.push({ reset: true, value: t, on }); save(); };
   /** 換回主機留著的那一份 */
   const revert = (t: Trip) => { if (!byHand([{ reset: true, value: t }])) return p.toast('等 AI 寫完再換'); setPop(''); p.toast('換回去了', back); };
+  /** 營業時間聽誰的：他說自己確認過了，或照查到的改。回怎麼反悔 */
+  const onHours = (r: Fact, x: Choice) => {
+    const t = live.current; if (!t || cur.current.held) return null; if (x === 'mine') { const was = r.p?.me ?? null; edit({ set: 'proof', value: sure(r, todayISO()) }); return () => edit({ set: 'proof', value: { [r.name]: { me: was } } }); }
+    const { date, ...value } = adopt(t.days[r.n - 1], r); return byHand([{ set: 'day', n: r.n, value }]) ? back : null;
+  };
+  /** 沒照條件做的那幾句，他看過說這樣就好：不再提，也跟模型講。回怎麼反悔 */
+  const onFine = (says: string[]) => { const put = (f: (a: string[]) => string[]) => { const b = live.current?.brief; if (b) edit({ set: 'brief', value: { ...b, fine: f(b.fine ?? []) } }); }; if (cur.current.held) return null; put(a => [...a, ...says]); return () => put(a => a.filter(x => !says.includes(x))); };
+  /** 正在去地圖上查：查完幾處、總共幾處。面板關掉照樣查，AI 開始改、離開這一份就停 */
+  const [looking, setLooking] = useState<[number, number] | null>(null), onLook = async () => { if (__ARTIFACT__ || looking) return; const why = await lookUp({ now: () => live.current, stop: () => away.current || cur.current.held, put: edit, step: (n, all) => setLooking([n, all]) }); if (away.current) return; setLooking(null); if (why) p.toast(why); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
-  const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); }, /** 行程頁、面板上的按鈕：替他說一句，講的是整趟 */ order = (t: string) => { setTab('chat'); send(t, null); }, lines = offers(trip, chips), /** 接著排的那一句，沒有要接的是空的 */ more = lines.find(c => resume(c, trip) !== null) ?? '';
+  const pickAt = (s: string) => { setPick(s); setTab('chat'); setFocus(k => k + 1); }, /** 行程頁、面板上的按鈕：替他說一句，講的是整趟 */ order = (t: string) => { setTab('chat'); send(t, null, false); }, lines = offers(trip, chips), /** 接著排的那一句，沒有要接的是空的 */ more = lines.find(c => resume(c, trip) !== null) ?? '';
   // 按正在看的那一頁：行程、記帳回到最上面，對話回到最後一句
   const see = (t: Tab) => { if (t === tab) { const b = document.querySelector(`#p-${t} .scroll-y`); b?.scrollTo({ top: t === 'chat' ? b.scrollHeight : 0, behavior: calm() ? 'auto' : 'smooth' }); } setTab(t); if (t === 'trip') setDot(false); if (t === 'money') setCoin(false); }, money = !!trip?.days.length && !example;
   const has = !!trip?.days.length; useEffect(() => { if (!has) setPop(''); }, [has]);
@@ -247,12 +261,12 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
           intro={!p.rec.trip ? undefined : example ? '這是範例，想改什麼直接說。' : '行程讀進來了，想改什麼直接說。'} />
         <Composer value={draft} onChange={setDraft} onSend={send} onStop={stop} busy={busy} chips={busy ? [] : picking ?? lines} pick={pick} onUnpick={() => setPick(null)} focusKey={focusKey} placeholder={idea} {...p.extras} />
       </section>
-      <TripPane id={id.current} trip={trip} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={held} expect={expect} example={example} canSave={p.canSave} under={hand > 0} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} rest={!!more} onRest={() => order(more)} onEnough={() => { const all = trip!.goal!, n = trip!.days.length; edit({ set: 'dayCount', value: n }); offer(reach(live.current!, n, true), true); save(); p.toast(`這趟就排 ${n} 天`, () => edit({ set: 'dayCount', value: all })); }} onPop={setPop} toast={p.toast}
+      <TripPane id={id.current} trip={shown} visible={p.wide ? tab !== 'money' : tab === 'trip'} focus={focus} busy={held} expect={expect} example={example} canSave={p.canSave} under={hand > 0} opened={!!p.rec.trip?.days.length && !p.rec.example} onPick={pickAt} onHand={setHand} onSure={x => edit({ set: 'doubt', value: trip!.doubt!.filter(y => y !== x) })} canSky={p.canSky} onDodge={order} rest={!!more} onRest={() => order(more)} onEnough={() => { const all = trip!.goal!, n = trip!.days.length; edit({ set: 'dayCount', value: n }); offer(reach(live.current!, n, true), true); save(); p.toast(`這趟就排 ${n} 天`, () => edit({ set: 'dayCount', value: all })); }} onPop={(x, at = '') => { setSeek(at); setPop(x); }} toast={p.toast}
         before={!__ARTIFACT__ && trip && me && store.get(id.current)?.rev && store.get(id.current)?.role !== 'edit' ? <Before id={id.current} busy={held} onBack={revert} bare /> : null} />
       {money ? <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} /> : <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><Empty icon="money" title="還不能記帳">{example ? '這是範例，改成你的行程就能記。' : '行程排好就能在這裡記。'}</Empty></section>}
     </main>
     {p.foot(chrome)}
-    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={trip!} busy={held} example={example} canSave={p.canSave} onLogin={p.onLogin} onEdit={edit} onAsk={order} onBack={revert} toast={p.toast} />}
+    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={shown!} busy={held} example={example} canSave={p.canSave} canLook={p.canLook} looking={looking} seek={seek} onLook={() => void onLook()} onHours={onHours} onFine={onFine} onLogin={p.onLogin} onEdit={edit} onAsk={order} onBack={revert} toast={p.toast} />}
     {hand > 0 && trip && <DayEditor trip={trip} now={() => live.current} n={Math.min(hand, trip.days.length)} busy={held} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }

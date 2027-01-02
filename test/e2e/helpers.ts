@@ -23,7 +23,7 @@ export async function fresh(p: Page) { await p.getByRole('button', { name: '回�
 export async function again(p: Page) { await p.reload(); const back = p.getByRole('button', { name: '回首頁' }); await expect(p.locator('.home').or(back)).toBeVisible(); if (await back.isVisible()) await fresh(p); }
 /** 首頁的清單按「編輯」，把第 n 份刪掉 */
 export async function erase(p: Page, n = 0) { await p.getByRole('button', { name: '編輯' }).click(); await p.locator('#list .minus').nth(n).click(); }
-export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期、人數、步調' }).click(); await p.locator('.sheet').getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
+export async function setDate(p: Page, d: string) { await p.getByRole('button', { name: '改日期和條件' }).click(); await p.locator('.sheet').getByLabel('出發日').fill(d); await p.keyboard.press('Escape'); }
 /** 送出一句，等它出現在對話裡：換頁有動畫，晚一點才會到 */
 export async function ask(p: Page, text: string) { await p.locator('#msg').fill(text); await p.locator('.go').click(); await expect(p.locator('.log .user').last()).toContainText(text); }
 /** 排一趟新的：畫面會先問，日子挑範例那天，其他不選 */
@@ -82,9 +82,15 @@ export const tardy = (p: Page, ms: number, only = '') => p.addInitScript(([ms, o
   Storage.prototype.setItem = function (k, v) { setItem.call(this, k, v); if (this === localStorage) own(k, String(v)); }; Storage.prototype.removeItem = function (k) { removeItem.call(this, k); if (this === localStorage) own(k, null); };
   addEventListener('storage', e => { if (!e.isTrusted || !e.key?.startsWith(only)) return; e.stopImmediatePropagation(); const { key, oldValue, newValue } = e; setTimeout(() => dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })), ms + 20); }, true);
 }, [ms, only] as const);
-/** 手機會把背景的分頁凍住，別的分頁的通知先扣著，醒來才一次收到。打開頁面之前先裝 */
-export const dozy = (p: Page) => p.addInitScript(() => { const held: StorageEvent[] = []; let on = false; addEventListener('storage', e => { if (on) { e.stopImmediatePropagation(); held.push(e); } }, true); Object.assign(window, { sleep() { on = true; }, wake() { on = false; for (const { key, oldValue, newValue } of held.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); } }); });
-export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep()), wake = (p: Page) => p.evaluate(() => (window as any).wake());
+/** 手機會把背景的分頁凍住：別的分頁的通知、睡之前排好的計時器、還在路上的回應都先扣著，醒來才一次收到。不扣的話，打開行程 0.8 秒後去對觀光署的那一次會把它叫醒。睡著之後才排的，是人在上面動了才有的，照常跑。打開頁面之前先裝 */
+export const dozy = (p: Page) => p.addInitScript(() => {
+  const told: StorageEvent[] = [], held: (() => void)[] = [], off = new Set<number>(), { setTimeout: later, clearTimeout: cut, fetch: net } = window; let on = false, naps = 0;
+  addEventListener('storage', e => { if (on) { e.stopImmediatePropagation(); told.push(e); } }, true);
+  window.setTimeout = ((f: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) => { const n = naps, id = later(() => { if (on && n < naps) held.push(() => { if (!off.has(id)) f(...a); }); else f(...a); }, ms); return id; }) as typeof setTimeout; window.clearTimeout = id => { off.add(id as number); cut(id); };
+  window.fetch = (...a) => { const n = naps; return net(...a).finally(() => (on && n < naps ? new Promise<void>(ok => held.push(ok)) : undefined)); };
+  Object.assign(window, { sleep(whole: boolean) { on = true; if (whole) naps++; }, wake() { on = false; for (const { key, oldValue, newValue } of told.splice(0)) dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue })); for (const f of held.splice(0)) f(); } });
+});
+export const sleep = (p: Page) => p.evaluate(() => (window as any).sleep(true)), /** 醒著，只是還沒聽到旁邊的分頁說了什麼。自己的照常跑，也聽得到主機 */ deaf = (p: Page) => p.evaluate(() => (window as any).sleep(false)), wake = (p: Page) => p.evaluate(() => (window as any).wake());
 /** 各有各的位址：同一個位址一分鐘內只能登入幾次。整套跑完會用到好幾百個，只在最後一格數會變成不合法的，大家就又共用一個 */
 const spot = () => `10.${7 + (process.pid % 200)}.${++n >> 8}.${n & 255}`;
 /** LAG=300 npm run test:e2e：假裝網路慢，送出去的最多晚這麼多毫秒，回來的再晚 60 到 560，順序就會跟平常不一樣。真的沒網路的時候照樣斷 */

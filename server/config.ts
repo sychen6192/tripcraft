@@ -60,6 +60,10 @@ export const config = {
   // 整個網站一天加起來最多幾次、最多幾個 token，哪個先到就停。帳號可以一直開，只有這兩個擋得住帳單
   dailyTotal: count(env.DAILY_TOTAL, 0), dailyTokens: count(env.DAILY_TOKENS, 0),
   rates: env.RATES_URL === 'off' ? undefined : url(env.RATES_URL) ?? 'https://api.frankfurter.dev',
+  // 真的店家清單，見 shops.ts。跑測試沒有特別指定就不開，免得真的去抓
+  shops: env.SHOPS_URL === 'off' || (env.NODE_TEST_CONTEXT && !env.SHOPS_URL) ? undefined : url(env.SHOPS_URL) ?? 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com', shopsMB: count(env.SHOPS_MB, 800),
+  // 觀光署的景點資料，見 tour.ts
+  tour: env.TOUR_URL === 'off' || (env.NODE_TEST_CONTEXT && !env.TOUR_URL) ? undefined : url(env.TOUR_URL) ?? 'https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip',
   osrm: env.OSRM_URL === 'off' ? undefined : url(env.OSRM_URL) ?? 'https://routing.openstreetmap.de/routed-{profile}',
   // Open-Meteo 的免費站只給非商業用。收費的網站填付費版的金鑰，或自己架一台填網址
   weather: env.WEATHER_URL === 'off' ? undefined : { url: url(env.WEATHER_URL), key: env.WEATHER_KEY || undefined },

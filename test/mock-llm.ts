@@ -41,21 +41,25 @@ export async function mockLLM(script: Step[] = [], o: { port?: number; delay?: n
 /** 示範用：不管打什麼都演一次台南三天兩夜，日期照畫面上挑的。不記狀態，看這一輪走了幾步就演第幾步，中途被停止或好幾個人同時開都不會亂 */
 export function demoLLM(o: { port?: number; delay?: number } = {}) {
   return mockLLM([], { ...o, fallback: body => {
+    const swap = String(body.messages.at(-1)?.content ?? ''); if (/^這趟行程裡有幾家/.test(swap)) return { text: swap.split('\n').filter(l => /^\d+\. /.test(l)).map(l => (l.includes('沒有這家小館') ? l.replace(/^(\d+\. ).*?）：(.*?)（.*$/, '$1$2') : l.replace(/^(\d+\. ).*$/, '$1留著'))).join('\n') };
     const book = demoMoney(String(body.messages.at(-1)?.content ?? '')); if (book) return { text: book };
     if (/會做什麼/.test(String(body.messages.at(-1)?.content ?? ''))) return { text: '排行程、改行程、記帳。先說要去哪、幾天。' };
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
     if (/【使用者說】\n再加一天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
     if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
     if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
-    const now = String(body.messages[at].content), half = /說好總共 (\d+) 天，只排到第 (\d+) 天/.exec(now); if (half && /【使用者說】\n(請?把剩下的.*[寫排]完|繼續)/.test(now)) return island.slice(+half[2] - +half[1])[step] ?? { text: '剩下的都排好了。' };
+    const now = String(body.messages[at].content); if (/他講過的條件，這幾項沒照做：/.test(now)) return step ? { text: '走比較遠的都改成坐車了。' } : /走[到回]/.test(now) ? { calls: easy } : { text: '這幾項先留著，想換再跟我說。' };
+    const half = /說好總共 (\d+) 天，只排到第 (\d+) 天/.exec(now); if (half && /【使用者說】\n(請?把剩下的.*[寫排]完|繼續)/.test(now)) return island.slice(+half[2] - +half[1])[step] ?? { text: '剩下的都排好了。' };
     if (/【使用者說】\n把剩下的寫完/.test(now)) return step ? { text: '預算、待辦那些也寫好了。' } : tainanScript().find(s => s.calls?.some(c => c.name === 'set_section'))!;
     if (/【使用者說】\n第\s?二天改去/.test(now)) return step ? { text: '改好了。' } : { calls: [{ name: 'set_day', args: { n: 2, day: { theme: '奇美', slots: [{ name: '奇美博物館', period: 'morning', time: '10:00–12:00', lat: 22.9345, lng: 120.2262 }] } } }] };
     if (body.messages.some((m: any) => m.role === 'user' && /【使用者說】\n去環島/.test(String(m.content))) && step < island.length) return island[step];
     if (!String(body.messages[at].content).includes('目前還沒有行程')) return { text: '這是示範模式，沒有真的模型。在 .env 設定 LLM_BASE_URL，再用 npm start 就能真的改行程。' };
-    const said = String(body.messages[at].content); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], body.messages.some((m: any) => m.role === 'user' && /亂編/.test(String(m.content))))[step] ?? { text: '好了。' };
+    const said = String(body.messages[at].content), told = (re: RegExp) => body.messages.some((m: any) => m.role === 'user' && re.test(String(m.content))); return tainanScript(/^- 出發日：(\d{4}-\d\d-\d\d)/m.exec(said)?.[1], told(/亂編/), told(/亂編兩家/))[step] ?? { text: '好了。' };
   } });
 }
 
+/** 有人走不遠：把走路的都改成坐車，其他不動 */
+const easy = (JSON.parse(readFileSync(new URL('../skill/samples/tainan-3d2n.trip.json', import.meta.url), 'utf8')).days as any[]).map(({ date, ...d }, i) => ({ name: 'set_day', args: { n: i + 1, day: { ...d, slots: d.slots.map((s: any) => (/步行/.test(s.transport?.mode) ? { ...s, transport: { ...s.transport, mode: '計程車', fare: '約 NT$100' } } : s)) } } }));
 /** 換成別的旅程：先清掉再寫，第一天慢慢來 */
 const kyoto: Step[] = [
   { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 2 天 1 夜', destination: '京都', startDate: '2027-04-02', dayCount: 2 } }] },
@@ -79,9 +83,9 @@ function demoMoney(prompt: string): string | null {
 }
 
 export const sample = (f = 'tainan-3d2n') => JSON.parse(readFileSync(new URL(`../skill/samples/${f}.trip.json`, import.meta.url), 'utf8'));
-/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店，最後一天慢慢寫，才來得及看寫到一半的樣子 */
-export function tainanScript(start?: string, odd = false): Step[] {
-  const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d); if (odd) days[0].slots[1].name = '沒有這間咖啡館';
+/** 把範例行程拆成 agent 會做的一連串工具呼叫。odd 是第一天混進一家不存在的店，two 再多一家吃的，最後一天慢慢寫，才來得及看寫到一半的樣子 */
+export function tainanScript(start?: string, odd = false, two = false): Step[] {
+  const s = sample(), late = start ? engine.daysBetween(s.startDate, start) : 0, t = late ? JSON.parse(JSON.stringify(s).replace(/"(\d{4}-\d\d-\d\d)"/g, (_, d) => `"${engine.addDays(d, late)}"`)) : s, days = t.days.map(({ date, ...d }: any) => d); if (odd) days[0].slots[1].name = '沒有這間咖啡館'; if (two) days[0].dining[0] = { ...days[0].dining[0], place: '沒有這家小館', note: '開了五十年' };
   return [
     { think: '使用者要台南三天兩夜。', text: '先查一下幾個點的位置。', calls: [{ name: 'set_trip', args: { title: t.title, destination: t.destination, startDate: t.startDate, dayCount: 3, theme: t.theme } }] },
     ...days.map((day: any, i: number) => ({ ...(odd && i === days.length - 1 && { wait: 2500 }), calls: [{ name: 'set_day', args: { n: i + 1, day } }] })),

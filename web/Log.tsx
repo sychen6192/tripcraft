@@ -1,6 +1,6 @@
 import { getToolName, isToolUIPart } from 'ai/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { aloud, costOf, didOf, doubtOf, textOf, told, type Msg } from '../shared/chat.ts';
+import { aloud, costOf, didOf, doubtOf, swapOf, textOf, told, type Msg } from '../shared/chat.ts';
 import type { Trip } from '../shared/trip.ts';
 import { keeper } from './keep.ts';
 import { drawable, Route } from './Route.tsx';
@@ -61,7 +61,7 @@ export function Log(p: { messages: Msg[]; trip: Trip | null; busy: boolean; stat
   const last = p.messages.at(-1), label = p.lost ? (navigator.onLine ? '連線斷了，正在接回來' : '沒有網路，連上就接著寫') : doing(last, p.status);
   // 讀螢幕的軟體：等的時候唸進度，寫完才唸回答。邊寫邊唸會一直被打斷
   const gone = (m: Msg) => doubtOf(m).filter(x => p.doubt.includes(x)), warn = (a: string[]) => a.length > 0 && `查不到${a.map(x => `「${x}」`).join('')}。可能是小店沒登記，也可能是 AI 記錯，去之前先確認。`;
-  const loud = p.busy ? label : last?.role === 'assistant' ? aloud([textOf(last), told(didOf(last)), costOf(last), warn(gone(last))]) : '';
+  const loud = p.busy ? label : last?.role === 'assistant' ? aloud([textOf(last), told(didOf(last)), swapOf(last), costOf(last), warn(gone(last))]) : '';
   const latest = p.wide ? undefined : p.messages.findLast(m => didOf(m)), end = () => { stick.current = true; home.current = !calm(); down(); land(main); };
   return <><div className="scroll-y" ref={box} onScroll={roll} onWheel={halt} onPointerDown={halt} tabIndex={0} role="region" aria-label="對話紀錄">{/* 排的時候裡面沒有按鈕，要停得到這裡才能用鍵盤捲 */}<ol className="log">
     {p.intro && !n && <li className="bot"><div className="txt"><p>{p.intro}</p></div></li>}
@@ -71,6 +71,7 @@ export function Log(p: { messages: Msg[]; trip: Trip | null; busy: boolean; stat
       return <li key={m.id} className="bot">
         {text && <div className="txt"><Markdown text={text} /></div>}
         {did && <div className="did" ref={rise}>{m === latest && <Picture did={did} trip={p.trip} onOpen={p.onSeeTrip} />}<span>{told(did)}</span><span className="acts">{!p.wide && !/^排到第 0 天/.test(did) && <button type="button" className={m === last ? 'see' : ''} onClick={p.onSeeTrip}>看行程</button>}{p.undoable === m.id && !p.busy && <button type="button" onClick={() => p.onUndo(m.id)}>復原</button>}</span></div>}
+        {swapOf(m) && <div className="did" ref={rise}><span>{swapOf(m)}</span></div>}
         {gone(m).length > 0 && <div className="did" ref={rise}><span>{warn(gone(m))}</span>{!p.busy && <button type="button" onClick={() => p.onSwap(gone(m))}>請 AI 換掉</button>}</div>}
         {cost && <div className="did cost" ref={rise}><span>{cost.split('\n').map((s, i) => <span key={i}>{s}</span>)}</span><button type="button" onClick={p.onSeeMoney}>看帳</button>{p.unbook.has(m.id) && !p.busy && <button type="button" onClick={() => p.onUnbook(m.id)}>復原</button>}</div>}
         {src.length > 0 && <details className="src" onToggle={roll}><summary>查了 {src.length} 個網頁</summary><ul>{src.map(s => <li key={s.sourceId}><a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a></li>)}</ul></details>}
