@@ -56,9 +56,10 @@ export function Bad({ id, say }: { id: string; say?: string | null | false }) {
 /** 有錯的那一格要加的屬性 */
 export const wrong = (id: string, say?: string | null | false) => (say ? { 'aria-invalid': true, 'aria-describedby': id } as const : {});
 /** 剛按的那顆做完就不見了，焦點會掉到最外面，用鍵盤和讀螢幕的人就不知道自己在哪。畫好之後放到 f 指的那一個；焦點自己去了別的地方就不動。
- *  忙的時候不是下一格就畫好，所以多看幾格：那顆還在就等它，放過去的又被換掉就再放一次 */
+ *  忙的時候不是下一格就畫好，所以多看幾格：那顆還在就等它，放過去的又被換掉就再放一次。連按的時候只聽最後那一次：前一次等的那一列已經不見了，會把焦點搶去標題 */
+let landing = 0;
 export const land = (f: () => HTMLElement | null | undefined) => {
-  let mine = document.activeElement, n = 0; const look = () => { const at = document.activeElement; if (!at || at === document.body) { mine = f() ?? null; (mine as HTMLElement | null)?.focus({ preventScroll: true }); } else if (at !== mine) return; if (++n < 20) requestAnimationFrame(look); }; requestAnimationFrame(look);
+  const me = ++landing; let mine = document.activeElement, n = 0; const look = () => { if (me !== landing) return; const at = document.activeElement; if (!at || at === document.body) { mine = f() ?? null; (mine as HTMLElement | null)?.focus({ preventScroll: true }); } else if (at !== mine) return; if (++n < 20) requestAnimationFrame(look); }; requestAnimationFrame(look);
 };
 /** 換了一頁、或問答卡收起來之後：電腦上留在輸入框可以接著打，手機上不要把鍵盤叫出來，放在標題 */
 export const main = () => document.querySelector<HTMLElement>(matchMedia('(pointer:fine)').matches ? '#msg' : 'h1');

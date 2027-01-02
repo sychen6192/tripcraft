@@ -11,7 +11,7 @@ import { afresh, his, met, unmet } from './met.ts';
 import { mergeProof, OLD, SWAP, TELL, trimProof, WARN, weighed, type Proofs, type Row, type Whose } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { leadOf } from './spots.ts';
-import { behind, follow, lagging, listed, stale, told, trimDrift, type Drift } from './when.ts';
+import { behind, follow, lagging, listed, settle, stale, told, trimDrift, type Drift } from './when.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
 type Obj = Record<string, any>;
@@ -153,7 +153,7 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     label = days.splice(c).map((_, i, cut) => `拿掉第 ${c + cut.length - i} 天`).join('、') || null; if (c !== t.goal) expect = t.goal = c; // 早就說好的不算這一輪要排滿的：只是改個標題，順手把天數也寫一次而已
   } else if ('set' in op && op.set === 'day') {
     const d = day(), was = asWas(op.was); if (n < 1 || n > MOST || !d) return null; d.slots ??= [];
-    const i = was ? find(days, n - 1, was) : n - 1, now = was && days[i]; if (i >= days.length) shift(Math.max(long, days.length + 1)); days[Math.min(i, days.length)] = now ? merge(now, d, was) : d; label = `第 ${i + 1} 天`;
+    const i = was ? find(days, n - 1, was) : n - 1, now = was && days[i], more = i >= days.length; if (more) shift(Math.max(long, days.length + 1)); days[Math.min(i, days.length)] = now ? merge(now, d, was) : d; if (!more) settle(trip!, t); label = `第 ${i + 1} 天`;
   } else if ('insert' in op) {
     const d = day(); if (op.insert !== 'day' || n < 1 || !d || days.length >= MOST) return null;
     if (n <= days.length) shift(long + 1, i => (i < n - 1 ? i : i + 1)); else shift(Math.max(long, days.length + 1)); if (t.goal && n <= days.length) t.goal++; days.splice(Math.min(n - 1, days.length), 0, d); label = `新增第 ${n} 天`; // 插在中間是多一天，接在後面是把說好的寫出來
@@ -166,12 +166,13 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     t.doubt = v as string[]; // 對不對由 tidy 看
   } else if ('set' in op && op.set === 'drift') {
     // 只送他剛看過的那幾句，一樣由 tidy 看。按「這樣就好」的時候旅伴剛好又改了出發日，他看的不是現在這一天，不算
-    t.drift = { ...t.drift, ...Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, e]) => !Array.isArray(e) || e[2] !== false || e[0] === t.startDate)) } as Drift;
+    t.drift = { ...t.drift, ...Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, e]) => !Array.isArray(e) || e[2] !== false || (e[0] ?? undefined) === t.startDate)) } as Drift;
   } else if ('set' in op && op.set === 'proof') {
     t.proof = mergeProof(t.proof, v); // 只送這次查到的那幾個，別人同時查的才不會不見
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     const k = op.set, x = fit(v, engine.TRIP[k]);
     if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate' && t.startDate) follow(t, x, keep); t[k] = x; }
+    if (trip && k !== 'startDate') settle(trip, t);
     label = LABEL[k] || null;
   } else return null;
   const out = tidy(t), size = (x: Trip | null) => x?.goal ?? x?.days.length ?? 0, was = size(trip), now = size(out); if (was && now && was !== now && out.title) out.title = retitle(out.title, was, now);
