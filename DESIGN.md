@@ -22,7 +22,7 @@
 | 編輯清單 | 左邊紅色的減號、右邊三條橫線；往左滑露出刪除（`swipe.ts`） |
 | 搜尋欄 | `.search`：灰底、放大鏡 |
 | 轉場 150–300ms，減少動態時不動 | `--quick`、`--in`、`--out`，換頁在 `App.tsx` 的 `slide`，清單在 `flow.ts` |
-| 觸覺回饋（haptics） | `tap`：記好一筆、排完、拖起來、滑過會刪的那條線。iPhone 的網頁不能震，沒有也不影響 |
+| 觸覺回饋（haptics） | `feel`（`feel.tsx`），一種感覺一個意思：`tick` 定了一格（勾起來、開關、打卡、拖過一站、檢查面板處理掉一件）、`hold` 抓住了或放手就會做（拖起來、滑過會刪的那條線）、`done` 存好了、寫完了、整張勾完了、`no` 沒填好、沒寫完。換分頁、展開、一般的按鈕都不震，多了就沒人理。Android 在首頁最下面關得掉；iPhone 只有按下去當場做成的才有，在系統的設定裡關 |
 | 骨架（skeleton） | `.soon.on`：等第一天的時候，先擺出一天會長成的樣子 |
 | 按得到的範圍 44、焦點框 2px | 看起來比較小的用偽元素撐大；`:focus-visible` |
 | 安全區、深淺色、增加對比 | `--safe-*`、`light-dark()`、`prefers-contrast` |
@@ -37,6 +37,7 @@
 | `web/Route.tsx`、`shared/route.ts` | 路線圖：怎麼畫、站名放不放得下 |
 | `web/MapSheet.tsx`、`web/Going.tsx` | 手機的地圖面板、旅途中底下那一條 |
 | `web/flow.ts` | 清單多一列、少一列、換位置，怎麼滑過去 |
+| `web/feel.tsx` | 什麼時候震、震哪一種。分享頁和匯出檔的在 `shared/look.ts` 的 `FEEL` |
 | `web/keep.ts` | 手機轉橫、視窗拉寬，正在讀的還在原來的地方 |
 | `shared/look.css` | 行程頁。蓋在 skill 的 `template.html` 上，app 裡、分享頁、匯出的檔案都用這一份 |
 | `skill/assets/template.html` | 行程頁的骨架和列印版面，不在這裡改 |

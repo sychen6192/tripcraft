@@ -14,6 +14,7 @@ import type { Choice } from './Check.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
+import { feel } from './feel.tsx';
 import { halt, hold, newRun, turn } from './follow.ts';
 import { useGov } from './gov.ts';
 import { lookUp } from './hours.ts';
@@ -24,7 +25,7 @@ import { Panels, type Pop } from './Panels.tsx';
 import { heed, newId, store, type Rec, type Run, type Was } from './store.ts';
 import { TripPane, type Focus } from './TripPane.tsx';
 import { makeTransport } from './transport.ts';
-import { calm, Empty, land, main, tap, type Say } from './ui.tsx';
+import { calm, Empty, land, main, type Say } from './ui.tsx';
 
 export type Session = { /** 是哪一次打開的 */ key: string; id: string; /** AI 正在寫 */ busy: boolean; /** 離開這份行程。自架版主機會繼續寫，回來再接上 */ leave(): void; /** 還沒得到回答、也還沒有行程可以存的那句話 */ left: string };
 export type Tab = 'chat' | 'trip' | 'money';
@@ -87,7 +88,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       const b = look.current.fresh ? null : blockOf(d.data);
       if (b && look.current.at?.sel !== '.day') { look.current.at = b; if (b.sel === '.day') lookAt(b); }
     },
-    onFinish: ({ message, messages, isError }) => {
+    onFinish: ({ message, messages, isError, isAbort }) => {
       if (away.current) return; // 人先離開，主機還在寫
       const total = run.current?.expect ?? 0; run.current = null; free.current?.();
       setExpect(0); setStatus(''); setLost(false);
@@ -100,12 +101,13 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       }
       // 整趟一起排的，還沒排完就停了：講清楚排到哪，接著排的那句也先寫好，按一下就送
       const t = live.current, whole = look.current.fresh && !!t, done = didOf(message), part = whole ? reach(t, total, !done) : done || notes(touched.current, old.trip?.days.length ?? 0); if (whole) offer(part, !isError);
+      if (isError) feel('no'); else if (!isAbort && (touched.current.length || n.back.size)) feel('done'); // 只是回答問題、自己按停止的不用
       if (props.current.hidden) setTimeout(() => props.current.onDone(id.current, !isError)); if (!touched.current.length) { save(messages); return; }
       if (!mixed.current) undo.current.set(message.id, before.current); // 混著別人改的，退回去會連別人的一起退掉
       // 中途停止或斷線時伺服器來不及寫摘要，用畫面這邊記到的補上
       const ms = part === done ? messages : messages.map(m => (m.id === message.id ? { ...m, parts: [...m.parts.filter(p => p.type !== 'data-did'), { type: 'data-did' as const, data: part }] } : m));
       if (ms !== messages) tell(ms);
-      setDot(true); save(ms); if (!isError) tap(12);
+      setDot(true); save(ms);
     },
   });
   const busy = chat.status === 'submitted' || chat.status === 'streaming', /** 現在不能改 */ held = busy || apart;

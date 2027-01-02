@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { enter, erase, leave, mailMe, owing, rename, sent, social, useCloud, type Failed, type LoginConf, type Me, type Person } from './cloud.ts';
+import { feel } from './feel.tsx';
 import { inside, OUTSIDE } from './platform.ts';
 import { Drop, Sheet } from './Sheet.tsx';
 import { useStore } from './store.ts';
@@ -15,7 +16,7 @@ export function Login(p: { conf?: LoginConf | null; why?: string; invite?: strin
   const send = (email: string) => (/^\S+@\S+\.\S+$/.test(email) ? run(async () => { setLeft(await mailMe(email, { code: f.code, join: p.invite, said: p.said })); setTo(email); setDigits(''); }) : (setBad(email ? '信箱少打了一段，再看一下' : '先填信箱'), form.current?.querySelector('input')?.focus()));
   // 數字打錯時留著，整串選起來，重打就會蓋掉。輸入法打出來的全形數字也算
   const type = (s: string) => { const d = s.normalize('NFKC').replace(/\D/g, '').slice(0, 6); setDigits(d); setBad(''); if (d.length === 6 && !busy) void run(() => enter({ email: to, code: d })).then(() => form.current?.querySelector('input')?.select()); };
-  useEffect(() => { if (me) p.onDone(); }, [me]); // 在別的分頁按了信裡的連結，這裡也會知道
+  useEffect(() => { if (me) { feel('done'); p.onDone(); } }, [me]); // 在別的分頁按了信裡的連結，這裡也會知道
   useEffect(() => { if (!left) return; const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t); }, [left]);
   // 換到下一步，或多出一格要填的時候，游標跟過去
   const step = (to ? 1 : 0) + (need ? 2 : 0), was = useRef(step); useEffect(() => { if (was.current !== step) { was.current = step; [...form.current?.querySelectorAll('input') ?? []].at(-1)?.focus(); } }, [step]);

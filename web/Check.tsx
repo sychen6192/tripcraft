@@ -1,11 +1,12 @@
 // 檢查的面板：行程自己有沒有互相衝突、還缺什麼、哪些地方查不到、哪些可能沒開，他講的條件有沒有照做，還有每一處的營業時間有沒有根據。
 // 對過幾處就說幾處，不說「都對過了」；只有 AI 說的一處一處列出來，他可以去查、說確認過了，或照查到的改。條件也一樣：數到什麼就寫什麼，看不出來的就說看不出來。
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { HEAD, met, okay, order, spoken, unmet, type Term } from '../shared/met.ts';
 import { asks, credit, OTHER, partly, todo, TOUR_PAGE, wanted, type Row, type Todo } from '../shared/proof.ts';
 import { clockOf } from '../shared/today.ts';
 import { check, lacking, plain, todayISO, type Trip } from '../shared/trip.ts';
 import { behind, placed, rebook as shift } from '../shared/when.ts';
+import { feel, Felt } from './feel.tsx';
 import { Sheet } from './Sheet.tsx';
 import { Dot, Icon, land, Spin } from './ui.tsx';
 
@@ -19,6 +20,8 @@ export function verdict(t: Trip | null, example = false) {
 /** 一處的營業時間聽誰的：這裡寫的（他確認過），還是查到的 */
 export type Choice = 'mine' | 'theirs';
 type Pick = (r: Row, x: Choice, e: MouseEvent<HTMLElement>) => void;
+/** 按了就處理掉這一列的 */
+const Deal = ({ children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...rest}>{children}<Felt /></button>;
 /** 最要緊的那一種，面板的標題和行程上面那顆都寫它 */
 export function gravest({ clash, rebook, lack, doubt, hold, bit, late, wish, none, differ }: ReturnType<typeof verdict>): { tone: 'err' | '' | 'ok'; icon: 'warn' | 'info' | 'check'; say: string } {
   const ask = none.length + differ.length, one = (a: unknown[], say: string) => a.length > 0 && { tone: '' as const, icon: 'warn' as const, say: `${a.length} ${say}` };
@@ -29,12 +32,12 @@ export function Check(p: { trip: Trip; busy: boolean; example: boolean; /** 這�
   const { trip } = p, v = verdict(trip, p.example), { clash, rebook, lack, doubt, hold, bit, late, wish, hints, shut, none, differ, ok } = v, { terms, blind } = met(trip), ask = none.length + differ.length, /** 請 AI 換的：他點名要去的自己決定，只關一部分的還去得了 */ swap = hold.filter(r => !wanted(trip, r.name)), bad = clash.length + lack.length + doubt.length + swap.length, all = [...clash, ...lack, ...doubt.map(x => `「${x}」查不到`), ...[...swap, ...differ, ...none].flatMap(r => r.soft ? plain(r.soft) : []), ...hints], wrong = new Map(shut.map(r => [plain(r.bad), r]));
   // 一路按下去會按很多次，所以不跳提示：那一列不見、數字少一個就看得出來。反悔放在左上角，跟「自己排」一樣
   const [undo, setUndo] = useState<(() => void)[] | null>(null), did = (e: MouseEvent<HTMLElement>, f: (() => void) | null) => {
-    const li = e.currentTarget.closest('li')!, next = li.nextElementSibling ?? li.previousElementSibling; if (!f) return; setUndo(a => [...(a ?? []), f]);
+    const li = e.currentTarget.closest('li')!, next = li.nextElementSibling ?? li.previousElementSibling; if (!f) return; feel('tick'); setUndo(a => [...(a ?? []), f]);
     land(() => (next?.isConnected && next.querySelector<HTMLElement>('.picks>*')) || document.querySelector<HTMLElement>('.sheet h2'));
   }, pick: Pick = (r, x, e) => did(e, p.onHours(r, x));
   const list = (h: string, a: string[], k: 'clash' | 'lack' | '') => a.length > 0 && <><h3>{h}</h3><ul className="rows says">{a.map((s, i) => { const r = wrong.get(s); return <li key={s + i}>{k ? <Dot n={k} /> : <Icon n="info" />}<div>{s}{r && <Picks r={r} near={trip.destination} busy={p.busy} on={pick} />}</div></li>; })}</ul></>;
   // 訂好的：改好期了就一起換掉票上寫的那天，不然匯到行事曆還是舊的。旅館沒寫日子，說改好了就好
-  const olds = (h: string, a: typeof late) => a.length > 0 && <><h3>{h}</h3><ul className="rows says">{a.map(({ s, at, held }) => { const to = held ? shift(trip, s) : null; return <li key={s}><Dot n="lack" /><div>{at}：{s}<span className="picks">{to && <button type="button" disabled={p.busy} onClick={e => did(e, p.onLate(s, true))}>改到 {+to.day.slice(5, 7)}/{+to.day.slice(8)} 了</button>}<button type="button" disabled={p.busy} onClick={e => did(e, p.onLate(s))}>{!held ? '這樣就好' : to ? '不用改' : '改好了'}</button></span></div></li>; })}</ul></>;
+  const olds = (h: string, a: typeof late) => a.length > 0 && <><h3>{h}</h3><ul className="rows says">{a.map(({ s, at, held }) => { const to = held ? shift(trip, s) : null; return <li key={s}><Dot n="lack" /><div>{at}：{s}<span className="picks">{to && <Deal disabled={p.busy} onClick={e => did(e, p.onLate(s, true))}>改到 {+to.day.slice(5, 7)}/{+to.day.slice(8)} 了</Deal>}<Deal disabled={p.busy} onClick={e => did(e, p.onLate(s))}>{!held ? '這樣就好' : to ? '不用改' : '改好了'}</Deal></span></div></li>; })}</ul></>;
   const [job, head]: [string, keyof typeof HEAD] = clash.length ? ['請 AI 修', 'clash'] : lack.length ? ['請 AI 補', 'lack'] : doubt.length ? ['請 AI 換掉', 'doubt'] : swap.length ? [swap.length < hold.length ? '請 AI 換掉沒點名的' : '請 AI 換掉', 'shut'] : [late.length ? (wish.length ? '請 AI 一起改好' : `請 AI 把 ${late.length} 句舊日期改掉`) : wish.length ? '請 AI 照條件改' : '請 AI 看看', 'look'], kept = [order('late', behind(trip)), order('wish', wish)], rest = order(head, all);
   const fix = (rest || kept.some(Boolean)) && <button type="button" className="btn main" disabled={p.busy} onClick={() => { p.onClose(); p.onAsk((bad ? [rest, ...kept] : [...kept, rest]).filter(Boolean).join('\n')); }}>{job}</button>;
   return <Sheet title={gravest(v).say} onClose={p.onClose} corner side={undo && <button type="button" disabled={!undo.length || p.busy} onClick={() => { undo.at(-1)!(); setUndo(undo.slice(0, -1)); }}>復原</button>}>
@@ -50,13 +53,13 @@ export function Check(p: { trip: Trip; busy: boolean; example: boolean; /** 這�
 /** 他講的條件：沒照做的放前面，其他的寫數到什麼。children 是「請 AI 照條件改」 */
 function Terms(p: { terms: Term[]; blind: string[]; busy: boolean; onFine(says: string[], e: MouseEvent<HTMLElement>): void; onTerms(): void; children: ReactNode }) {
   const bad = p.terms.filter(m => m.lines.some(l => l.miss)), rest = p.terms.filter(m => !bad.includes(m)), says = (m: Term) => [...spoken(m.lines.filter(l => l.miss)), ...spoken(m.lines.filter(l => !l.miss))].map(s => <p key={s}>{s}</p>); if (!p.terms.length && !p.blind.length) return null;
-  return <>{bad.length > 0 && <><h3>沒照你說的做</h3><ul className="rows says">{bad.map(m => <li key={m.ask}><Dot n="lack" /><div><b>{m.ask}</b>{says(m)}<span className="picks"><button type="button" disabled={p.busy} onClick={e => p.onFine(m.lines.flatMap(l => (l.miss ? okay(m, l) : [])), e)}>這樣就好</button></span></div></li>)}</ul></>}{p.children}
+  return <>{bad.length > 0 && <><h3>沒照你說的做</h3><ul className="rows says">{bad.map(m => <li key={m.ask}><Dot n="lack" /><div><b>{m.ask}</b>{says(m)}<span className="picks"><Deal disabled={p.busy} onClick={e => p.onFine(m.lines.flatMap(l => (l.miss ? okay(m, l) : [])), e)}>這樣就好</Deal></span></div></li>)}</ul></>}{p.children}
     <h3>你說的條件</h3><ul className="rows says">{rest.map(m => <li key={m.ask}>{m.lines.length ? <Icon n="info" /> : <Dot n="ok" />}<div><b>{m.ask}</b>{m.good && <p>{m.good}</p>}{says(m)}{m.href && <span className="picks"><a href={m.href} target="_blank" rel="noopener">看那一頁</a></span>}</div></li>)}{p.blind.length > 0 && <li><Icon n="info" /><div><b>{p.blind.join('、')}</b><p>程式看不出來，自己看一下</p></div></li>}<li><button type="button" className="open do" disabled={p.busy} onClick={p.onTerms}><span className="t">改條件</span><Icon n="next" /></button></li></ul></>;
 }
 /** 一處的營業時間聽誰的。沒開的、可能沒開的、沒根據的先讓他去查；兩邊寫的不一樣就選一邊 */
 function Picks({ r, near, busy, on }: { r: Row; near?: string; busy: boolean; on: Pick }) {
   const two = r.state === 'differ' && !r.bad, page = r.page === TOUR_PAGE ? undefined : r.page, held = r.state === 'hold' || !!r.page;
-  return <span className="picks">{two ? <button type="button" disabled={busy} onClick={e => on(r, 'theirs', e)}>照{r.p?.from === 'tour' ? '觀光署' : '地圖'}改</button> : <a href={page ?? 'https://www.google.com/search?' + new URLSearchParams({ q: [r.name, near, held ? '暫停開放' : '營業時間'].filter(Boolean).join(' ') })} target="_blank" rel="noopener">{page ? '看那一頁' : '去查'}</a>}<button type="button" disabled={busy} onClick={e => on(r, 'mine', e)}>{r.bad || (held && !partly(r)) ? '確認過有開' : two ? '不用改' : '確認過了'}</button></span>;
+  return <span className="picks">{two ? <Deal disabled={busy} onClick={e => on(r, 'theirs', e)}>照{r.p?.from === 'tour' ? '觀光署' : '地圖'}改</Deal> : <a href={page ?? 'https://www.google.com/search?' + new URLSearchParams({ q: [r.name, near, held ? '暫停開放' : '營業時間'].filter(Boolean).join(' ') })} target="_blank" rel="noopener">{page ? '看那一頁' : '去查'}</a>}<Deal disabled={busy} onClick={e => on(r, 'mine', e)}>{r.bad || (held && !partly(r)) ? '確認過有開' : two ? '不用改' : '確認過了'}</Deal></span>;
 }
 /** 要他看一下的，一處一列：這裡怎麼寫、那邊怎麼寫 */
 function Facts(p: { trip: Trip; busy: boolean; seek: string; on: Pick; rows: Row[] }) {

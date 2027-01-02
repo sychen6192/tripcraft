@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { dated } from '../shared/ask.ts';
 import { BASE, cash, CATS, costs, CUR, curName, curOf, divide, guess, hints, nameOf, nowAt, people, rateRow, rateText, whenText, type Cat, type Cost, type Row, type Who } from '../shared/money.ts';
 import { todayISO, validISO, type Trip } from '../shared/trip.ts';
+import { feel } from './feel.tsx';
 import { blank, fillRates, newCard, put, rateFor } from './money.ts';
 import { Sheet } from './Sheet.tsx';
-import { Bad, Dot, Half, Icon, Pick, PickWhen, tap, Toggle, wrong, type Say } from './ui.tsx';
+import { Bad, Dot, Half, Icon, Pick, PickWhen, Toggle, wrong, type Say } from './ui.tsx';
 
 /** 「12,600」「１２６００」都收 */
 export const toNum = (s: string) => { const v = Number(s.normalize('NFKC').replace(/[,\s]/g, '')); return s.trim() && isFinite(v) && v > 0 ? v : 0; };
@@ -39,7 +40,7 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
     if (parts && !mine) { if (left < 0) return no('parts', `加起來多了 ${cash(-left, money)}`); if (left > 0 && empty.length !== 1) return no('parts', `加起來還差 ${cash(left, money)}`); split = Object.fromEntries(to.map(i => [i, empty[0] === i ? left : toNum(parts[i] ?? '')])); }
     if (!validISO(date)) return no('date', '選一個日期');
     const r = money === BASE ? 1 : rate; put(p.id, { k: 'cost', id: c?.id ?? newCard(), name: name.trim() || CATS[kind], amt: n, cur: money, rate: r, date, cat: kind, by: mine ? me : by, to: mine ? [me] : to, ...(split && { parts: split }), ...(mine && { mine: true as const }), at: c?.at ?? Date.now() });
-    if (r === null) void fillRates(p.id); tap(); p.toast(c ? '改好了' : '記好了'); p.onClose();
+    if (r === null) void fillRates(p.id); feel('done'); p.toast(c ? '改好了' : '記好了'); p.onClose();
   };
   // 每個人要出多少，照帳本的算法先算給他看
   const each = !mine && !parts && n && rate ? divide(Math.round(n * rate), to, by) : null, half = (on: boolean, label: string, icon: 'people' | 'lock') => <button type="button" aria-pressed={mine === on} onClick={() => setMine(on)}><Icon n={icon} />{label}</button>;
@@ -60,7 +61,7 @@ export function Spend(p: { id: string; trip: Trip; rows: Row[]; me: string; cost
         <div className="rows"><Pick label="誰付的" text={nameOf(rows, by, me)} value={by} onChange={e => setBy(e.target.value)}>{crew.map(w => <option key={w.id} value={w.id}>{nameOf(rows, w.id, me)}</option>)}</Pick>
           {to.length > 1 && <Toggle label="每個人不一樣" checked={!!parts} onChange={e => { setParts(e.target.checked ? {} : null); ok(); }} />}</div>
         <div><h3 id="sp-who">誰要分</h3><div className="rows" role="group" aria-labelledby="sp-who" aria-describedby={say('to') ? 'sp-to' : undefined}>{crew.map((w, i) => { const on = to.includes(w.id), who = nameOf(rows, w.id, me), k = to.indexOf(w.id); return <div key={w.id} className="fr">
-          <label className="ck"><input type="checkbox" data-at={i ? undefined : 'to'} checked={on} onChange={() => { setTo(on ? to.filter(x => x !== w.id) : crew.map(x => x.id).filter(x => x === w.id || to.includes(x))); ok(); }} /><Dot n={on ? 'on' : 'off'} /><span>{who}</span></label>
+          <label className="ck"><input type="checkbox" role="checkbox" {...{ switch: '' }} data-at={i ? undefined : 'to'} checked={on} onChange={() => { setTo(on ? to.filter(x => x !== w.id) : crew.map(x => x.id).filter(x => x === w.id || to.includes(x))); ok(); }} /><Dot n={on ? 'on' : 'off'} /><span>{who}</span></label>
           {on && parts && to.length > 1 ? <input className="part" aria-label={`${who}出多少`} data-at={k ? undefined : 'parts'} {...wrong('sp-parts', say('parts'))} inputMode="decimal" enterKeyHint="done" autoComplete="off" value={parts[w.id] ?? ''} placeholder={empty.length === 1 && empty[0] === w.id && left > 0 ? String(left) : '0'} onChange={e => { setParts({ ...parts, [w.id]: e.target.value }); ok(); }} /> : on && each && <span className="v">{cash(each.get(w.id) ?? 0)}</span>}</div>; })}
           <AddWho label="加人" rows={rows} onAdd={add} /></div><Bad id="sp-to" say={say('to')} /><Bad id="sp-parts" say={say('parts')} /></div></>}</>}
     {c && <div className="rows"><button type="button" className="open del" onClick={() => { p.onDrop(c); p.onClose(); }}>刪掉這筆</button></div>}

@@ -142,7 +142,7 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .tile{flex:none;width:52px;height:52px;display:grid;place-items:center;border-radius:var(--r-s);background:var(--at)}span.tile{--at:light-dark(#f2f2f7,#2c2c2e);color:var(--dim)}.tile .i{width:26px;height:26px;stroke-width:1.5}.way.tile .ln{stroke-width:2}.way.tile .pt{stroke-width:4.5}.way.tile .hop{stroke-width:1}
 
 /* 首頁 */
-.fine{display:flex;gap:24px;justify-content:center;margin-top:36px}.fine .link{font-size:var(--t-sub);font-weight:400;color:var(--dim)}
+.fine{display:flex;flex-wrap:wrap;gap:0 24px;justify-content:center;margin-top:36px}.fine .link{font-size:var(--t-sub);font-weight:400;color:var(--dim)}
 .app[data-mode=home] .chat{background:var(--ground)}
 /* 內文的寬度跟底下的輸入框、按鈕一樣，左右邊才會對齊 */
 .page,.led{box-sizing:content-box;max-width:680px;margin:0 auto;padding:12px var(--pr) 32px var(--pl)}
@@ -262,6 +262,8 @@ html[data-nav=pop]::view-transition-old(root){animation:pop-out var(--in) var(--
 .says li{gap:12px;align-items:flex-start;padding:11px 16px;line-height:1.4;overflow-wrap:anywhere}.says .i{color:var(--dim);margin-top:1px}.says .dot-clash,.open>.dot-clash{color:light-dark(#d70015,#e5372f)}.says .dot-lack,.open>.dot-lack{color:var(--c-food)}.says .dot-ok{color:light-dark(#1d7a34,#2b8a43)}.says li+li::before{left:50px}.says li{scroll-margin:72px 0 24px}.says li:focus{outline:0}.says li:has(>.open){padding:0}.says .open .i,.says .open .spin{width:22px;height:22px;margin:0;color:inherit}
 /* 營業時間要他看一下的：名字、這裡怎麼寫、查到的怎麼寫，下面兩顆小按鈕選一邊 */
 .says div{flex:1;min-width:0}.says b{font-weight:600}.says small{margin-left:8px;color:var(--dim);font-size:var(--t-sub);white-space:nowrap}.says p{margin-top:2px;color:var(--dim);font-size:var(--t-sub)}.says p a{color:var(--link);text-decoration:none}
+/* iPhone：要震的按鈕裡放一塊看不見的，手指按到的是它，見 feel.tsx。旁邊多按得到的那一圈（::after）也要蓋住 */
+button:has(>.feel){position:relative}.feel{position:absolute;z-index:1;inset:0;cursor:inherit}.picks .feel{inset:-5px 0}:root[data-switch] .ck input{pointer-events:none}
 .picks{display:flex;flex-wrap:wrap;gap:10px 8px;margin:10px 0 5px}.picks>*{position:relative;display:inline-flex;align-items:center;min-height:34px;padding:4px 14px;border-radius:999px;background:var(--fill);color:var(--link);font-size:var(--t-sub);text-decoration:none}.picks>*::after{content:"";position:absolute;inset:-5px 0}.picks>:disabled{color:var(--dim)}.picks>:active:not(:disabled){opacity:.55}
 .dots{display:grid;grid-template-columns:repeat(6,1fr);justify-items:center;padding:8px;border-radius:var(--r);background:var(--card)}
 .dots button{width:44px;height:44px;border-radius:50%;display:grid;place-items:center}.dots button::before{content:"";width:30px;height:30px;border-radius:50%;background:var(--k)}.dots [aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--k)}
