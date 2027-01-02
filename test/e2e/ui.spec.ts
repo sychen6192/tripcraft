@@ -95,7 +95,9 @@ test('手機橫放：讓開瀏海，上面那排矮一點，內容還看得到',
   expect(await page.locator('.trip .scroll-y').evaluate(e => e.clientHeight)).toBeGreaterThan(290);
 });
 test('手機的分頁列在最下面、名稱在上面；打字時分頁列收起來；平板和橫放移到上面', async ({ page }) => {
-  await start(page); await tab(page, '記帳'); await expect(page.locator('.money .empty')).toContainText('行程排好就能在這裡記'); await idle(page); await expect(page.locator('.money .sums')).toBeVisible(); await tab(page, '對話'); await page.locator('#msg').blur();
+  // 還沒開始排就先去看：排了再去，機器忙的時候第一天已經寫好了
+  await ask(page, '台南'); await tab(page, '記帳'); await expect(page.locator('.money .empty')).toContainText('行程排好就能在這裡記'); await tab(page, '對話'); await page.locator('.quiz input[type=date]').fill('2027-03-12'); await page.getByRole('button', { name: '開始排' }).click();
+  await tab(page, '記帳'); await idle(page); await expect(page.locator('.money .sums')).toBeVisible(); await tab(page, '對話'); await page.locator('#msg').blur();
   const bar = page.locator('.tabs'), name = page.locator('.top h1'), seen = () => name.evaluate(e => getComputedStyle(e).opacity); await expect(bar).toBeVisible(); expect(await bar.evaluate(e => Math.round(innerHeight - e.getBoundingClientRect().bottom))).toBe(0); await expect(name).toHaveText('台南 3 天 2 夜'); expect(await seen()).toBe('1');
   // 按「送出」時輸入框先失去焦點，分頁列要晚一點才回來，不然會按到它
   await page.locator('#msg').focus(); await expect(bar).toBeHidden(); await page.locator('#msg').blur(); await expect(bar).toBeHidden(); await expect(bar).toBeVisible();
