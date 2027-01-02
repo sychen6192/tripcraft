@@ -7,19 +7,20 @@ import { engine, type Spec } from './engine.ts';
 import { fit } from './fit.ts';
 import { inWords } from './hours.ts';
 import { asWas, find, flat, isDay, merge, seen, type Was } from './merge.ts';
-import { afresh, met, unmet } from './met.ts';
+import { afresh, his, met, unmet } from './met.ts';
 import { mergeProof, OLD, SWAP, TELL, trimProof, WARN, weighed, type Proofs, type Row, type Whose } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { leadOf } from './spots.ts';
+import { behind, follow, lagging, listed, stale, trimDrift, type Drift } from './when.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
 export type Day = Obj & { date?: string; slots: Slot[] };
-export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[]; /** 每個地方的營業時間是哪裡查來的，見 proof.ts */ proof?: Proofs; /** 說好總共排幾天。拿掉一天、插進一天都跟著動，不會比排好的少。還差幾天一律從這裡算（due），復原、換一台、旅伴動過才會一致 */ goal?: number };
+export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[]; /** 每個地方的營業時間是哪裡查來的，見 proof.ts */ proof?: Proofs; /** 出發日改過，日子換了、沒換的句子原本怎麼寫，見 when.ts */ drift?: Drift; /** 說好總共排幾天。拿掉一天、插進一天都跟著動，不會比排好的少。還差幾天一律從這裡算（due），復原、換一台、旅伴動過才會一致 */ goal?: number };
 
 export type Op =
-  | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was }
+  | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was; /** 改出發日才有：AI 這一輪已經照新的日子寫好的那幾塊，不要再挪一次，見 when.ts */ keep?: string[] }
   | { insert: 'day'; n: number; value: unknown }
   | { remove: 'day'; n: number; was?: Was }
   | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown; /** AI 換去別的地方才有：還算數的條件，見 met.ts 的 afresh */ brief?: Brief; /** 復原才有：按下去那一刻的行程（sum）。別人又改過就不算數，不然會把他改的一起退掉 */ on?: string; /** 主機從備份還原過，這台看過更新的第幾版 */ seen?: number; /** 裡面已經有哪幾個修改 */ has?: string[]; /** 還沒送的也算在裡面了，是哪幾個。它們會跟在後面送來 */ with?: string[] }
@@ -86,17 +87,11 @@ export function tidy(raw: Trip): Trip {
   const here = placesOf(t), doubt = Array.isArray(raw.doubt) ? [...new Set(raw.doubt)].filter(x => typeof x === 'string' && here.has(x)) : [];
   // 他點名要去、沒開所以拿掉的，留著才講得出為什麼沒排
   if (doubt.length) t.doubt = doubt; const proof = trimProof(raw.proof, new Set([...here, ...(t.brief?.must ?? [])])); if (proof) t.proof = proof; if (Number.isInteger(raw.goal) && raw.goal! > 0) t.goal = Math.max(t.days.length, Math.min(raw.goal!, MOST));
-  return t;
+  const drift = trimDrift(raw.drift, t); if (drift) t.drift = drift; return t;
 }
 
 /** 同一天的行程點依開始時間排好。有換過順序才回 true */
 function inOrder(d: Day): boolean { if (!Array.isArray(d.slots)) return false; const old = d.slots; d.slots = byTime(old, s => s); return d.slots.some((s, i) => s !== old[i]); }
-
-/** 出發日往後挪幾天，還沒訂的班次和待辦也跟著挪。已經訂好的不動，讓檢核提醒撞期 */
-function shift(t: Trip, to: string) {
-  const by = t.startDate ? engine.daysBetween(t.startDate, to) : 0;
-  if (by) for (const o of [...(t.reminders ?? []), ...(t.transport?.candidates ?? [])]) if (o.date) o.date = addDays(o.date, by);
-}
 
 /** 整份重排的時候，「改了什麼」的第一項 */
 export const ANEW = '全新行程';
@@ -167,11 +162,14 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     const b = trimBrief(v); if (b) t.brief = b; else delete t.brief; if (!days.length) t.goal = b?.days;
   } else if ('set' in op && op.set === 'doubt') {
     t.doubt = v as string[]; // 對不對由 tidy 看
+  } else if ('set' in op && op.set === 'drift') {
+    // 只送他剛看過的那幾句，一樣由 tidy 看。按「這樣就好」的時候旅伴剛好又改了出發日，他看的不是現在這一天，不算
+    t.drift = { ...t.drift, ...Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, e]) => !Array.isArray(e) || e[2] !== false || e[0] === t.startDate)) } as Drift;
   } else if ('set' in op && op.set === 'proof') {
     t.proof = mergeProof(t.proof, v); // 只送這次查到的那幾個，別人同時查的才不會不見
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     const k = op.set, x = fit(v, engine.TRIP[k]);
-    if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate') shift(t, x); t[k] = x; }
+    if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate' && t.startDate) follow(t, x, Array.isArray(op.keep) ? op.keep : []); t[k] = x; }
     label = LABEL[k] || null;
   } else return null;
   const out = tidy(t), long = (x: Trip | null) => x?.goal ?? x?.days.length ?? 0, was = long(trip), now = long(out); if (was && now && was !== now && out.title) out.title = retitle(out.title, was, now);
@@ -195,8 +193,8 @@ export function defer(trip: Trip | null, send: (op: Op) => void): (op: Op) => vo
 const sums = new WeakMap<Trip, string>();
 export function sum(t: Trip | null): string { let s = t && sums.get(t); if (!s) { s = sha1(flat(t && bare(t))).slice(0, 12); if (t) sums.set(t, s); } return s; }
 
-/** 檢核：行程自己有沒有打架（引擎），再加上跟查到的營業時間合不合。給模型看的用 Turn 的 review */
-export const check = (t: Trip | null, today = todayISO(), whose?: (r: Row) => Whose): { errors: string[]; warnings: string[] } => (t?.days.length ? weighed(t, engine.validateTrip(t, { today }), whose) : { errors: [], warnings: [] });
+/** 檢核：行程自己有沒有打架（引擎），跟查到的營業時間合不合，內文有沒有還停在舊的日子。給模型看的用 Turn 的 review */
+export const check = (t: Trip | null, today = todayISO(), whose?: (r: Row) => Whose): { errors: string[]; warnings: string[] } => { if (!t?.days.length) return { errors: [], warnings: [] }; const { errors, warnings } = weighed(t, engine.validateTrip(t, { today }), whose); return { errors, warnings: [...warnings.filter(w => !listed(t, w)), ...stale(t)] }; };
 /** 檢核說的是「少了資料」，不是「互相矛盾」。自己加的站常常還沒有座標，不要當成衝突嚇人 */
 export const lacking = (e: string) => e.startsWith('缺 ');
 
@@ -210,7 +208,7 @@ export const plain = (s: string) => s
   .replace(/needsBooking 是 true 但缺數字 leadDays/, '要預約，但沒寫要提前幾天').replace(/leadDays 要寫 (\d+)/, '要改成提前 $1 天').replace(/，頁面只會標「交通」。.*$/, '').replace(/，補上 "opens": true.*$/, '，要標成「開放」，不是期限')
   .replace(/，補上 "time": "00:00".*$/, '').replace(/。只在外面看看的話.*$/, '').replace(/；不是從上一站出發就補上.*$/, '').replace(/但 reminders 沒提到它.*$/, '但待辦沒提到它').replace(/出國行程沒寫 preTrip\.entry（(.+)）/, '還沒寫入境要準備什麼（$1）')
   // 後半句是教模型怎麼改的，人只要知道哪裡怪
-  .replace(/的截止日 \d+-(\d+)-(\d+) 已經過了.*$/, (_, m, d) => `要在 ${+m}/${+d} 前做，已經過了`).replace(/沒寫 date，/, '還沒寫日期，').replace(/是回程票，補上 date.*$/, '是回程票，還沒寫哪天搭').replace(/time「(.*?)」看不懂.*$/, '的時間「$1」看不懂').replace(/date 寫 (\S+?)，不在行程期間。.*$/, '的日期 $1 不在行程期間')
+  .replace(/的截止日 \d+-(\d+)-(\d+) 已經過了.*$/, (_, m, d) => `要在 ${+m}/${+d} 前做，已經過了`).replace(/沒寫 date，/, '還沒寫日期，').replace(/是回程票，補上 date.*$/, '是回程票，還沒寫哪天搭').replace(/time「(.*?)」看不懂.*$/, '的時間「$1」看不懂').replace(/(?:date |內文)寫 (\S+?)，不在行程期間。.*$/, '的日期 $1 不在行程期間').replace(/^(內文寫的是 .+」(?:等 \d+ 句)?)。.*$/, '$1')
   .replace(/座標 \S+ 太粗.*$/, '的位置抓得很粗，可能差到一公里').replace(/座標離群：(.+?)（[-\d.,]+）$/, '$1').replace(/座標一模一樣，其中一個多半抄錯了$/, '標在同一個位置，其中一個多半標錯了')
   .replace(/出國行程沒寫 timezone，(.+?)；.*$/, '還沒填當地時區，$1').replace(/\b(openingHours|closedDays|leadDays|period|timezone|kind)\b/g, k => FIELD[k]);
 
@@ -243,13 +241,17 @@ const spoken = (text: string, iso: unknown) => {
 export class Turn {
   trip: Trip | null; /** 動過什麼，照順序，同一天改兩次就有兩個 */ touched: string[] = []; sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; /** 這一輪開始前的樣子 */ readonly start: Trip | null; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = this.start = trip; this.wasNew = !trip?.days.length; this.today = today; }
-  apply(op: Op) { const r = act(this.trip, op); if (!r) return false; this.trip = r.trip; if (r.label) this.touched.push(r.label); this.expect = r.expect ?? (this.expect || (this.wasNew ? r.trip.goal ?? r.trip.brief?.days ?? 0 : 0)); this.sorted = !!r.sorted; return true; }
+  /** 改出發日之前就寫過的那幾塊，多半是照新的日子寫的 */
+  private ahead = new Set<string>();
+  apply(op: Op) {
+    const k = 'set' in op ? op.set : ''; if (k === 'startDate') { delete (op as Obj).keep; if (this.ahead.size) (op as Obj).keep = [...this.ahead]; } const r = act(this.trip, op); if (!r) return false; if (k === 'startDate' || 'reset' in op) this.ahead.clear(); else this.ahead.add(!k || k === 'day' ? 'days' : k); this.trip = r.trip; if (r.label) this.touched.push(r.label); this.expect = r.expect ?? (this.expect || (this.wasNew ? r.trip.goal ?? r.trip.brief?.days ?? 0 : 0)); this.sorted = !!r.sorted; return true;
+  }
   /** 還沒排完，但條件都問過了：該動手，不該再問 */
   get told() { return (this.wasNew || this.more) && !!this.start?.brief; }
-  /** 使用者到目前為止說過的話 */
+  /** 使用者到目前為止說過的話，面板抄過去的那幾行不算。said 是原本送來的，一則一個 */
   heard = ''; private said: string[] = [];
   /** 還算數的條件。他說要換去別的地方，為原本那裡點名的就不算了 */
-  get brief() { return afresh(this.trip, this.said); }
+  get brief() { return afresh(this.trip, this.said.map(his)); }
   /** 第一次問模型的時候，程式數到還沒照做的 */
   get wish(): string[] { return this.brief === this.trip?.brief ? unmet(this.trip) : []; }
   /** 這一輪是把上次排到一半的排完：跟第一次一樣，沒寫滿就要催 */
@@ -260,11 +262,11 @@ export class Turn {
   get strict() { return this.wasNew || this.more || this.recheck; }
   private recheck = false;
   /** 聽他說了什麼，now 是這一句，terms 是這一句在講整趟的條件 */
-  hear(before: Plain[], now: string, terms = false) { this.recheck ||= terms || unmet(this.start).some(s => now.includes(s)); this.said = [...before.filter(m => m.role === 'user').map(m => m.content), now]; this.heard = this.said.join('\n'); const all = resume(now, this.start); if (all !== null && !this.more) { this.more = true; this.expect = all; } }
+  hear(before: Plain[], now: string, terms = false) { this.recheck ||= terms || unmet(this.start).some(s => now.includes(s)); this.said = [...before.filter(m => m.role === 'user').map(m => m.content), now]; this.heard = this.said.map(his).join('\n'); const all = resume(now, this.start); if (all !== null && !this.more) { this.more = true; this.expect = all; } }
   /** 模型寫的每一個 op 都先過這裡：用字整理好；沒人說訂了卻寫「已預訂」（小模型會照抄契約裡的示範車次），班次改放待選，車次和座位拿掉，住宿拿掉標記 */
   guard(raw: Op): Op {
     if ('reset' in raw) { const b = this.brief; return { reset: true, ...(b !== this.trip?.brief && { brief: b }) }; }
-    if ('set' in raw && ['brief', 'doubt', 'proof'].includes(raw.set)) return { set: '', value: null }; // 條件是使用者說的，查不查得到、哪裡查的是伺服器對的，模型都不能改
+    if ('set' in raw && ['brief', 'doubt', 'drift', 'proof'].includes(raw.set)) return { set: '', value: null }; // 條件是使用者說的，查不查得到、哪裡查的是伺服器對的，模型都不能改
     // 出發日是他自己挑的，小模型偶爾會寫成別天。他的話裡真的有那天，就是前面聽錯了，照模型的
     if ('set' in raw && raw.set === 'startDate' && this.told && !this.start!.brief!.guess && this.start!.startDate && !spoken(this.heard, raw.value)) return { ...raw, value: this.start!.startDate };
     if ('chips' in raw) return { chips: Array.isArray(raw.chips) ? raw.chips.map(c => (typeof c === 'string' ? tw(c) : c)).filter(c => typeof c !== 'string' || !empty(c).length) : raw.chips };
@@ -282,7 +284,7 @@ export class Turn {
   /** 已經寫好哪些，接著寫的時候講給模型聽 */
   get done() { return [...new Set(this.touched)].join('、'); }
   /** 照這一輪的立場檢核。查到那天沒開的，本來就排在那一天的只讓模型知道：他只說第 1 天晚一小時出發，不能順手把第 2 天的博物館換掉。第一次排、接著排、改條件、整趟重排的都管；他說重排哪一天，就管那一天；他把面板上那一句送過來的，就是要改它 */
-  get review() { return check(this.trip, this.today, r => this.whose(r)); }
+  get review() { const { errors, warnings } = check(this.trip, this.today, r => this.whose(r)); return { errors, warnings: [...(this.moved ? lagging(this.trip, true) : []), ...warnings] }; }
   private whose(r: Row): Whose {
     const same = (n: unknown) => typeof n === 'string' && !!n && (n.includes(r.name) || r.name.includes(n)), has = (d: Day) => d.slots.some(s => same(s.name)) || ((d.dining ?? []) as Obj[]).some(m => same(m.place)), days = this.start?.days ?? [], now = this.said.at(-1) ?? '', redo = this.touched.includes(ANEW) || (REDO.test(now) && wrote(this.touched, days.length).includes(r.n));
     if (!this.strict && !redo && !now.includes(plain(r.bad || r.soft)) && days.some(d => (d.date ?? '') === r.date && has(d))) return 'old'; return days.some(has) || spoke(this.heard, r.name) ? '' : 'ai';
@@ -298,6 +300,9 @@ export class Turn {
     if (this.expect > have) return `第 ${have + 1} 天${this.expect > have + 1 ? `到第 ${this.expect} 天` : ''}還沒寫。資料夠了就呼叫 set_day 寫第 ${have + 1} 天，不要寫在對話裡`;
     return this.rest.length ? `每天都寫好了，接著用 set_section 寫 ${this.rest.join('、')}` : '';
   }
+  /** 這一輪改了出發日，還照原本的日子寫的那幾句。以前就留著的，他沒提就不叫模型改 */
+  get late(): string[] { return this.moved ? behind(this.trip) : []; }
+  private get moved() { return this.trip?.startDate !== this.start?.startDate; }
   /** 條件還沒照做的，一條一句。n 有給就只看那一天。平常改一小段，他這次講的可能就是要跟原本的條件不一樣，所以只看這次才弄出來的、他不能吃走不動的那幾種；本來就要走 30 分鐘，改成 25 分鐘不算 */
   wishes(n?: number): string[] {
     const key = (s: string) => s.replace(/[\d:]+/g, ''), was = new Set(this.strict ? [] : met(this.start).terms.flatMap(m => m.lines.map(l => key(l.say)))), rest = this.rest;

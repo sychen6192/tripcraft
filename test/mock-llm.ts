@@ -49,6 +49,7 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
     if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
     const now = String(body.messages[at].content); if (/他講過的條件，這幾項沒照做：/.test(now)) return step ? { text: '走比較遠的都改成坐車了。' } : /走[到回]/.test(now) ? { calls: easy } : { text: '這幾項先留著，想換再跟我說。' };
+    if (/出發日改過了，這幾句還照原本的日子寫，幫我改好：[^]*三月海水浴場還沒開/.test(now)) return step ? { text: '天氣、門票和海水浴場那三句改好了。' } : { calls: april };
     const half = /說好總共 (\d+) 天，只排到第 (\d+) 天/.exec(now); if (half && /【使用者說】\n(請?把剩下的.*[寫排]完|繼續)/.test(now)) return island.slice(+half[2] - +half[1])[step] ?? { text: '剩下的都排好了。' };
     if (/【使用者說】\n把剩下的寫完/.test(now)) return step ? { text: '預算、待辦那些也寫好了。' } : tainanScript().find(s => s.calls?.some(c => c.name === 'set_section'))!;
     if (/【使用者說】\n第\s?二天改去/.test(now)) return step ? { text: '改好了。' } : { calls: [{ name: 'set_day', args: { n: 2, day: { theme: '奇美', slots: [{ name: '奇美博物館', period: 'morning', time: '10:00–12:00', lat: 22.9345, lng: 120.2262 }] } } }] };
@@ -60,6 +61,8 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
 
 /** 有人走不遠：把走路的都改成坐車，其他不動 */
 const easy = (JSON.parse(readFileSync(new URL('../skill/samples/tainan-3d2n.trip.json', import.meta.url), 'utf8')).days as any[]).map(({ date, ...d }, i) => ({ name: 'set_day', args: { n: i + 1, day: { ...d, slots: d.slots.map((s: any) => (/步行/.test(s.transport?.mode) ? { ...s, transport: { ...s.transport, mode: '計程車', fare: '約 NT$100' } } : s)) } } }));
+/** 沖繩的範例改到四月去：六句舊的改三句，剩下的留給畫面講 */
+const april = (({ preTrip: p, tips }: any) => [{ section: 'preTrip', value: { ...p, weather: { ...p.weather, summary: '四月中旬白天約 24°C、早晚 19°C，偶爾下雨' }, ticketTip: '首里城正殿要訂時段，四月的票兩個月前開賣' } }, { section: 'tips', value: [...tips.slice(0, -1), '海水浴場陸續開放，去之前先查哪幾個開了'] }].map(args => ({ name: 'set_section', args })))(JSON.parse(readFileSync(new URL('../skill/samples/okinawa-4d3n.trip.json', import.meta.url), 'utf8')));
 /** 換成別的旅程：先清掉再寫，第一天慢慢來 */
 const kyoto: Step[] = [
   { calls: [{ name: 'set_trip', args: { startOver: true, title: '京都 2 天 1 夜', destination: '京都', startDate: '2027-04-02', dayCount: 2 } }] },

@@ -7,9 +7,10 @@ import { answer, resolve, sceneOf, type Talk } from '../shared/money-talk.ts';
 import { flat } from '../shared/merge.ts';
 import { adopt, sure, type Row as Fact } from '../shared/proof.ts';
 import { act, applyOp, due, notes, offers, reach, restOf, resume, sum, tidy, todayISO, type Edit, type Op, type Trip } from '../shared/trip.ts';
+import { rebook } from '../shared/when.ts';
 import { AskCard } from './Ask.tsx';
 import { Before } from './Before.tsx';
-import { verdict, type Choice } from './Check.tsx';
+import type { Choice } from './Check.tsx';
 import { Live, useCloud, type Hear, type Person } from './cloud.ts';
 import { Composer, type ComposerProps } from './Composer.tsx';
 import { DayEditor } from './DayEditor.tsx';
@@ -217,7 +218,6 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const edit = (op: Op) => {
     const r = live.current && !cur.current.held ? act(live.current, op) : null; if (!r) return; also([op]);
     setTrip(r.trip); setExample(false); state.current.example = false; link.current?.push(op); save();
-    if ('set' in op && op.set === 'startDate') { const n = verdict(r.trip).clash.length; p.toast(n ? `改好了，但有 ${n} 處衝突` : '出發日改好了'); }
   };
   /** 自己拖拉、改時間：一次可能動到兩天，算一步，可以一步步復原。晚一點才查到的交通時間（more）不另外算一步，不然按「復原」退掉的是那一步，畫面上像沒反應 */
   const [hand, setHand] = useState(0);
@@ -236,6 +236,8 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   };
   /** 沒照條件做的那幾句，他看過說這樣就好：不再提，也跟模型講。回怎麼反悔 */
   const onFine = (says: string[]) => { const put = (f: (a: string[]) => string[]) => { const b = live.current?.brief; if (b) edit({ set: 'brief', value: { ...b, fine: f(b.fine ?? []) } }); }; if (cur.current.held) return null; put(a => [...a, ...says]); return () => put(a => a.filter(x => !says.includes(x))); };
+  /** 還照原本的日子寫的那一句，他看過說這樣就好：記成是照現在這一天寫的。訂好的說改好期了（moved），就把寫的日子換過去。回怎麼反悔 */
+  const onLate = (s: string, moved = false) => { const t = live.current, was = t?.drift?.[s]; if (!t || !was || cur.current.held) return null; const op = moved && rebook(t, s)?.op(); /* 「13 號」搬到下個月還是 13 號，字不用換，不再提就好 */ if (op) return byHand([op]) ? back : null; edit({ set: 'drift', value: { [s]: [t.startDate, null, false] } }); return () => edit({ set: 'drift', value: { [s]: was } }); };
   /** 正在去地圖上查：查完幾處、總共幾處。面板關掉照樣查，AI 開始改、離開這一份就停 */
   const [looking, setLooking] = useState<[number, number] | null>(null), onLook = async () => { if (__ARTIFACT__ || looking) return; const why = await lookUp({ now: () => live.current, stop: () => away.current || cur.current.held, put: edit, step: (n, all) => setLooking([n, all]) }); if (away.current) return; setLooking(null); if (why) p.toast(why); };
   const picking = pick ? (/「/.test(pick) ? ['換成別的', '拿掉這站', '多留點時間', '附近有什麼好吃的'] : ['鬆一點', '多排一站', '換成雨天備案', '換個順序']) : null;
@@ -266,7 +268,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
       {money ? <Ledger id={id.current} trip={trip!} on={tab === 'money'} canSave={p.canSave} toast={p.toast} /> : <section className="money" id="p-money" role="tabpanel" aria-label="記帳"><Empty icon="money" title="還不能記帳">{example ? '這是範例，改成你的行程就能記。' : '行程排好就能在這裡記。'}</Empty></section>}
     </main>
     {p.foot(chrome)}
-    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={shown!} busy={held} example={example} canSave={p.canSave} canLook={p.canLook} looking={looking} seek={seek} onLook={() => void onLook()} onHours={onHours} onFine={onFine} onLogin={p.onLogin} onEdit={edit} onAsk={order} onBack={revert} toast={p.toast} />}
+    {pop && has && <Panels key={pop} pop={pop} set={setPop} id={id.current} trip={shown!} busy={held} example={example} canSave={p.canSave} canLook={p.canLook} looking={looking} seek={seek} onLook={() => void onLook()} onHours={onHours} onFine={onFine} onLate={onLate} onLogin={p.onLogin} onEdit={edit} onAsk={order} onBack={revert} toast={p.toast} />}
     {hand > 0 && trip && <DayEditor trip={trip} now={() => live.current} n={Math.min(hand, trip.days.length)} busy={held} canUndo={steps > 0} onDay={setHand} onOps={byHand} onUndo={back} onClose={() => setHand(0)} toast={p.toast} />}
   </>;
 }
