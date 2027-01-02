@@ -310,7 +310,7 @@ const tagged = (s: string, days: string[]) => { const a = /第|d/i.test(s) && /[
 /** 寫了第幾晚到第幾晚，從 0 算：「第 1、2 晚」「前兩晚」是 [0, 1]。第三個是中間連著的：「第 1–2 晚」。n 是總共幾天 */
 const nthNights = (s: string, n: number): [number, number, boolean][] => [...[...s.matchAll(NTHS)].flatMap(r => { const x = /[晚夜]/.test(r[3] ?? '') ? [...r[2].matchAll(ITEM)] : [], sep = x[1]?.[1]; return x.length ? [[num(x[0][3]) - 1, num(x.at(-1)![3]) - 1, x.length === 2 && !!sep && !EACH.test(sep) && !sep.includes('/')] as [number, number, boolean]] : []; }), ...[...s.matchAll(ENDS)].flatMap(([, w, x, u]) => { const v = x === '兩' ? 2 : num(x); return u === '天' ? [] : [(w === '後' ? [n - 1 - v, n - 2, true] : [0, v - 1, true]) as [number, number, boolean]]; })];
 /** 一句話裡講到的一天：原本、現在是這一趟的第幾天（從 0 算，出發前一天是 -1）。同一段頭尾的 g 一樣 */
-interface Ref { a: number; b: number; g?: unknown; said: string; /** 照日曆算的，沒跟著行程搬 */ kept?: true }
+interface Ref { a: number; b: number; g?: unknown; said: string; /** 照日曆算的，沒跟著行程搬 */ kept?: true; /** 只講那天本來怎樣，不是他的安排 */ calm?: boolean }
 /** 一段日子寫在哪裡，原本、現在是幾天、幾晚。算不出來的不寫 */
 interface Stay { at: number; end: number; days?: [number, number]; nights?: [number, number] }
 /** 「共 2 晚」「五天」。「每 2 天」「前 3 天」「第 2 天」「3 天前」「3 天內」不是 */
@@ -345,7 +345,7 @@ function recount(s: string, { n, m, at }: Swap, { day = -1, held = false }: { da
     const was = range ? Array.from({ length: a[1].v - v1 + 1 }, (_, k) => v1 + k) : a.map(q => q.v), is = was.map(to).filter(Boolean), more = !night && was.includes(n) && at(n - 1) >= 0 && at(n - 1) < m - 1, k = held ? 1 : tied(said) || (wk && DAILY.test(s.slice(wk.at + 1).split(/[。；！？!?;\n]/)[0]) ? 7 : 0) || (/[那當]天/.test(rest) ? tied(rest.replace(/^.*?[那當]天/, '＠')) : 0), /** 說的是日曆上那一天，不是他的安排 */ calm = k > 0 && !held && calmly(said + rest) && !acts(said, rest) && !was.some(v => v - 1 === day); if (!is.length && !(calm && was.every(v => v <= m - night))) { gone = true; continue; }
     over ||= night ? was.includes(n - 1) && !eve && NEAR.test(said) && at(n - 2) !== m - 2 : was.some(v => { const j = at(v - 1); return j >= 0 && j < m && ((v === n && more && (CLOSE.test(said) || CLOSE.test(rest) || (own(v) ? ENDING.test(said + rest) : !home(said) && HOME.test(rest)))) || (v === 1 && j > 0 && own(v) && OUT.test(said) && !(j === m - 1 && HOME.test(said))) || (v > 1 && !j && busy && CLOSE.test(said))); }); if (more && range && COVER.test(said)) { if (held) over = true; else is.push(m); }
     seen ||= k > 0;
-    if (held) odd.push(...moved(was.map(v => v - 1))); else if (k) { /* 號碼不跟著行程搬。他那天排了什麼、寫在那一天自己裡面的，行程搬走了就要看過 */ if (was.some(v => v > m - night)) hold = true; else if (days.length && (k > 1 ? daysBetween(days[0], fresh[0])! % k : days[0] !== fresh[0])) late = true; else if (!calm && was.some(v => at(v - 1) !== v - 1)) hold = true; for (const v of was) refs.push({ a: v - 1, b: v - 1, said, kept: true }); continue; }
+    if (held) odd.push(...moved(was.map(v => v - 1))); else if (k) { /* 號碼不跟著行程搬。他那天排了什麼、寫在那一天自己裡面的，行程搬走了就要看過 */ if (was.some(v => v > m - night)) hold = true; else if (days.length && (k > 1 ? daysBetween(days[0], fresh[0])! % k : days[0] !== fresh[0])) late = true; else if ((!calm && was.some(v => at(v - 1) !== v - 1)) || (d2 && d2 === now[v1 - 1]?.slice(5) && d2 !== fresh[v1 - 1]?.slice(5)) /* 「3/14（第 3 天）是週日」只換了日子 */) hold = true; for (const v of was) refs.push({ a: v - 1, b: v - 1, said, kept: true, calm }); continue; }
     const left = range ? [{ ...a[0], v: is[0] }, ...(is[0] < is.at(-1)! ? [{ ...a[1], v: is.at(-1)! }] : [])] : a.flatMap(q => (to(q.v) ? [{ ...q, v: to(q.v) }] : [])), x = wk && now[v1 - 1], same = left.length === a.length && left.every((q, k) => q.v === a[k].v), size = (p: number[]): [number, number] => (range ? [a[1].v - v1 + 1, is.at(-1)! - is[0] + 1] : [a.length, left.length]).map(k => k + p[0]) as [number, number];
     const alive = was.filter(to); for (const [k, v] of (range ? [alive[0] ?? v1, alive.at(-1) ?? a[1].v] : was).entries()) { const j = range ? (k ? is.at(-1)! : is[0]) : to(v); if (j) refs.push({ a: v - 1, b: j - 1, said, ...(range && { g: a }) }); } spans.push({ at: i, end, ...(night ? { nights: size([0]) } : { days: size([0]), ...(range && { nights: size([-1]) }) }) });
     const u = en && !same && MORE.exec(s.slice(end, end + 12)); if (u && +u[1] <= n && +u[1] > a.at(-1)!.v) hold = true; /* 「Day 2 & 4」只換了前面那個 */
@@ -476,7 +476,12 @@ function lens(from: string, to: string, n: number, swap: Swap = { n, m: n, at: i
     }
     const base = born(gaps); if (hold) return { y: x, seen: true, bad: true, num: false, from: base === GONE ? GONE : still ? from : MIXED, hold, size: false }; return { y, seen, bad, num, from: base !== GONE && (more || (bad && base === to)) ? MIXED : base, hold, size: false }; /* 後面多了一天、說不準的，等他看過再說 */
   };
-  return { from, to, days, move, gap, born, night, apart, at, plan, talk, turn };
+  /** 「3/14（第 3 天）是週日，很多店沒開」：整句只講日曆上那一天，日子、號碼都寫了。插一天、拿掉一天，那天還是那天，兩個都不換，只跟著出發日挪 */
+  const almanac = (x: string, { known, mine, held, day }: How) => {
+    if (still || known || mine || held || !/第|d(?:ay)? ?\d/i.test(x) || !(/[週期拜]/.test(x) || tied(x) || DAILY.test(x) || WORLD.test(x))) return false; const dates = groups(x, from); let y = x; for (const g of [...dates].reverse()) y = y.slice(0, g[0].at) + y.slice(g.at(-1)!.mid);
+    const a = dates.length ? recount(y.replace(/([（(]) ?[，,、]? ?/g, '$1').replace(/ ?[（(][）)]/g, ''), { n, m: n, at: i => i }, { day }, days, days, days).refs : []; return a.length > 0 && a.every(r => r.calm && r.a < m - +/[晚夜]/.test(r.said)) && dates.flat().every(p => a.some(r => days[r.a] === p.iso));
+  };
+  return { from, to, days, move, gap, born, night, apart, at, plan, talk, turn, almanac };
 }
 
 /** 還不知道哪天出發的，拿掉一天、插進一天就只有「第 3 天」要換 */
@@ -493,7 +498,7 @@ export function follow(t: Trip, to = t.startDate, keep: readonly string[] = [], 
   const from = t.startDate!, n = swap?.n ?? trip(t).length, { m, at }: Swap = swap ?? { n, m: n, at: i => i }, own = new Set(keep), on = (k: string) => (own.has(k) ? undefined : t[k]), ok = meter(), book = ledger(t, m); if (m < 1) return;
   if (!isISODate(from)) { if (swap) renumber(t, keep, swap); return; }
   const fine = (d: string) => isISODate(addDays(d, Math.max(n, m) - 1)); if ((from === to && !swap) || !to || !fine(from) || !fine(to)) return;
-  const here = lens(from, to, n, swap), made = new Map<string, [Lens, Lens] | null>();
+  const here = lens(from, to, n, swap), made = new Map<string, [Lens, Lens] | null>(), flat = new Map<string, Lens>();
   /** 那天寫的句子，怎麼換成現在這樣、怎麼換到新的那天。一份行程不會從十種日子改過來，再多的就從現在的樣子算 */
   const since = (d: string) => { let x = made.get(d); if (x === undefined && made.size < 10) made.set(d, (x = fine(d) ? [lens(d, from, n), lens(d, to, n, swap)] : null)); return x; };
   /** 這個日子在那時候是哪一天 */
@@ -503,7 +508,8 @@ export function follow(t: Trip, to = t.startDate, keep: readonly string[] = [], 
     if (!ok(s)) return s; const all = new Map<Lens, Rule>(), by = (l: Lens) => { let r = all.get(l); if (!r) all.set(l, (r = rule(l))); return r; };
     return cut(s).map((x, i) => {
       const k = mark(x), mine = own.has(k), kind = mine ? { ...how, mine } : how; if ((mine && how.day === undefined) || book.stuck(k)) return x;
-      const e = noted(t, x), ago = e && e[0] !== from && since(e[0]), fits = !!ago && ago[0].turn(e[1] ?? x, by(ago[0]), kind).y === x, l = fits ? ago[1] : here, src = fits ? e[1] ?? x : x;
+      const e = noted(t, x), ago = e && e[0] !== from && since(e[0]), fits = !!ago && ago[0].turn(e[1] ?? x, by(ago[0]), kind).y === x, src = fits ? e[1] ?? x : x; let l = fits ? ago[1] : here;
+      if (l.almanac(src, kind)) { const d = l.from; l = flat.get(d) ?? lens(d, to, n); flat.set(d, l); }
       if (e?.[0] === MIXED) return x; const { y, seen, bad, num, from: born, hold, size } = l.turn(src, by(l), kind), sky = !!how.sky && !i && !!x.trim(), odd = bad || (sky && l.apart); /* 天氣沒寫日子也要記是哪一天寫的：三月寫的，滾輪經過月底再停到四月，還是三月的天氣 */
       if (odd && (born === GONE || (hold && !isISODate(born)))) { book.log(k, [born, size ? String(n) : null, true]); return x; } /* 那天拿掉了、換完前後兜不起來，整句照原本的留著，不要只換一半 */
       if (odd || (isISODate(born) && born !== to && !num && (y !== src || seen || sky))) book.log(mark(y), [born, y === src || num || born === MIXED ? null : src, odd]); return y;
