@@ -36,6 +36,14 @@ test('查過的不再查；失敗的可以重試', async () => {
   reply([], 500); assert.match((await t.search_places.execute({ queries: ['林百貨 台南'] }, {}))['林百貨 台南'], /失敗/); seen = reply([{ name: '林百貨', display_name: '林百貨', lat: '22.99', lon: '120.2' }]);
   assert.equal((await t.search_places.execute({ queries: ['林百貨 台南'] }, {}))['林百貨 台南'][0].lat, 22.99); assert.match(await t.search_places.execute({ queries: ['林百貨 台南'] }, {}), /剛才查過/);
 });
+test('路線：那天搭了飛機，整串過不去，改問真的要走的那幾段；別天走同一段也還查得到', async () => {
+  const { timed } = await import('../server/route.ts'), seen: number[] = [], stop = (name: string, lat: number, lng: number, mode?: string, duration?: string) => ({ name, lat, lng, ...(mode && { transport: { mode, duration } }) }), mk = (...slots: object[]) => ({ slots }) as any, took = (r: any) => r?.day.slots.flatMap((s: any) => (s.transport?.mode === '步行' ? [s.transport.duration] : []));
+  // 隔著海的整串都回 NoRoute，過得去的一段走 16 分鐘
+  mock.method(globalThis, 'fetch', async (u: string) => { const at = new URL(u).pathname.split('/').at(-1)!.split(';').map(p => +p.split(',')[0]); seen.push(at.length); return at.some((x, i) => i && Math.abs(x - at[i - 1]) > 3) ? new Response('{"code":"NoRoute"}', { status: 400 }) : new Response(JSON.stringify({ code: 'Ok', routes: [{ legs: at.slice(1).map(() => ({ duration: 960, distance: 1200 })) }] })); });
+  const hall = stop('沖繩縣廳', 26.212, 127.681, '單軌電車', '12 分鐘'), city = [hall, stop('國際通', 26.216, 127.689, '步行', '3 分鐘'), stop('牧志市場', 26.215, 127.688, '步行', '2 分鐘'), stop('首里城', 26.217, 127.719, '單軌電車', '15 分鐘'), stop('玉陵', 26.218, 127.715, '步行', '5 分鐘')], fly = mk(stop('桃園機場', 25.077, 121.232), stop('那霸機場', 26.206, 127.652, '飛機', '1 小時 30 分'), ...city);
+  const r = await timed(fly); assert.deepEqual(took(r), ['約 16 分鐘', '約 16 分鐘', '約 16 分鐘']); assert.match(r!.notes[0], /「沖繩縣廳」到「國際通」步行實際約 16 分鐘（不是 3 分鐘）/); assert.deepEqual(seen, [7, 3, 2], '先整天一次問，不行才一小串一小串問');
+  await timed(fly); assert.equal(seen.length, 3, '過不去的那一串也記住，不再問'); assert.deepEqual(took(await timed(mk(hall, city[1]))), ['約 16 分鐘']);
+});
 test('路線：差太多的步行、開車時間換成查到的，走太遠會提醒；大眾運輸和不是從上一站出發的不動', async () => {
   const { timed, legs } = await import('../server/route.ts'), at = (name: string, lat: number, transport?: object) => ({ name, lat, lng: 120.2, ...(transport && { transport }) });
   const osrm = (...min: number[]) => reply({ code: 'Ok', routes: [{ legs: min.map(m => ({ duration: m * 60, distance: m * 80 })) }] });

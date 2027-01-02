@@ -14,15 +14,15 @@ const real = (sec: number, how: Profile) => { const m = Math.max(1, Math.ceil(ho
 
 /** 一串點，回每一段要幾分鐘；查不到的是 null */
 export async function legs(pts: Pt[], how: Profile, signal?: AbortSignal, later = false): Promise<Leg[]> {
-  const keys = pts.slice(1).map((p, i) => `${how}:${at(pts[i])};${at(p)}`);
-  if (config.osrm && Date.now() > rest && keys.some(k => !cache.has(k))) await turn(async () => {
+  const keys = pts.slice(1).map((p, i) => `${how}:${at(pts[i])};${at(p)}`), all = keys.join();
+  if (config.osrm && Date.now() > rest && !cache.has(all) && keys.some(k => !cache.has(k))) await turn(async () => {
     const timeout = AbortSignal.timeout(6000);
     const r = await fetch(`${config.osrm!.replace('{profile}', how)}/route/v1/driving/${pts.map(at).join(';')}?overview=false`, { headers: { 'user-agent': `tripcraft/1.0 (${config.contact})` }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     const j = (await r.json().catch(() => null)) as any, got = j?.code === 'Ok' ? j.routes[0].legs : null;
     if (!got && !j?.code) throw new Error('路線服務 HTTP ' + r.status);
     if (cache.size > 5000) cache.clear();
-    // 有一段過不去（離島、中間隔著海）整串都會失敗，那就當作查不到
-    keys.forEach((k, i) => cache.set(k, got ? { min: real(got[i].duration, how), km: Math.round(got[i].distance / 100) / 10 } : null));
+    // 有一段過不去（離島、中間隔著海）整串都會失敗，看不出是哪一段：只記這一串問過了，過得去的那幾段不能跟著算查不到
+    if (got) keys.forEach((k, i) => cache.set(k, { min: real(got[i].duration, how), km: Math.round(got[i].distance / 100) / 10 })); else cache.set(all, null);
   }, signal, later).catch(e => { if (!signal?.aborted) { rest = Date.now() + 300_000; console.warn('[route] 路線服務沒有回應，先用原本寫的時間：' + (e as Error).message); } });
   return keys.map(k => cache.get(k) ?? null);
 }
@@ -36,7 +36,12 @@ export async function timed(day: Day, signal?: AbortSignal, exact = false): Prom
   });
   if (!pairs.length) return null;
   const pts = day.slots.filter(ok), took: Partial<Record<Profile, Leg[]>> = {};
-  for (const how of new Set(pairs.map(p => p.how))) took[how] = await legs(pts, how, signal, exact);
+  for (const how of new Set(pairs.map(p => p.how))) {
+    const got = (took[how] = await legs(pts, how, signal, exact)), runs: number[][] = [];
+    // 那天搭了飛機、船，整串就過不去：改問真的要走、要開的那幾段，連在一起的一次問
+    for (const p of pairs) { const i = pts.indexOf(p.to) - 1; if (p.how !== how || got[i]) continue; if (runs.at(-1)?.at(-1) === i) runs.at(-1)!.push(i + 1); else runs.push([i, i + 1]); }
+    for (const r of runs) (await legs(r.map(i => pts[i]), how, signal, exact)).forEach((leg, k) => { got[r[k]] = leg; });
+  }
   const slots = [...day.slots], notes: string[] = []; let changed = false;
   for (const { i, from, to, how } of pairs) {
     const leg = took[how]![pts.indexOf(to) - 1]; if (!leg || pts.indexOf(from) !== pts.indexOf(to) - 1) continue;
