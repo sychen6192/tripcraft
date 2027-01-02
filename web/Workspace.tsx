@@ -138,7 +138,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   const theirs = useRef(''), shut = useRef(new AbortController());
   const wait = (run: string) => {
     if (theirs.current === run) return; theirs.current = run; setApart(true); const { signal } = shut.current;
-    void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
+    void turn(run, signal).then(() => { if (signal.aborted || theirs.current !== run) return; store.hear(id.current); /* 它最後存的那一筆，通知可能還在路上 */ if (theirs.current !== run) return; theirs.current = ''; if (store.get(id.current)?.run?.id === run) p.onAgain(id.current); else setApart(false); });
   };
   const same = useRef((_talk: boolean, _theirs: Edit[], _took: string[]) => {}); same.current = (talk, theirs, took) => {
     if (away.current) return; const r = store.get(id.current); if (!r) return p.onGone('這份行程在另一個分頁刪掉了'); const l = link.current, on = !!l?.rev, now = (r.rev && !on && l?.join(r)) || r.trip; /* 旁邊的分頁剛傳好：這邊 AI 還在寫也要接上，後面寫的才記得到 */ if (run.current) return; if (r.run) wait(r.run.id);
@@ -161,7 +161,7 @@ export function Workspace(p: { /** 這一次打開的代號 */ tag: string; /** 
   /** was 是動手之前的樣子，復原會回到這裡。more 是接著排：總共要排幾天，0 是還不知道 */
   const begin = (was = live.current, more: number | null = null) => { const have = live.current?.days.length ?? 0; noted.current = { says: [], back: new Map() }; before.current = { trip: was, example: state.current.example, chips: state.current.chips }; mixed.current = false; touched.current = []; look.current.fresh = !have || more !== null; look.current.at = null; setChips([]); setDot(false); setCut(false);
     const expect = more ?? (have ? 0 : live.current?.goal ?? live.current?.brief?.days ?? 0); setExpect(expect);
-    const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id).then(f => { free.current = f; });
+    const r: Run = { id: newRun(), n: 0, before: before.current, example: state.current.example, fresh: look.current.fresh, expect, did: [], says: [], book: null }; run.current = r; if (!__ARTIFACT__) void hold(r.id, true).then(f => { if (run.current === r && !away.current) free.current = f; else f?.(); }); // 輪到的時候已經寫完、走了，就馬上放
   };
   const say = (text: string) => { asked.current = text; setPick(null); setDraft(''); void chat.sendMessage({ text }); }, talk = (text: string) => { begin(); say(text); };
   /** 該問的問完了。條件和出發日先記進行程再開始排，模型才不會忘記，也不會自己改 */

@@ -7,6 +7,7 @@ const ACTS = new Set(['data-op', 'data-money']);
 export const tailnet = /\.ts\.net$|^(10|100|127|172|192)\.[\d.]+$|^[\w-]+(\.(local|lan|home))?$/.test(location.hostname);
 /** 主機每 20 秒會出一次聲，這麼久沒動靜就當作斷了 */
 const QUIET = 50_000;
+const LOCK = 'tpw-run-';
 export const newRun = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => (b % 36).toString(36)).join('');
 const at = (run: string, more = '') => `./api/chat/${run}${more}`;
 /** 只有按停止、刪掉行程才會真的停。離開畫面不用 */
@@ -14,14 +15,17 @@ export const halt = (run: string) => void fetch(at(run), { method: 'DELETE' }).c
 /** 人離開之後，主機那邊寫得怎樣了。lost 是主機重開過 */
 export async function progress(run: string): Promise<'busy' | 'done' | 'lost'> { const r = await fetch(at(run, '/state')).catch(() => null), x = (await r?.json().catch(() => null)) as { done?: boolean; error?: string } | null; return r?.status === 404 && x?.error ? 'lost' : x?.done ? 'done' : 'busy'; }
 
-/** 同一份工作只讓一個分頁收，不然同一個修改會套兩次。回 null 就是別的分頁正在收 */
-export const hold = (run: string) => new Promise<(() => void) | null>(ok => {
+/** 同一份工作只讓一個分頁收，不然同一個修改會套兩次。回 null 就是別的分頁正在收。mine 是自己剛開始的：旁邊的分頁聽到了就來排隊，瀏覽器不保證先後，它可能還比這裡早，所以排在它後面等，不能拿不到就算了 */
+export const hold = (run: string, mine = false) => new Promise<(() => void) | null>(ok => {
   if (!navigator.locks) return ok(() => {});
-  void navigator.locks.request('tpw-run-' + run, { ifAvailable: true }, l => { if (!l) return void ok(null); return new Promise<void>(free => ok(free)); });
+  void navigator.locks.request(LOCK + run, mine ? {} : { ifAvailable: true }, l => { if (!l) return void ok(null); return new Promise<void>(free => ok(free)); });
 });
 
-/** 等收的那個分頁放手：寫完了，或那一頁被關掉。多等一下，它最後存的那筆才傳得到這邊 */
-export async function turn(run: string, signal: AbortSignal) { const nap = (ms: number) => new Promise(ok => setTimeout(ok, ms)); await (navigator.locks ? navigator.locks.request('tpw-run-' + run, { signal }, () => {}).catch(() => {}) : nap(90_000)); await nap(600); }
+/** 等收的那個分頁放手：寫完了，或那一頁被關掉。多等一下，它最後存的那筆才傳得到這邊。等完又有人拿著，是剛才來得太早、它還沒拿到：再等一次，不然兩邊會一起收 */
+export async function turn(run: string, signal: AbortSignal) {
+  const nap = (ms: number) => new Promise(ok => setTimeout(ok, ms)), taken = async () => !!(await navigator.locks?.query?.().catch(() => null))?.held?.some(l => l.name === LOCK + run);
+  do { await (navigator.locks ? navigator.locks.request(LOCK + run, { signal }, () => {}).catch(() => {}) : nap(90_000)); await nap(600); } while (!signal.aborted && (await taken()));
+}
 
 async function* events(body: ReadableStream<Uint8Array>, cut: AbortSignal) {
   const r = body.getReader(), dec = new TextDecoder(); let buf = ''; cut.addEventListener('abort', () => void r.cancel().catch(() => {}));

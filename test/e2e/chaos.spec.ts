@@ -58,7 +58,7 @@ for (let k = 0; k < +(process.env.N ?? 3); k++) test(`種子 ${SEED + k}`, async
       else if (x < .7) { off[n] = !off[n]; await dev[n].setOffline(off[n]); note(`${n} ${off[n] ? '斷線' : '連上'}`); }
       else if (x < .8) { if (off[n]) continue; await page[n].bringToFront(); await page[n].reload(); await shown(page[n]); note(n + ' 重新整理'); }
       else if (x < .9) { if (off.A) continue; await page.A.close(); note('A 直接關掉'); await nap(rnd() * 1500); page.A = await open(); note('A 又打開'); }
-      else if (rounds < 4 && !off[n] && (await free(page[n]))) { rounds++; const p = page[n], cut = days > 3 && rnd() < .4; await p.bringToFront(); await tab(p, '對話'); await ask(p, `${cut ? '拿掉第四天' : '再加一天'}，第 ${rounds} 次`); days += cut ? -1 : 1; note(`${n} 請 AI ${cut ? '拿掉' : '加'}一天，第 ${rounds} 次`); }
+      else if (rounds < 4 && !off[n] && (await free(page[n]))) { rounds++; const p = page[n], here = await p.evaluate(id => JSON.parse(localStorage['tpw:trip:' + id]).trip.days.length, id), cut = days > 3 && here === days && rnd() < .4; /* 別台加的那天還沒到，這台看不到第四天，不會有人說要拿掉 */ await p.bringToFront(); await tab(p, '對話'); await ask(p, `${cut ? '拿掉第四天' : '再加一天'}，第 ${rounds} 次`); days += cut ? -1 : 1; note(`${n} 請 AI ${cut ? '拿掉' : '加'}一天，第 ${rounds} 次`); }
       await nap(rnd() * 500);
     }
     calm = true; for (const n of ['A', 'B'] as const) await dev[n].setOffline(false); note('都連上了'); const all = [page.A, beside, page.B]; await rise(beside); const good = [...want.map(x => [...x].sort().join(',')), ...Array(days - 2).fill('')].join(' / ') + ` 共 ${days} 天`, said = Array.from({ length: rounds }, (_, i) => `第 ${i + 1} 次`).join(), money = [...paid].sort().join(); for (const p of all) { await p.bringToFront(); await idle(p); }
