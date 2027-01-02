@@ -119,3 +119,13 @@ test('換頁的動畫：滑進來、滑出去之後，網址、焦點、內容�
   await p.getByRole('button', { name: '回首頁' }).click(); await expect(p.locator('.home')).toBeVisible(); await expect.poll(moving).toBe(''); expect(p.url()).toBe(HOME); await p.locator('#list .open').click(); await expect(cards(p)).toHaveCount(9); await expect.poll(moving).toBe(''); expect(p.url()).toMatch(/#trip=/); expect(await at(p)).toBe('台南 3 天 2 夜');
   await p.goBack(); await expect(p.locator('.home')).toBeVisible(); expect(await moving()).toBe(''); expect(errors).toEqual([]); await c.close();
 });
+test('範例的日子過了：打開是下一年的，星期幾一樣，待辦和檢查都不說「過了」；還沒過的照原本', async ({ browser }) => {
+  for (const [when, days] of [['2027-01-02T10:00:00+08:00', ['2027/3/12（五）', '2027/3/4（四）']], ['2027-06-15T10:00:00+08:00', ['2028/3/10（五）', '2028/3/2（四）']]] as const) {
+    const { c, p, errors } = await device(browser, HOME, undefined, when), due = p.locator('[data-due]');
+    for (const [i, day] of days.entries()) {
+      await p.locator('.home section', { hasText: '範例' }).locator('.open').nth(i).click(); await tab(p, '行程'); await expect(p.locator('.hero__dates')).toContainText(day); await expect(due.last()).toHaveText(/^還有 \d+ 天$/); await expect(due.filter({ hasText: '過了' })).toHaveCount(0);
+      await p.locator('.bar .act').first().click(); await expect(p.locator('.sheet')).toContainText('沒有衝突'); await expect(p.locator('.sheet')).not.toContainText('過了'); await done(p); await fresh(p);
+    }
+    expect(errors).toEqual([]); await c.close();
+  }
+});
