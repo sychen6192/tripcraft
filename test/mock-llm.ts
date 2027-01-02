@@ -47,9 +47,12 @@ export function demoLLM(o: { port?: number; delay?: number } = {}) {
     const at = body.messages.findLastIndex((m: any) => m.role === 'user'), step = body.messages.slice(at + 1).filter((m: any) => m.role === 'assistant').length;
     if (/【使用者說】\n再加一天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 1200, text: '加好了，第 4 天早上去孔廟。' } : { calls: [{ name: 'insert_day', args: { n: 4, day: { title: '孔廟', slots: [{ name: '臺南孔廟', period: 'morning', time: '09:30–11:00', lat: 22.9905, lng: 120.2043 }] } } }] };
     if (/【使用者說】\n把每一天都拿掉/.test(String(body.messages[at].content))) return step ? { text: '都拿掉了。' } : { calls: [1, 1, 1].map(n => ({ name: 'remove_day', args: { n } })) };
+    if (/【使用者說】\n拿掉第四天(，第 \d+ 次)?\n/.test(String(body.messages[at].content))) return step ? { wait: 600, text: '拿掉了，回程那天也往前一天。' } : { calls: [{ name: 'remove_day', args: { n: 4 } }] };
+    if (/【使用者說】\n第二天不去了/.test(String(body.messages[at].content))) return step ? { text: '拿掉了，剩下的都往前一天。' } : { calls: [{ name: 'remove_day', args: { n: 2 } }] };
+    if (/【使用者說】\n這不是使用者說的，是自動檢核。日子改了，這幾句還照原本的寫：/.test(String(body.messages[at].content))) return { text: '那天的票和住宿，看你們要不要留。' };
     if (/【使用者說】\n換成去京都/.test(String(body.messages[at].content))) return kyoto[step] ?? { text: '換成京都了，兩天都在東山和伏見。' };
     const now = String(body.messages[at].content); if (/他講過的條件，這幾項沒照做：/.test(now)) return step ? { text: '走比較遠的都改成坐車了。' } : /走[到回]/.test(now) ? { calls: easy } : { text: '這幾項先留著，想換再跟我說。' };
-    if (/出發日改過了，這幾句還照原本的日子寫，幫我改好：[^]*三月海水浴場還沒開/.test(now)) return step ? { text: '天氣、門票和海水浴場那三句改好了。' } : { calls: april };
+    if (/日子改過了，這幾句還照原本的寫，幫我改好：[^]*三月海水浴場還沒開/.test(now)) return step ? { text: '天氣、門票和海水浴場那三句改好了。' } : { calls: april };
     const half = /說好總共 (\d+) 天，只排到第 (\d+) 天/.exec(now); if (half && /【使用者說】\n(請?把剩下的.*[寫排]完|繼續)/.test(now)) return island.slice(+half[2] - +half[1])[step] ?? { text: '剩下的都排好了。' };
     if (/【使用者說】\n把剩下的寫完/.test(now)) return step ? { text: '預算、待辦那些也寫好了。' } : tainanScript().find(s => s.calls?.some(c => c.name === 'set_section'))!;
     if (/【使用者說】\n第\s?二天改去/.test(now)) return step ? { text: '改好了。' } : { calls: [{ name: 'set_day', args: { n: 2, day: { theme: '奇美', slots: [{ name: '奇美博物館', period: 'morning', time: '10:00–12:00', lat: 22.9345, lng: 120.2262 }] } } }] };

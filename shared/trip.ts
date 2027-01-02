@@ -11,18 +11,18 @@ import { afresh, his, met, unmet } from './met.ts';
 import { mergeProof, OLD, SWAP, TELL, trimProof, WARN, weighed, type Proofs, type Row, type Whose } from './proof.ts';
 import { sha1 } from './sha1.ts';
 import { leadOf } from './spots.ts';
-import { behind, follow, lagging, listed, stale, trimDrift, type Drift } from './when.ts';
+import { behind, follow, lagging, listed, stale, told, trimDrift, type Drift } from './when.ts';
 import { COUNT, count, empty, neat, retitle, tw } from './words.ts';
 
 type Obj = Record<string, any>;
 export type Slot = Obj & { name?: string; time?: string; lat?: number; lng?: number };
 export type Day = Obj & { date?: string; slots: Slot[] };
-export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[]; /** 每個地方的營業時間是哪裡查來的，見 proof.ts */ proof?: Proofs; /** 出發日改過，日子換了、沒換的句子原本怎麼寫，見 when.ts */ drift?: Drift; /** 說好總共排幾天。拿掉一天、插進一天都跟著動，不會比排好的少。還差幾天一律從這裡算（due），復原、換一台、旅伴動過才會一致 */ goal?: number };
+export type Trip = Obj & { title?: string; startDate?: string; theme?: string; days: Day[]; /** 排之前問來的條件，見 brief.ts */ brief?: Brief; /** AI 寫了、但查不到的地方。伺服器對過才會有，使用者說有就拿掉 */ doubt?: string[]; /** 每個地方的營業時間是哪裡查來的，見 proof.ts */ proof?: Proofs; /** 出發日改過、拿掉過一天，日子換了、沒換的句子原本怎麼寫，見 when.ts */ drift?: Drift; /** 說好總共排幾天。拿掉一天、插進一天都跟著動，不會比排好的少。還差幾天一律從這裡算（due），復原、換一台、旅伴動過才會一致 */ goal?: number };
 
 export type Op =
-  | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was; /** 改出發日才有：AI 這一輪已經照新的日子寫好的那幾塊，不要再挪一次，見 when.ts */ keep?: string[] }
-  | { insert: 'day'; n: number; value: unknown }
-  | { remove: 'day'; n: number; was?: Was }
+  | { set: string; value: unknown; n?: number; /** 改一天才有：改之前的樣子，見 merge.ts */ was?: Was; /** 改出發日、改天數才有：AI 這一輪已經照新的日子寫好的那幾塊、那幾句，不要再挪一次，見 when.ts */ keep?: string[] }
+  | { insert: 'day'; n: number; value: unknown; keep?: string[] }
+  | { remove: 'day'; n: number; was?: Was; keep?: string[] }
   | { reset: true; /** 整份換掉，復原和匯入用。模型寫的 value 會被 guard 拿掉 */ value?: unknown; /** AI 換去別的地方才有：還算數的條件，見 met.ts 的 afresh */ brief?: Brief; /** 復原才有：按下去那一刻的行程（sum）。別人又改過就不算數，不然會把他改的一起退掉 */ on?: string; /** 主機從備份還原過，這台看過更新的第幾版 */ seen?: number; /** 裡面已經有哪幾個修改 */ has?: string[]; /** 還沒送的也算在裡面了，是哪幾個。它們會跟在後面送來 */ with?: string[] }
   | { chips: string[] }
   | { /** 不是改行程：使用者在講帳，把原話轉給 money-talk.ts */ ledger: string };
@@ -145,19 +145,21 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
   const n = Math.floor(num((op as Obj).n) ?? 0), v: unknown = structuredClone((op as Obj).value);
   /** 模型給的一天：收斂、依時間排好、補回原本的照片 */
   const day = () => { const d = isObj(v) ? (fit(v, DAY) as Day | undefined) : undefined; if (d) { sorted = inOrder(d); carry(d, t); } return d; };
-  let label: string | null = null, expect: number | undefined, sorted = false;
+  let label: string | null = null, expect: number | undefined, sorted = false; const keep = Array.isArray((op as Obj).keep) ? (op as Obj).keep : [], all = planned(t), long = Math.max(days.length, all);
+  /** 後面的每一天換了日子，寫到的幾月幾日、第幾天跟著換：要在動 days 之前叫。m 是現在總共幾天。一天都還沒寫的，沒有東西要換；不知道總共幾天的，多寫一天只是還沒寫完 */
+  const shift = (m: number, at?: (i: number) => number) => { if (days.length && m !== long && (m < long || at || all)) follow(t, t.startDate, keep, { n: long, m, at: at ?? (i => i) }); };
   if ('set' in op && op.set === 'dayCount') {
-    const c = Math.floor(num(v) ?? 0); if (c < 1 || c > MOST) return null;
+    const c = Math.floor(num(v) ?? 0); if (c < 1 || c > MOST) return null; shift(c);
     label = days.splice(c).map((_, i, cut) => `拿掉第 ${c + cut.length - i} 天`).join('、') || null; if (c !== t.goal) expect = t.goal = c; // 早就說好的不算這一輪要排滿的：只是改個標題，順手把天數也寫一次而已
   } else if ('set' in op && op.set === 'day') {
     const d = day(), was = asWas(op.was); if (n < 1 || n > MOST || !d) return null; d.slots ??= [];
-    const i = was ? find(days, n - 1, was) : n - 1, now = was && days[i]; days[Math.min(i, days.length)] = now ? merge(now, d, was) : d; label = `第 ${i + 1} 天`;
+    const i = was ? find(days, n - 1, was) : n - 1, now = was && days[i]; if (i >= days.length) shift(Math.max(long, days.length + 1)); days[Math.min(i, days.length)] = now ? merge(now, d, was) : d; label = `第 ${i + 1} 天`;
   } else if ('insert' in op) {
     const d = day(); if (op.insert !== 'day' || n < 1 || !d || days.length >= MOST) return null;
-    if (t.goal && n <= days.length) t.goal++; days.splice(Math.min(n - 1, days.length), 0, d); label = `新增第 ${n} 天`; // 插在中間是多一天，接在後面是把說好的寫出來
+    if (n <= days.length) shift(long + 1, i => (i < n - 1 ? i : i + 1)); else shift(Math.max(long, days.length + 1)); if (t.goal && n <= days.length) t.goal++; days.splice(Math.min(n - 1, days.length), 0, d); label = `新增第 ${n} 天`; // 插在中間是多一天，接在後面是把說好的寫出來
   } else if ('remove' in op) {
     const was = asWas(op.was), i = was ? find(days, n - 1, was) : n - 1; if (op.remove !== 'day' || n < 1 || !days[i] || (was && !isDay(days[i], was))) return null;
-    days.splice(i, 1); if (t.goal) t.goal--; label = `拿掉第 ${i + 1} 天`;
+    shift(long - 1, j => (j === i ? -1 : j < i ? j : j - 1)); days.splice(i, 1); if (t.goal) t.goal--; label = `拿掉第 ${i + 1} 天`;
   } else if ('set' in op && op.set === 'brief') {
     const b = trimBrief(v); if (b) t.brief = b; else delete t.brief; if (!days.length) t.goal = b?.days;
   } else if ('set' in op && op.set === 'doubt') {
@@ -169,10 +171,10 @@ export function applyOp(trip: Trip | null, op: Op): Applied | null {
     t.proof = mergeProof(t.proof, v); // 只送這次查到的那幾個，別人同時查的才不會不見
   } else if ('set' in op && Object.hasOwn(LABEL, op.set)) {
     const k = op.set, x = fit(v, engine.TRIP[k]);
-    if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate' && t.startDate) follow(t, x, Array.isArray(op.keep) ? op.keep : []); t[k] = x; }
+    if (v == null) delete t[k]; else if (x === undefined || (k === 'theme' && !engine.THEMES.includes(x))) return null; else { carry(x, t); if (k === 'startDate' && t.startDate) follow(t, x, keep); t[k] = x; }
     label = LABEL[k] || null;
   } else return null;
-  const out = tidy(t), long = (x: Trip | null) => x?.goal ?? x?.days.length ?? 0, was = long(trip), now = long(out); if (was && now && was !== now && out.title) out.title = retitle(out.title, was, now);
+  const out = tidy(t), size = (x: Trip | null) => x?.goal ?? x?.days.length ?? 0, was = size(trip), now = size(out); if (was && now && was !== now && out.title) out.title = retitle(out.title, was, now);
   if (!out.theme && trip?.title && trip.days.length && out.title !== trip.title) out.theme = engine.pickTheme(trip.title); // 沒挑配色的照標題配一個；標題後來改了，顏色不要跟著變
   return { trip: out, label, expect, sorted };
 }
@@ -241,10 +243,15 @@ const spoken = (text: string, iso: unknown) => {
 export class Turn {
   trip: Trip | null; /** 動過什麼，照順序，同一天改兩次就有兩個 */ touched: string[] = []; sorted = false; expect = 0; /** 該排卻只用講的，催過也沒動 */ idle = false; /** 這輪是在記帳，沒動行程也不用催 */ noted = false; /** 這輪查到的座標和天氣，換文字格式接著寫時帶過去 */ facts = new Map<string, string>(); readonly wasNew: boolean; /** 這一輪開始前的樣子 */ readonly start: Trip | null; private today: string;
   constructor(trip: Trip | null, today = todayISO()) { this.trip = this.start = trip; this.wasNew = !trip?.days.length; this.today = today; }
-  /** 改出發日之前就寫過的那幾塊，多半是照新的日子寫的 */
-  private ahead = new Set<string>();
+  /** 改日子之前 AI 就寫過的句子，多半是照新的日子寫的。有寫日子、跟原本不一樣的才算：照抄的那幾句是舊的，要跟著挪。before 是上一次改出發日之前寫的，那之後再拿掉一天也算，再改出發日就不算 */
+  private ahead = new Set<string>(); private before = new Set<string>();
+  /** 整塊都是它寫的，講那一塊就好 */
+  private keep(has: (s: string) => boolean): string[] { const t = this.trip!; return [...new Set([...SECTIONS.flatMap(k => { const a = told(k, t[k]), mine = a.filter(has); return a.length && a.length === mine.length ? [k] : mine; }), ...t.days.flatMap(d => told('day', d).filter(has))])]; }
   apply(op: Op) {
-    const k = 'set' in op ? op.set : ''; if (k === 'startDate') { delete (op as Obj).keep; if (this.ahead.size) (op as Obj).keep = [...this.ahead]; } const r = act(this.trip, op); if (!r) return false; if (k === 'startDate' || 'reset' in op) this.ahead.clear(); else this.ahead.add(!k || k === 'day' ? 'days' : k); this.trip = r.trip; if (r.label) this.touched.push(r.label); this.expect = r.expect ?? (this.expect || (this.wasNew ? r.trip.goal ?? r.trip.brief?.days ?? 0 : 0)); this.sorted = !!r.sorted; return true;
+    const o = op as Obj, k: string = 'set' in op ? op.set : 'insert' in op || 'remove' in op ? 'day' : '', had = this.trip, n = k === 'day' ? Math.floor(num(o.n) ?? 0) - 1 : -1, off = k === 'startDate', part = (t: Trip | null) => (n < 0 ? told(k, t?.[k]) : told('day', t?.days[n])); delete o.keep;
+    if (had?.days.length && (off || k === 'dayCount' || o.insert || o.remove || n >= had.days.length)) { const keep = this.keep(s => this.ahead.has(s) || (!off && this.before.has(s))); if (keep.length) o.keep = keep; }
+    const r = act(had, op); if (!r) return false; if ('reset' in op) { this.ahead.clear(); this.before.clear(); } else if (off) { this.ahead.forEach(s => this.before.add(s)); this.ahead.clear(); } else if (!o.remove) { const was = new Set(o.insert ? [] : part(had)); for (const s of part(r.trip)) if (!was.has(s)) this.ahead.add(s); }
+    this.trip = r.trip; if (r.label) this.touched.push(r.label); this.expect = r.expect ?? (this.expect || (this.wasNew ? r.trip.goal ?? r.trip.brief?.days ?? 0 : 0)); this.sorted = !!r.sorted; return true;
   }
   /** 還沒排完，但條件都問過了：該動手，不該再問 */
   get told() { return (this.wasNew || this.more) && !!this.start?.brief; }
@@ -300,9 +307,9 @@ export class Turn {
     if (this.expect > have) return `第 ${have + 1} 天${this.expect > have + 1 ? `到第 ${this.expect} 天` : ''}還沒寫。資料夠了就呼叫 set_day 寫第 ${have + 1} 天，不要寫在對話裡`;
     return this.rest.length ? `每天都寫好了，接著用 set_section 寫 ${this.rest.join('、')}` : '';
   }
-  /** 這一輪改了出發日，還照原本的日子寫的那幾句。以前就留著的，他沒提就不叫模型改 */
+  /** 這一輪改了出發日、天數，還照原本的日子寫的那幾句。以前就留著的，他沒提就不叫模型改 */
   get late(): string[] { return this.moved ? behind(this.trip) : []; }
-  private get moved() { return this.trip?.startDate !== this.start?.startDate; }
+  private get moved() { const a = this.start, b = this.trip; return a?.startDate !== b?.startDate || (!!a?.days.length && ((a.goal ?? a.days.length) !== (b?.goal ?? b?.days.length) || this.touched.some(x => /(?:新增|拿掉)第/.test(x)))); }
   /** 條件還沒照做的，一條一句。n 有給就只看那一天。平常改一小段，他這次講的可能就是要跟原本的條件不一樣，所以只看這次才弄出來的、他不能吃走不動的那幾種；本來就要走 30 分鐘，改成 25 分鐘不算 */
   wishes(n?: number): string[] {
     const key = (s: string) => s.replace(/[\d:]+/g, ''), was = new Set(this.strict ? [] : met(this.start).terms.flatMap(m => m.lines.map(l => key(l.say)))), rest = this.rest;

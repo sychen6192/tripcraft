@@ -4,7 +4,7 @@ import { addSlot, editSlot, moveSlot, removeSlot } from '../shared/edit.ts';
 import { flat, merge, seen } from '../shared/merge.ts';
 import { act, applyOp, sum, type Day, type Op, type Slot, type Trip } from '../shared/trip.ts';
 
-let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)], two = (n: number) => String(n).padStart(2, '0');
+let s = 7; const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)], two = (n: number) => String(n).padStart(2, '0');
 const NAMES = ['飯店', '甲', '乙', '丙', '丁', '戊', '己']; let fresh = 0;
 const slot = (i: number, name: string): Slot => ({ name, time: `${two(8 + i * 2)}:00–${two(9 + i * 2)}:00`, lat: 23 + rnd() / 50, lng: 120.2 + rnd() / 50, closedDays: '無', ...(i && { transport: { mode: pick(['步行', '捷運', '公車']), duration: `約 ${5 + Math.floor(rnd() * 20)} 分鐘` } }), ...(rnd() < .4 && { review: '原本的說明' + i }) });
 const day = (theme: string): Day => ({ theme, slots: Array.from({ length: 1 + Math.floor(rnd() * 6) }, (_, i) => slot(i, pick(NAMES))) });

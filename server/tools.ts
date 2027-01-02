@@ -111,7 +111,8 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
     const early = !ops.some(o => 'set' in o && (SECTIONS as readonly string[]).includes(o.set)) || turn.expect > (turn.trip?.days.length ?? 0);
     // 同一句提醒只講一次，不然小模型會一直回頭重寫同一天。錯誤每次都講
     const warnings = all.filter(w => !told.has(w) && !(early && /^沒寫 (?!openingHours)|^標題寫 \d|沒寫 preTrip\.entry|reminders 沒提到/.test(w))).slice(0, 6); warnings.forEach(w => told.add(w));
-    return nudge({ ok: true, days: turn.trip!.days.length, ...(sorted && { NOTE: '行程點已經依時間重新排好，交通方式如果因此不對再改' }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings }) });
+    const note = [sorted && '行程點已經依時間重新排好，交通方式如果因此不對再改', ops.some(o => 'insert' in o || 'remove' in o) && '後面幾天、待辦、還沒訂的票寫的日子和第幾天，已經一起換好了，不用再改一次'].filter(Boolean).join('。');
+    return nudge({ ok: true, days: turn.trip!.days.length, ...(note && { NOTE: note }), ...(errors.length && { ERROR: errors }), ...(warnings.length && { WARNING: warnings }) });
   };
   return {
     set_trip: tool({
@@ -124,8 +125,8 @@ export function makeTools(turn: Turn, emit: { op(op: Op): void; source(url: stri
       execute: ({ startOver, ...o }) => { if (o.destination) setTimeout(() => void atlas.warm().catch(() => {})); return run(...(startOver ? [{ reset: true } as Op] : []), ...Object.entries(o).filter(([, v]) => v !== undefined).map(([set, value]) => ({ set, value }) as Op)); },
     }),
     set_day: tool({ description: '寫入或取代第 n 天（從 1 開始）。會整天覆蓋，沒變的點也要寫回去。寫完會拿每個點的名字去地圖上對，步行、開車的時間也會換成查到的。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ set: 'day', n, value }, o?.abortSignal) }),
-    insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ insert: 'day', n, value }, o?.abortSignal) }),
-    remove_day: tool({ description: '刪掉第 n 天。', inputSchema: lenient(z.object({ n })), execute: ({ n }) => run({ remove: 'day', n }) }),
+    insert_day: tool({ description: '在第 n 天的位置插入新的一天，後面往後推，寫到的日子和第幾天會跟著換。', inputSchema: dayInput, execute: ({ n, day: value }, o) => day({ insert: 'day', n, value }, o?.abortSignal) }),
+    remove_day: tool({ description: '刪掉第 n 天，後面往前遞補，寫到的日子和第幾天會跟著換。', inputSchema: lenient(z.object({ n })), execute: ({ n }) => run({ remove: 'day', n }) }),
     set_section: tool({
       description: '寫入行程的其中一塊，格式照資料契約。preTrip 行前須知、transport 交通票券、hotelAreas 住宿、budget 預算、reminders 待辦、tips 提醒、disclaimer 免責聲明。value 給 null 會刪掉。',
       inputSchema: lenient(z.object({ section: z.enum(SECTIONS), value: z.union([z.looseObject({}), z.array(z.any()), z.string(), z.null()]) })),

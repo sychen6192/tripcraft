@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aboutTerms } from '../shared/ask.ts';
-import { his, order } from '../shared/met.ts';
+import { HEAD, his, order } from '../shared/met.ts';
 import { bare } from '../shared/brief.ts';
 import { buildTurn, turnFix } from '../shared/prompt.ts';
 import { finish, type Left } from '../shared/text-turn.ts';
 import { addDays, applyOp, asTrip, check, plain, Turn, type Op, type Trip } from '../shared/trip.ts';
-import { behind, lates, placed, rebook, redate } from '../shared/when.ts';
+import { behind, LAG, lagging, lates, placed, rebook, redate, strike } from '../shared/when.ts';
 import { sample } from './mock-llm.ts';
 
 /** 台南 3/12（五）到 3/14（日）。by 是往後挪幾天 */
@@ -59,10 +59,10 @@ test('前一個月、前三個月開賣的：期限照月份算，不是照天�
 });
 
 test('改出發日：外面的事換了就變成假的，不動；說已經訂好的也不動', () => {
-  for (const s of ['3/13 有遊行，中西區封路', '3/14 國定假日，店多半休息', '燈會 3/12 到 3/21', '特展到 3/13', '高速公路施工到 3/31', '3/12 起門票漲價', '3/13 市集在公園', '三月的票 2027/1/1 開賣', '3/12 到 3/14 都是好天氣，不用帶傘', '3/12–3/14 剛好碰到府中街的活動', '3/13 晚上花園夜市人最多', '3/12 到 3/14 櫻花滿開', '3/1 前報名有折扣', '3/14 看得到流星雨', '3/13 球場有開幕戰', '3/13 是大潮，退潮走得過去', '3/13 日落 18:05', '3/13 沒有船', '3/13 已訂滿']) for (const f of [tip, day]) assert.equal(f(s), s, s);
+  for (const s of ['3/13 有遊行，中西區封路', '3/14 國定假日，店多半休息', '燈會 3/12 到 3/21', '特展到 3/13', '高速公路施工到 3/31', '3/12 起門票漲價', '3/13 市集在公園', '三月的票 2027/1/1 開賣', '3/12 到 3/14 都是好天氣，不用帶傘', '3/12–3/14 剛好碰到府中街的活動', '3/13 晚上花園夜市人最多', '3/12 到 3/14 櫻花滿開', '3/1 前報名有折扣', '3/14 看得到流星雨', '3/13 球場有開幕戰', '3/13 是大潮，退潮走得過去', '3/13 日落 18:05', '3/13 沒有船', '3/13 已訂滿', '3/13 到機場的接駁車停駛', '3/13 在地店家休息', '3/13 早上九點到下午五點管制', '3/13 中午前免費入場', '3/13 中午前客滿', '3/13 提早打烊', '3/13 最晚入場時間提早到四點', '3/13 記得是補班日']) for (const f of [tip, day]) assert.equal(f(s), s, s);
   for (const s of ['高鐵票已經訂好 3/12 去程，3/11 前取票', '已訂 3/13 晚上六點的燒肉', '訂好了 3/12 的房間', '燈會 3/5–3/21，想去要先訂位', '3/13 停駛，改搭公車', '三月的票 1/1 開賣', '三月十三日晚上訂了餐廳', '3/14 是媽媽生日，蛋糕要先訂', '3/15 要上班', '3/13 去哪都是人']) assert.equal(todo(s), s, s); for (const s of ['3/13（六）是週末，餐廳要早點訂', '3/13 人潮很多，早點出門']) assert.equal(todo(s, '2027-04-14'), s, s);
   // 說明和提醒裡，講的是自己要做的事才換
-  for (const [a, b] of [['3/14 早上十點前要退房，行李寄放在櫃檯', '4/18 早上十點前要退房，行李寄放在櫃檯'], ['車子 3/14 晚上還，油先加滿', '車子 4/18 晚上還，油先加滿'], ['3/12 去程的票最搶手', '4/16 去程的票最搶手'], ['3/14 12:00 前退房', '4/18 12:00 前退房'], ['3/14 早上 10 點 check out', '4/18 早上 10 點 check out'], ['3/14 是回程，早上別排太遠', '4/18 是回程，早上別排太遠'], ['第 2 天（3/13）要早起', '第 2 天（4/17）要早起'], ['Day 2（3/13）要早起', 'Day 2（4/17）要早起'], ['3/13 晚上的燒肉要先訂位', '4/17 晚上的燒肉要先訂位'], ['3/13 下雨的話改去美術館', '4/17 下雨的話改去美術館'], ['3/1 前要先填好入境表', '4/5 前要先填好入境表'], ['高鐵 2/12 零點開賣', '高鐵 3/19 零點開賣'],
+  for (const [a, b] of [['3/14 早上十點前要退房，行李寄放在櫃檯', '4/18 早上十點前要退房，行李寄放在櫃檯'], ['車子 3/14 晚上還，油先加滿', '車子 4/18 晚上還，油先加滿'], ['3/12 去程的票最搶手', '4/16 去程的票最搶手'], ['3/14 12:00 前退房', '4/18 12:00 前退房'], ['3/14 早上 10 點 check out', '4/18 早上 10 點 check out'], ['3/14 是回程，早上別排太遠', '4/18 是回程，早上別排太遠'], ['3/14 中午前退房', '4/18 中午前退房'], ['3/14 10:30 到機場', '4/18 10:30 到機場'], ['3/14 提早兩小時到車站', '4/18 提早兩小時到車站'], ['3/14 搭接駁車去機場', '4/18 搭接駁車去機場'], ['3/14 最晚十二點離開市區', '4/18 最晚十二點離開市區'], ['3/14 記得把車還到機場店', '4/18 記得把車還到機場店'], ['3/14 上午還有時間逛老街', '4/18 上午還有時間逛老街'], ['3/12 深夜到，直接去飯店', '4/16 深夜到，直接去飯店'], ['3/13 傍晚在河邊散步', '4/17 傍晚在河邊散步'], ['第 2 天（3/13）要早起', '第 2 天（4/17）要早起'], ['Day 2（3/13）要早起', 'Day 2（4/17）要早起'], ['3/13 晚上的燒肉要先訂位', '4/17 晚上的燒肉要先訂位'], ['3/13 下雨的話改去美術館', '4/17 下雨的話改去美術館'], ['3/1 前要先填好入境表', '4/5 前要先填好入境表'], ['高鐵 2/12 零點開賣', '高鐵 3/19 零點開賣'],
     // 同一句講好幾天的，不會只換一半
     ['3/12 晚上抵達，3/13 一早去安平', '4/16 晚上抵達，4/17 一早去安平']]) assert.equal(tip(a), b, a);
   // 寫在那一天裡、講的就是那一天
@@ -147,7 +147,7 @@ test('已經訂好的：日子不動，可是要講得去改期；改回來、�
   const done = applyOp(applyOp(a, { set: 'transport', value: { booked: [hsr('台北 → 台南', '2027-04-16'), hsr('台南 → 台北', '2027-04-18')], candidates: [] } })!.trip, { set: 'hotelAreas', value: [{ area: '中西區', options: [{ name: '乙旅店', booked: true }] }] })!.trip; assert.deepEqual(say(done), all.slice(3)); assert.deepEqual(say(off(done, '2027-04-16')), all.slice(3));
   const late = { ...t, startDate: '2027-04-16', days: t.days.map((d: any, i: number) => ({ ...d, date: addDays('2027-04-16', i) })), tips: [], reminders: [], hotelAreas: [] }; assert.deepEqual(warned(late).length, 2); assert.deepEqual(say(off(late, '2027-03-12')), []);
   // AI 這一輪才寫進去的，就是照新的日子訂的；它改了出發日，要叫它講，不叫它改字
-  assert.deepEqual(say(applyOp(t, { set: 'startDate', value: '2027-04-16', keep: ['hotelAreas', 'transport', 'reminders'] })!.trip), all.slice(4)); const turn = new Turn(t, '2027-01-02'); turn.hear([], '改成 4/16 出發'); turn.apply({ set: 'startDate', value: '2027-04-16' }); assert.deepEqual(turn.late, []); assert.match(turn.review.warnings[0], /^出發日改過，這幾個已經訂好，還是原本的日子：交通：3\/12 台北 → 台南；.+日子不要改，跟他說要去改期$/); assert.match(buildTurn({ today: '2027-01-02', web: false, trip: a, errors: [], warnings: [], text: '晚餐換一家', mode: 'text' }), /\n出發日改過，這幾個已經訂好，[^\n]+日子不要改，畫面上會提醒他去改期\n/, '聊別的事就不用每次都提');
+  assert.deepEqual(say(applyOp(t, { set: 'startDate', value: '2027-04-16', keep: ['hotelAreas', 'transport', 'reminders'] })!.trip), all.slice(4)); const turn = new Turn(t, '2027-01-02'); turn.hear([], '改成 4/16 出發'); turn.apply({ set: 'startDate', value: '2027-04-16' }); assert.deepEqual(turn.late, []); assert.match(turn.review.warnings[0], /^日子改過，這幾個已經訂好，還是原本的日子：交通：3\/12 台北 → 台南；.+日子不要改，也不要刪，跟他說要去改期；那天拿掉了的，去退掉或改期$/); assert.match(buildTurn({ today: '2027-01-02', web: false, trip: a, errors: [], warnings: [], text: '晚餐換一家', mode: 'text' }), /\n日子改過，這幾個已經訂好，[^\n]+不要改、不要刪，畫面上會提醒他去改期\n/, '聊別的事就不用每次都提');
   for (const s of ['訂好了就把訂位號碼存起來', '3/13 已訂滿', '還沒訂 3/13 的燒肉']) assert.ok(!placed(off(tipped(s), '2027-04-16')).some(x => x.held), s);
 });
 
@@ -194,10 +194,10 @@ test('沒跟上的那幾句只給這個 app 用：亂寫的不收，模型不能
 
 test('AI 改了出發日，內文還照原本的日子寫：收尾多問一次，只問一次；以前就留著的，他沒提就不叫它改', async () => {
   const t = { ...sample('okinawa-4d3n'), brief: { people: 2, must: ['首里城'] } } as unknown as Trip, run = async (start: Trip, ...ops: Op[]) => { const turn = new Turn(start, '2027-01-02'), asked: Left[] = []; turn.hear([], '改一下'); for (const op of ops) turn.apply(op); await finish(turn, '改', () => '改好了。', async left => { if (left !== 'nudge') asked.push(left); return true; }); return { asked, turn }; }, day = (value: string): Op => ({ set: 'startDate', value });
-  const { asked: [left, ...rest], turn } = await run(t, day('2027-07-16')); assert.equal(rest.length, 0); assert.ok(left.late.includes('提醒：三月海水浴場還沒開，想浮潛要跟業者的團')); assert.match(turnFix(left, 'text'), /^這不是使用者說的，是自動檢核。出發日改了，這幾句還照原本的日子寫：\n- 行前須知：三月上旬白天約 21°C[^]+內文照新的日子改/); assert.match(turn.review.warnings[0], /^出發日改過，這幾句還照原本的日子寫：行前須知：三月上旬.+；預算「機票來回」：傳統航空三月起價；.+照新的日子改/); assert.deepEqual((await run(t, day('2027-03-11'))).asked, [], '同一個月，都跟著挪好了');
-  const jul = turn.trip!, later = await run(jul, { set: 'title', value: '沖繩四天' }); assert.deepEqual(later.asked, []); assert.ok(!later.turn.review.warnings.some(w => /^出發日改過/.test(w))); const told = (t: Trip, warnings: string[] = []) => buildTurn({ today: '2027-01-02', web: false, trip: t, errors: [], warnings, text: '晚餐換一家', mode: 'text' }); assert.match(told(jul), /\n出發日改過，這幾句還照原本的日子寫：行前須知：三月上旬[^\n]+他沒提就不用動\n/); assert.doesNotMatch(told(jul, turn.review.warnings), /他沒提就不用動/); assert.doesNotMatch(told(t), /出發日改過/); assert.doesNotMatch(told(jul), /"drift"/);
+  const { asked: [left, ...rest], turn } = await run(t, day('2027-07-16')); assert.equal(rest.length, 0); assert.ok(left.late.includes('提醒：三月海水浴場還沒開，想浮潛要跟業者的團')); assert.match(turnFix(left, 'text'), /^這不是使用者說的，是自動檢核。日子改了，這幾句還照原本的寫：\n- 行前須知：三月上旬白天約 21°C[^]+內文照新的日子改/); assert.match(turn.review.warnings[0], /^日子改過，這幾句還照原本的寫：行前須知：三月上旬.+；預算「機票來回」：傳統航空三月起價；.+照新的日子改/); assert.deepEqual((await run(t, day('2027-03-11'))).asked, [], '同一個月，都跟著挪好了');
+  const jul = turn.trip!, later = await run(jul, { set: 'title', value: '沖繩四天' }); assert.deepEqual(later.asked, []); assert.ok(!later.turn.review.warnings.some(w => w.startsWith(LAG))); const told = (t: Trip, warnings: string[] = []) => buildTurn({ today: '2027-01-02', web: false, trip: t, errors: [], warnings, text: '晚餐換一家', mode: 'text' }); assert.match(told(jul), /\n日子改過，這幾句還照原本的寫：行前須知：三月上旬[^\n]+他沒提就不用動\n/); assert.doesNotMatch(told(jul, turn.review.warnings), /他沒提就不用動/); assert.ok(!told(t).includes(LAG)); assert.ok(told(jul).includes(LAG)); assert.doesNotMatch(told(jul), /"drift"/);
 });
 test('他從面板請 AI 改的那幾行，不當成他說的話', () => {
   // 「比台北少雨」不是他要改去台北，「高鐵票」也不是他說訂好了
-  const t = { ...sample('okinawa-4d3n'), brief: { people: 2, must: ['首里城'] } } as unknown as Trip, x = off(t, '2027-07-16'), text = order('late', [...behind(x), '高鐵票 08:31']), turn = new Turn(x, '2027-01-02'); assert.match(text, /\n- 行前須知：三月上旬.+比台北少雨\n/); turn.hear([], text, aboutTerms(text, '2027-01-02')); assert.equal(turn.brief, x.brief); assert.equal(turn.heard, '出發日改過了，這幾句還照原本的日子寫，幫我改好：'); assert.equal(turn.strict, false); assert.equal(his('幫我改：\n- 改去大阪'), '幫我改：\n- 改去大阪', '他自己列的還是要聽'); assert.equal(his(`${text}\n改去大阪`), `${turn.heard}\n改去大阪`);
+  const t = { ...sample('okinawa-4d3n'), brief: { people: 2, must: ['首里城'] } } as unknown as Trip, x = off(t, '2027-07-16'), text = order('late', [...behind(x), '高鐵票 08:31']), turn = new Turn(x, '2027-01-02'); assert.match(text, /\n- 行前須知：三月上旬.+比台北少雨\n/); turn.hear([], text, aboutTerms(text, '2027-01-02')); assert.equal(turn.brief, x.brief); assert.equal(turn.heard, '日子改過了，這幾句還照原本的寫，幫我改好：'); assert.equal(his(text.replace(HEAD.late, '出發日改過了，這幾句還照原本的日子寫，幫我改好')), '出發日改過了，這幾句還照原本的日子寫，幫我改好：', '換過說法，以前送出去的也要認得'); assert.equal(turn.strict, false); assert.equal(his('幫我改：\n- 改去大阪'), '幫我改：\n- 改去大阪', '他自己列的還是要聽'); assert.equal(his(`${text}\n改去大阪`), `${turn.heard}\n改去大阪`);
 });
