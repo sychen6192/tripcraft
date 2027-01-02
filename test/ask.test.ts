@@ -174,7 +174,7 @@ test('打招呼、客氣話不是地名；沒列在表上的也不會只憑兩�
   for (const s of ['台南', '京都奈良', '小琉球']) assert.ok(wants(s, h(s)), s); for (const s of ['哈哈', '忘記帳號了', '日本現在幾度']) assert.ok(!wants(s, h(s)), s);
 });
 test('貼上來的東西很長、中間一大段空白，也不會卡住', () => {
-  const t = performance.now(); for (const x of ['週一' + ' '.repeat(20_000) + 'x', '3/12' + ' '.repeat(20_000) + '台南', '1'.repeat(20_000), '一'.repeat(20_000), '3/12-'.repeat(5000), '想去台南玩三天跟朋友吃小吃'.repeat(1000)]) { hear(x, T); wants(x, {}); amend({ people: 2 }, x, T); }
+  const t = performance.now(); for (const x of ['週一' + ' '.repeat(20_000) + 'x', '3/12' + ' '.repeat(20_000) + '台南', '1'.repeat(20_000), '一'.repeat(20_000), '3/12-'.repeat(5000), '想去台南玩三天跟朋友吃小吃'.repeat(1000), /* 拿掉星期幾、葷素之後，剩下的又是一大段空白 */ ...['同事', '朋友', '爸媽', '小孩'].flatMap(w => [w + '（六） '.repeat(1000), w + '素的'.repeat(1500)])]) { hear(x, T); wants(x, {}); amend({ people: 2 }, x, T); }
   assert.ok(performance.now() - t < 2000); assert.equal(h('3/12' + ' '.repeat(500) + '台南').where, '台南');
 });
 test('只問沒講的；講完了、說不用問、差一點小事都不打斷', () => {
