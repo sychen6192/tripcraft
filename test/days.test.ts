@@ -101,6 +101,12 @@ test('在最後一天前面插一天、拿掉最後一天的前一天：為了�
   }
   const two = tidy({ title: '台南 2 天 1 夜', startDate: '2027-03-13', goal: 2, days: [fresh, fresh], tips: ['3/13 抵達後先寄行李，3/14 下午的高鐵回台北'] } as unknown as Trip); for (const n of [2, 3]) assert.deepEqual(run(two, add(n)).tips, ['3/13 抵達後先寄行李，3/15 下午的高鐵回台北'], `第 ${n} 天插一天`);
 });
+test('寫在某一天裡的「第二天」：單獨講的是隔天，不動；跟第一天、第三天一起數的，才是行程的第 2 天', () => {
+  // 每一格：原本的、在第 1 天前面插一天、在第 2 天前面插一天、拿掉第 1 天。x 是那天拿掉了，照原本的留著、列出來
+  for (const [s, ...want] of [['第二天再去郊區', '=', '=', '='], ['晚上住山上，第二天一早看日出', '=', '=', '='], ['第一天和第二天住同一間', '第二天和第三天住同一間', '第一天和第三天住同一間', 'x'], ['第二天和第三天都住這裡', '第三天和第四天都住這裡', '第三天和第四天都住這裡', '第一天和第二天都住這裡'], ['第一天先逛市區，第二天再去郊區', '第二天先逛市區，第三天再去郊區', '第一天先逛市區，第三天再去郊區', 'x']]) for (const at of [1, 3]) {
+    const t = four({ days: [0, 1, 2, 3].map(i => ({ slots: [slot('點' + i, i === at ? s : undefined)], tips: [] })) }); for (const [i, op] of [add(1), add(2), cut(1)].entries()) { const x = run(t, op), w = want[i]; assert.deepEqual([x.days.flatMap(d => d.slots).find(q => q.name === '點' + at)!.review, placed(x).map(y => y.gone)], [w === 'x' || w === '=' ? s : w, w === 'x' ? [true] : []], `第 ${at + 1} 天：${s} ${JSON.stringify(op).slice(0, 30)}`); }
+  }
+});
 test('改總天數跟一天一天拿掉一樣；還沒寫完、不知道總共幾天的，多寫一天什麼都不換', () => {
   const calm = four({ tips: ['3/12–3/15 租車', '3/13 晚上看夜景', '3/12 去程、3/15 回程', '第 2 天要早起', '最後一天買伴手禮'] }); assert.deepEqual(run(calm, { set: 'dayCount', value: 2 }), run(calm, cut(4), cut(3))); assert.deepEqual(run(calm, { set: 'dayCount', value: 2 }).tips, ['3/12–3/13 租車', '3/13 晚上看夜景', '3/12 去程、3/13 回程', '第 2 天要早起', '最後一天買伴手禮']); const long = run(rich(), { set: 'dayCount', value: 5 }) as any; assert.deepEqual([long.days.length, long.reminders[0].item, long.tips[0]], [4, '3/13 早上八點取車、3/16 早上八點還車', '第 5 天回程前再買伴手禮']); assert.deepEqual(run(long, add(5)).tips, long.tips, '說好五天，第 5 天寫出來不算多一天');
   const todo = [{ item: '3/12 去程、3/15 回程的機票', leadDays: 60 }]; let t = tidy({ title: '沖繩 4 天 3 夜', startDate: '2027-03-12', goal: 4, days: [], reminders: todo } as unknown as Trip); for (let n = 1; n < 5; n++) t = run(t, { set: 'day', n, value: fresh }); assert.deepEqual([t.reminders, t.drift], [todo, undefined]);
