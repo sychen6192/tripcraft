@@ -23,7 +23,7 @@
     "build": "vite build",
     "build:artifact": "vite build --mode artifact",
     "typecheck": "tsc -p .",
-    "test": "node --test \"test/*.test.ts\"",
+    "test": "node --import ./test/today.ts --test \"test/*.test.ts\"",
     "test:e2e": "playwright test",
     "test:chaos": "playwright test chaos",
     "sync:skill": "node scripts/sync-skill.ts",

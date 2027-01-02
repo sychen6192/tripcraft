@@ -1,7 +1,12 @@
-import { defineConfig } from '@playwright/test';
+import { chromium, defineConfig, type BrowserContextOptions } from '@playwright/test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ahead, turn } from './test/today.ts';
+
+// 每一個分頁也是同一天
+const launch = chromium.launch.bind(chromium);
+chromium.launch = async o => { const b = await launch(o), open = b.newContext.bind(b); return Object.assign(b, { newContext: async (o?: BrowserContextOptions) => { const c = await open(o); await c.addInitScript(turn, ahead); return c; } }); };
 
 // npm run test:e2e：真的開瀏覽器，把兩種部署各走一遍。先 npm run build 和 npm run build:artifact。
 // 不想下載 Chromium 就用系統的 Chrome：PW_CHANNEL=chrome npm run test:e2e
